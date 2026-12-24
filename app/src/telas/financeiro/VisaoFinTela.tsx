@@ -4,8 +4,7 @@ import { useLoja, useNavegacao, type Destino } from '@/ambiente/loja'
 import { DuasPilhas, EstadoVazio } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { custoHora } from '@/dados/timesheet'
-import { carteiraAgregada } from '@/nucleo/semente/s07'
+import { resultadoDe } from '@/dados/financeiro'
 import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { margemDe } from './ContratosTela'
 import { projecaoCaixa, useFin, useTitularEscritorio } from './dados'
@@ -61,8 +60,9 @@ export function VisaoFinTela() {
         </Caixa>
       </PaginaFin>
     )
-  const completo = fin.clientes.some((c) => c.id === 'c1')
-  const agregado = completo ? carteiraAgregada : { clientes: 0, receita: 0, semContrato: 0 }
+  const { agregado } = fin
+  const { custoHora } = resultadoDe(fin.contratado)
+  const minimo = fin.contratado === 'so_bpo' ? 8_000 : MINIMO_CAIXA
   const mrr = fin.contratos.filter((c) => c.situacao === 'ativo').reduce((s, c) => s + c.total, 0) + agregado.receita
   const aAprovar = fin.contasPagar.filter((c) => c.situacao === 'aguardando_aprovacao')
   const vencidas = fin.cobrancas.filter((c) => fin.situacao(c) === 'vencida')
@@ -74,7 +74,7 @@ export function VisaoFinTela() {
   const estouradas = fin.contratos.filter((c) => c.faixa_estourada)
   const emitido = fin.cobrancas.filter((c) => c.competencia === COMPETENCIA_ATUAL && c.situacao !== 'cancelada' && c.situacao !== 'substituida').reduce((s, c) => s + c.valor, 0)
   const inadimplencia = emitido ? (vencidas.reduce((s, c) => s + c.valor, 0) / (emitido + agregado.receita)) * 100 : 0
-  const encerrados = fin.contratos.filter((c) => c.situacao === 'encerrado').length + (completo ? 1 : 0)
+  const encerrados = fin.contratos.filter((c) => c.situacao === 'encerrado').length + (agregado.clientes ? 1 : 0)
   const churn = ((encerrados / Math.max(1, fin.contratos.length + agregado.clientes)) * 100).toFixed(1).replace('.', ',')
   const fechado = [...fin.fechamentos].filter((f) => f.situacao === 'fechado').sort((a, b) => b.competencia.localeCompare(a.competencia))[0]
   const idades = [
@@ -100,7 +100,7 @@ export function VisaoFinTela() {
     return [...m.entries()].map(([nome, h]) => ({ nome, h })).sort((a, b) => b.h - a.h)
   })()
   const atencao = [
-    ...fin.contratos.filter((c) => (margemDe(c.cliente) ?? 99) < 5).map((c) => ({ id: `d-${c.id}`, cliente: c.cliente, motivo: `deficitário: margem de ${margemDe(c.cliente)}% no Timesheet`, destino: { modulo: 'financeiro' as const, aba: 'contratos', contrato: c.id } })),
+    ...fin.contratos.filter((c) => (margemDe(c, fin.contratado) ?? 99) < 5).map((c) => ({ id: `d-${c.id}`, cliente: c.cliente, motivo: `deficitário: margem de ${margemDe(c, fin.contratado)}% no Timesheet`, destino: { modulo: 'financeiro' as const, aba: 'contratos', contrato: c.id } })),
     ...estouradas.map((c) => ({ id: `f-${c.id}`, cliente: c.cliente, motivo: `fora da faixa: ${c.faixa_estourada}`, destino: { modulo: 'financeiro' as const, aba: 'contratos', contrato: c.id } })),
     ...fin.cobrancas.filter((c) => c.pausa_parcial_em).map((c) => ({ id: `p-${c.id}`, cliente: fin.nomeCliente(c.cliente_id), motivo: 'em pausa parcial (D+45)', destino: { modulo: 'financeiro' as const, aba: 'cobranca', fatura: c.id } })),
   ]
@@ -166,18 +166,18 @@ export function VisaoFinTela() {
         direita={
           <>
             <Caixa>
-              <Pergunta descricao={`Saldo projetado contra o mínimo de ${brl(MINIMO_CAIXA)}.`}>Caixa dos próximos 90 dias</Pergunta>
+              <Pergunta descricao={`Saldo projetado contra o mínimo de ${brl(minimo)}.`}>Caixa dos próximos 90 dias</Pergunta>
               <FluxoMensal d={prox} altura="h-28" />
               <ul className="flex flex-col gap-1 text-sm">
                 {saldos.map((s) => (
                   <li key={s.m} className="grid grid-cols-[3rem_minmax(0,1fr)_minmax(7rem,max-content)] items-center gap-2">
                     <span className="text-muted-foreground">{s.m}</span>
                     <span className="bg-sunken relative h-2 overflow-hidden rounded-full">
-                      <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, (s.v / (MINIMO_CAIXA * 2.5)) * 100)}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} />
+                      <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, (s.v / (minimo * 2.5)) * 100)}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} />
                       <span className="bg-warning absolute inset-y-0 w-0.5" style={{ left: `${100 / 2.5}%` }} title="mínimo" />
                     </span>
                     <span className="flex items-center justify-end gap-1 whitespace-nowrap tabular-nums">
-                      {brl(s.v)} {s.v < MINIMO_CAIXA && <Badge variant="erro">abaixo</Badge>}
+                      {brl(s.v)} {s.v < minimo && <Badge variant="erro">abaixo</Badge>}
                     </span>
                   </li>
                 ))}

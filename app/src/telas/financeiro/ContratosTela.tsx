@@ -7,13 +7,14 @@ import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, us
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
-import { rentabilidade } from '@/dados/timesheet'
+import { empresasBpo } from '@/dados/bpo'
+import { custoHoraPacoteBpo, rentabilidade } from '@/dados/timesheet'
 import { cn } from '@/lib/utils'
 import type { ContratoHonorarios, ServicoContrato } from '@/nucleo/modelo/financeiro'
 import { useTabela } from '@/nucleo/react'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
-import { carteiraAgregada } from '@/nucleo/semente/s07'
+import type { Contratado } from '@/nucleo/semente/s07'
 import { servicos as apis } from '@/servicos'
 import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
@@ -22,7 +23,12 @@ import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, prox
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 /** Margem atual do cliente na Rentabilidade do Timesheet (S06): horas medidas × custo-hora contra o honorário. */
-export const margemDe = (cliente: string) => rentabilidade.find((r) => r.cliente === cliente)?.serie.at(-1)
+export const margemDe = ({ cliente, cliente_id }: Pick<ContratoTela, 'cliente' | 'cliente_id'>, contratado: Contratado) => {
+  if (contratado !== 'so_bpo') return rentabilidade.find((r) => r.cliente === cliente)?.serie.at(-1)
+  // Só com o BPO, a margem é a dele: as horas do mês pelo custo-hora da equipe.
+  const e = empresasBpo.find((x) => x.clienteId === cliente_id)
+  return e && Math.round((1 - (e.horasMes * custoHoraPacoteBpo) / e.honorarioBpo) * 100)
+}
 
 /**
  * S07-T02 · Financeiro › Contratos (FIN-001; GES-002, 008, 012, 014, 015):
@@ -45,8 +51,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
   const [importar, setImportar] = useState(false)
   const admin = useSessao().usuario.papel === 'administrador'
   useItemNaRota({ contrato: aberto })
-  const andrade = fin.contratos.length > 0 && fin.clientes.some((c) => c.id === 'c1')
-  const agregado = andrade ? carteiraAgregada : { clientes: 0, receita: 0, semContrato: 0 }
+  const agregado = fin.contratos.length ? fin.agregado : { clientes: 0, receita: 0, semContrato: 0 }
   const receita = fin.contratos.filter((c) => c.situacao === 'ativo').reduce((s, c) => s + c.total, 0) + agregado.receita
   const porSetor = useMemo(() => {
     const m = new Map<string, number>()
@@ -381,7 +386,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
   const aditivos = fin.aditivos.filter((a) => a.contrato_id === c.id).sort((a, b) => b.versao_para - a.versao_para)
   const cobrancas = fin.cobrancas.filter((x) => x.cliente_id === c.cliente_id).slice(0, 6)
   const linha = eventos.filter((e) => e.resultado_ref === c.id || (e.cliente_id === c.cliente_id && e.setor_id === 'financeiro_escritorio')).sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 30)
-  const margem = margemDe(c.cliente)
+  const margem = margemDe(c, fin.contratado)
   return (
     <GavetaFormulario
       aberta
@@ -975,7 +980,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
   const jaComunicado = (id: string) => fin.aditivos.some((a) => a.contrato_id === id && a.tipo === 'reajuste' && a.situacao === 'comunicado' && a.vigente_de === competencia)
   const daData = fin.contratos.filter((c) => c.data_base === mes && c.situacao === 'ativo' && !jaComunicado(c.id))
   const alvo = daData.map((c) => {
-    const m = margemDe(c.cliente)
+    const m = margemDe(c, fin.contratado)
     const deficit = acima && m !== undefined && m < 5
     const renegociar = !!c.faixa_estourada
     return { c, m, grupo: renegociar ? 'renegociar' : deficit ? 'acima' : 'cheio', percentual: renegociar ? 0 : deficit ? +((pct?.v ?? 0) + 3).toFixed(1) : (pct?.v ?? 0) }

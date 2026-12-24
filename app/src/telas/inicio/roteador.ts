@@ -8,6 +8,7 @@ import { normalizar } from '@/dados/busca'
 import { HOJE_TS } from '@/dados/timesheet-tempo'
 import { pedidosAssistente, respostasProntas } from '@/dados/simulacao'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
+import { noContratado } from '@/nucleo/semente/contratado'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { pedirAoTime } from '../pedidoAoTime'
 import type { useHistorico } from '../useHistorico'
@@ -314,6 +315,6 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
     const roteiro = roteiroDoGeral(texto, ctx)
     if (roteiro) return conversa.enviar(texto, anexos, roteiro, suposicoes)
     const pronta = respostasProntas.find((r) => r.re.test(texto))
-    conversa.enviar(texto, anexos, pronta ? { texto: pronta.texto } : undefined, suposicoes)
+    conversa.enviar(texto, anexos, pronta ? { texto: noContratado(pronta.texto) } : undefined, suposicoes)
   }
 }

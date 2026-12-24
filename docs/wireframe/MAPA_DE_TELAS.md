@@ -1635,7 +1635,7 @@ Escopo: o item lateral BPO com as nove abas, nas duas frentes (financeira, das e
 | S08-A41 | Ver contatos | Canal, app, alçada de pagamento, papel por serviço | idem | PLANO, BPO |
 | S08-A42 | Novo cliente | Gaveta (mesmo cadastro do Societário, sem duplicar) | Gestor, Administrador | 10, 2.2 |
 
-- **Protótipo tem:** `telas/ClientesTela.tsx` com Cadastro, Contatos e Novo cliente. **Falta:** cenário "Só BPO" com Visão geral, Fluxo e Resultado do Financeiro com números próprios (limitação anotada).
+- **Protótipo tem:** `telas/ClientesTela.tsx` com Cadastro, Contatos e Novo cliente. O cenário "Só BPO" tem números próprios em todas as abas do Financeiro e no app do cliente.
 
 ### S08-T09 · BPO entre escritórios: contexto e portal do convidado
 

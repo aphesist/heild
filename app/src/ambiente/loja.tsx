@@ -13,6 +13,7 @@ import { fluxos as catalogoFluxos, nomeDoSetor, type FluxoSimulado, type PedidoA
 import type { SetorIntegrante } from '@/theme/tipos'
 import { banco } from '@/nucleo/banco'
 import { comCenarioTela } from '@/nucleo/semente/cenario'
+import { contratadoDe, noContratado, trocarContratado } from '@/nucleo/semente/contratado'
 import type { Escritorio, Id, Notificacao } from '@/nucleo/modelo/entidades'
 import {
   avisoParaModelo,
@@ -439,7 +440,11 @@ function aplicar(a: Acao): void {
     }
     case 'cenario':
       // Controle do painel da demonstração (não é ação de produto): grava como sistema.
-      return comoAtor(contextoSistema, () => atualizarEscritorio((e) => ({ configuracao: { ...e.configuracao, cenario: a.cenario } })))
+      return comoAtor(contextoSistema, () => {
+        atualizarEscritorio((e) => ({ configuracao: { ...e.configuracao, cenario: a.cenario } }))
+        const bpo = (banco.ler('assinatura')[0]?.modulos.includes('bpo') ?? false) && !!banco.ler('setor').find((s) => s.codigo === 'bpo_financeiro')?.ativo
+        trocarContratado(contratadoDe(a.cenario, bpo))
+      })
     case 'custoPorPacote':
       return atualizarEscritorio((e) => ({ configuracao: { ...e.configuracao, custo_por_pacote: a.ligado } }))
     case 'memoria': {
@@ -715,7 +720,9 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     })
   }
   const iniciarTrabalho = useCallback(
-    (f: FluxoSimulado, opcoes?: { tarefaId?: string; origem?: string; final?: PedidoAssistente['final'] }) => comoAtor(ctxIntegrante(f.integrante, f.setor), () => {
+    (pedido: FluxoSimulado, opcoes?: { tarefaId?: string; origem?: string; final?: PedidoAssistente['final'] }) => comoAtor(ctxIntegrante(pedido.integrante, pedido.setor), () => {
+      // O Financeiro cita os números do que o escritório contratou.
+      const f = pedido.integrante === 'i-financeiro' ? noContratado(pedido) : pedido
       falar(f.integrante, f.setor, f.inicio, undefined, PENSA, undefined, f.suposicoes?.length ? { suposicoes: f.suposicoes } : undefined)
       if (opcoes?.tarefaId) despachar({ t: 'tarefa', id: opcoes.tarefaId, patch: { status: 'em_andamento' } })
       if (opcoes?.origem && opcoes.final) finaisRef.current[opcoes.origem] = opcoes.final

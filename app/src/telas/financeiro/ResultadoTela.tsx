@@ -7,8 +7,7 @@ import { Deslizante, DuasPilhas, EstadoVazio, useAcao, useConfirmar } from '@/co
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
-import { comissoes, custosVariaveis, dre, indicadores, orcamento, socios } from '@/dados/financeiro'
-import { custoHora } from '@/dados/timesheet'
+import { resultadoDe } from '@/dados/financeiro'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
@@ -28,6 +27,7 @@ const sinal = (v: number) => (v < 0 ? `−${brl(-v)}` : brl(v))
  */
 export function ResultadoTela() {
   const fin = useFin()
+  const { comissoes, custoHora, custosVariaveis, dre, movimento, orcamento, socios } = resultadoDe(fin.contratado)
   const { usuario } = useSessao()
   const admin = usuario.papel === 'administrador'
   const executar = useAcao()
@@ -37,7 +37,10 @@ export function ResultadoTela() {
   const [verOrcamento, setVerOrcamento] = useState(false)
   const [modal, setModal] = useState<'distribuir' | 'regras' | null>(null)
   const [decisoes, setDecisoes] = usePersistente<Record<string, 'absorver' | 'repassar'>>('s07:resultado:custos', Object.fromEntries(custosVariaveis.map((c) => [c.cliente, c.decisao])))
-  const completo = fin.clientes.some((c) => c.id === 'c1')
+  const { completo } = fin
+  // A mesma conta da Visão geral e de Contratos.
+  const receita = fin.contratos.filter((c) => c.situacao === 'ativo').reduce((s, c) => s + c.total, 0) + fin.agregado.receita
+  const clientes = fin.contratos.length + fin.agregado.clientes
   const fechamentos = [...fin.fechamentos].sort((a, b) => b.competencia.localeCompare(a.competencia))
   const ultimoFechado = fechamentos.find((f) => f.situacao === 'fechado')
   const atual = fechamentos.find((f) => f.competencia === COMPETENCIA_ATUAL)
@@ -48,10 +51,10 @@ export function ResultadoTela() {
   const custosDoMes = semContratos ? [] : custosVariaveis
   const comissoesDoMes = semContratos ? [] : comissoes
   const base = (semContratos ? dre.map((l) => ({ ...l, receita: 0, pessoal: 0, operacao: 0, rateio: 0, horas: 0 })) : dre).map((l) => ({ ...l, resultado: l.receita - l.pessoal - l.operacao - l.rateio }))
-  const apoio = base.find((l) => l.centro === 'Atendimento')!
+  const apoio = base.find((l) => l.centro === 'Atendimento')
   const produtivos = base.filter((l) => l.centro !== 'Atendimento')
   const receitaProd = produtivos.reduce((s, l) => s + l.receita, 0)
-  const linhas = ratear && !semContratos ? produtivos.map((l) => ({ ...l, resultado: l.resultado + apoio.resultado * (l.receita / receitaProd), rateio: l.rateio - apoio.resultado * (l.receita / receitaProd) })) : base
+  const linhas = ratear && apoio && !semContratos ? produtivos.map((l) => ({ ...l, resultado: l.resultado + apoio.resultado * (l.receita / receitaProd), rateio: l.rateio - apoio.resultado * (l.receita / receitaProd) })) : base
   const tot = linhas.reduce((s, l) => ({ receita: s.receita + l.receita, pessoal: s.pessoal + l.pessoal, operacao: s.operacao + l.operacao, rateio: s.rateio + l.rateio, resultado: s.resultado + l.resultado, horas: s.horas + l.horas }), { receita: 0, pessoal: 0, operacao: 0, rateio: 0, resultado: 0, horas: 0 })
   const resultadoMes = base.reduce((s, l) => s + l.resultado, 0)
   const pendencias = fin.lancamentos.filter((l) => l.situacao === 'sugerido' || l.situacao === 'nao_conciliado').length + fin.contasPagar.filter((c) => c.situacao === 'aguardando_aprovacao').length
@@ -93,16 +96,16 @@ export function ResultadoTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(semContratos ? 0 : indicadores.mrr)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
-          <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo="clientes" detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
-          <Numero valor={semContratos ? '—' : brl(indicadores.ticket)} rotulo="ticket médio" />
+          <Numero valor={brl(semContratos ? 0 : receita)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `+${movimento.mrrVar.toLocaleString('pt-BR')}% no mês`} />
+          <Numero valor={semContratos ? 0 : clientes} rotulo="clientes" detalhe={semContratos ? 'com contrato' : `${plural(movimento.entradas, 'entrou', 'entraram')} · ${plural(movimento.saidas, 'saiu', 'saíram')}`} />
+          <Numero valor={semContratos ? '—' : brl(Math.round(receita / clientes))} rotulo="ticket médio" />
           <Numero valor={brl(ultimoFechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora vigente" detalhe={`proposta de ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${brl(custoProposto)}`} />
           <Numero valor={tot.receita ? `${(Math.round((resultadoMes / tot.receita) * 1000) / 10).toLocaleString('pt-BR')}%` : '—'} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
         </div>
       </Caixa>
 
       <Caixa>
-        <Pergunta acao={!semContratos && <Interruptor ligado={ratear} onMudar={setRatear} rotulo="Ratear o Atendimento nos setores" />} descricao={semContratos ? 'Tudo em zero: a receita de cada setor nasce dos itens dos contratos, e ainda não há contrato.' : 'O custo de pessoal vem das horas do Timesheet × custo-hora; operação, das contas a pagar classificadas.'}>
+        <Pergunta acao={!semContratos && !!apoio && <Interruptor ligado={ratear} onMudar={setRatear} rotulo="Ratear o Atendimento nos setores" />} descricao={semContratos ? 'Tudo em zero: a receita de cada setor nasce dos itens dos contratos, e ainda não há contrato.' : 'O custo de pessoal vem das horas do Timesheet × custo-hora; operação, das contas a pagar classificadas.'}>
           Que setor dá resultado?
         </Pergunta>
         <AreaRolagem eixo="x" className="-mx-1 px-1">
@@ -316,7 +319,7 @@ export function ResultadoTela() {
         }
       />
 
-      {modal === 'distribuir' && <Distribuir resultado={resultadoMes} onFechar={() => setModal(null)} />}
+      {modal === 'distribuir' && <Distribuir socios={socios} resultado={resultadoMes} onFechar={() => setModal(null)} />}
       {modal === 'regras' && <RegrasComissao onFechar={() => setModal(null)} />}
     </PaginaFin>
   )
@@ -369,7 +372,7 @@ function Fechamentos({ fin, admin, podeFechar, onFechar, atualAberto = true }: {
 }
 
 /** S07-A40 · Antecipar lucros aos sócios, com memória de cálculo. */
-function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () => void }) {
+function Distribuir({ socios, resultado, onFechar }: { socios: ReturnType<typeof resultadoDe>['socios']; resultado: number; onFechar: () => void }) {
   const executar = useAcao()
   const [reserva, setReserva] = useState(20)
   const [regra, setRegra] = useState<'participacao' | 'carteira'>('participacao')

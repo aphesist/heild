@@ -1876,6 +1876,19 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `ambiente/loja.tsx`, `nucleo/mapeadores/index.ts`, `dados/{crm,arquivos,financeiro,exemplo,avisos,simulacao}.ts`, `cliente/avisos.tsx`.
 - **Situação:** pedido da coordenação, que confirmou também o Financeiro na lista.
 
+#### 2026-12-24 · WF-CRM · O Financeiro mostra só o que o escritório contratou
+
+- **Problema:** no cenário "Só BPO", o Financeiro e o app do cliente mostravam honorário contábil, 13º, notas acima da faixa e a carteira contábil. Com o Pacote BPO desligado, continuavam os contratos e as faturas de BPO. No escritório completo, o Resultado somava R$ 198.400, sem os R$ 9.220 do BPO que a Visão geral e Contratos contavam.
+- **Decisão:** a semente do Financeiro recebe o que o escritório vende (os dois, só contabilidade, só BPO) e cria só os contratos, itens, faturas, notas, extras, contas a pagar e lançamentos dele. O painel Demonstração troca as tabelas inteiras; nenhuma tela filtra. O Resultado ganhou a linha BPO financeiro, e a receita dele é a conta da Visão geral e de Contratos.
+- **Receita por mês:** os dois, R$ 207.620; só contabilidade, R$ 198.400; só BPO, R$ 9.220, com seis contratos.
+- **O que a pessoa fez não se perde:** as tabelas do cenário que sai ficam em `registro_tela` e voltam com ele. Sem tabela nova.
+- **A Assinatura não troca nada:** tirar o módulo BPO na tela de Assinatura é ação do produto e não apaga contrato de cliente. Só o painel Demonstração troca.
+- **Valores de exemplo novos:** as contas, os saldos, a folha e o orçamento do escritório "Só BPO", e os custos da linha BPO no Resultado, foram dimensionados pelas horas da aba Rentabilidade do BPO. São de demonstração.
+- **Prova:** `scripts/fatura-unica.cjs` passa pelos três cenários: nada do pacote ausente nas sete abas e no app, a mesma receita em Visão geral, Contratos e Resultado, cada fatura igual dos dois lados, e a volta ao cenário com a contestação e as baixas no lugar.
+- **Fica em aberto:** Início, Painel › Gestão, CRM, Interna, Timesheet, Arquivos e Configurações ainda citam o pacote que o escritório não tem. A lista foi à coordenação.
+- **Impacto no plano:** nenhum.
+- **Situação:** pedido da coordenação.
+
 #### 2026-12-24 · WF-CRM · Uma fatura, um número: o app do cliente lê e grava a cobrança do Financeiro
 
 - **Problema:** o app tinha uma cópia das faturas (`dados/financeiro.ts`), com outros números: Loja, novembro, R$ 4.736 contra R$ 6.116; Padaria, outubro, R$ 950 contra R$ 3.350. O "já paguei" e a contestação iam para essa cópia e nunca chegavam ao Financeiro.
@@ -1884,7 +1897,7 @@ Formato de cada registro:
 - **Acordo:** o app cobra a parcela que vence, e não a fatura toda. Confirmar no extrato baixa a parcela; a fatura fecha com a última.
 - **2ª via:** multa e juros pelo mesmo cálculo do Financeiro, com a política do escritório.
 - **Prova:** `scripts/fatura-unica.cjs` compara as 12 faturas dos dois lados (valor, vencimento, situação, linhas, parcelas), o Início do app, a ficha e os textos de exemplo que citam valor.
-- **Fica em aberto:** no cenário "Só BPO" da demonstração, o Financeiro já mostrava o honorário contábil; o app agora mostra o mesmo. Antes o app filtrava e o Financeiro não.
+- **Cenário "Só BPO":** resolvido na decisão "O Financeiro mostra só o que o escritório contratou".
 - **Impacto no plano:** nenhum.
 - **Situação:** pedido da coordenação.
 

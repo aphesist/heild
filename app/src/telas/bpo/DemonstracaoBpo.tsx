@@ -6,6 +6,7 @@ import { banco } from '@/nucleo/banco'
 import { contextoSistema } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
 import { comoAtor, repos } from '@/nucleo/repositorios'
+import { contratadoDe, trocarContratado } from '@/nucleo/semente/contratado'
 import { garantirSementeBpo } from '@/nucleo/semente/s08'
 
 /**
@@ -43,6 +44,8 @@ export function SecaoDemonstracaoBpo() {
             loja.ligarBpo(v)
             if (setor && setor.ativo !== v) repos.setores.atualizar(setor.id, { ativo: v }, { texto: `${v ? 'Ativou' : 'Desativou'} o setor BPO Financeiro (demonstração)` })
             if (v) garantirSementeBpo()
+            // Sem o pacote, o Financeiro e o app do cliente também ficam sem o honorário do BPO.
+            trocarContratado(contratadoDe(loja.estado.cenario, v))
             loja.toast(v ? 'Pacote BPO ligado: o item BPO aparece para quem tem o setor' : 'Pacote BPO desligado (os dados ficam guardados)')
           })
         }

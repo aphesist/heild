@@ -2,17 +2,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLoja, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { usePermissao } from '@/components/kit'
-import { fluxoCaixa, inicioProjecao, mesesCaixa } from '@/dados/financeiro'
+import { fluxoCaixaDe, inicioProjecao, mesesCaixa } from '@/dados/financeiro'
 import type { Cartao } from '@/dados/tipos'
 import { duracaoEscrita } from '@/lib/escrita'
 import { banco } from '@/nucleo/banco'
-import type { CartaoAprovacao, NomeTabela, Tabelas } from '@/nucleo/modelo/entidades'
+import type { CartaoAprovacao, Tabelas } from '@/nucleo/modelo/entidades'
 import type { Cobranca, ContratoHonorarios, ItemContrato } from '@/nucleo/modelo/financeiro'
 import { useTabela } from '@/nucleo/react'
 import { comoAtor, repos } from '@/nucleo/repositorios'
 import { ID_ANDRADE } from '@/nucleo/semente'
 import { montador } from '@/nucleo/semente/comum'
-import { sementeS07Andrade, sementeS07Horizonte } from '@/nucleo/semente/s07'
+import { contratadoAtual, contratadoDe, trocarContratado } from '@/nucleo/semente/contratado'
+import { carteiraDe, moldesDe, sementeS07Andrade, sementeS07Horizonte, tabelasS07 } from '@/nucleo/semente/s07'
 import { emAberto, HOJE, itensVigentes, situacaoDaCobranca, somaItens } from './dominio'
 import { plural } from '@/lib/plural'
 
@@ -24,14 +25,18 @@ import { plural } from '@/lib/plural'
 
 export const INTEGRANTE_FIN = 'i-financeiro'
 const SETOR_FIN = 'financeiro_escritorio' as const
-const tabelasS07: NomeTabela[] = ['politica_financeira', 'centro_custo', 'categoria_gerencial', 'item_tabela_avulsos', 'contrato_honorarios', 'item_contrato', 'aditivo', 'conta_bancaria', 'cobranca', 'parcela', 'nota_servico_escritorio', 'recebimento', 'despesa_adiantada', 'servico_avulso', 'lote_faturamento', 'fechamento_financeiro', 'conta_pagar', 'lancamento', 'regra_categorizacao', 'cenario_caixa', 'tarefa']
 
 /**
  * Banco guardado antes do S07 (tabela nova entra vazia): a primeira abertura do
  * Financeiro traz a semente do escritório ativo, sem mexer no resto.
  */
 export function garantirSementeS07() {
-  if (banco.estado !== 'pronto' || !banco.escritorioId || banco.ler('politica_financeira').length) return
+  if (banco.estado !== 'pronto' || !banco.escritorioId) return
+  if (banco.ler('politica_financeira').length) {
+    // Banco guardado em "Só BPO" antes de o Financeiro acompanhar o cenário.
+    if (banco.ler('escritorio')[0]?.configuracao?.cenario === 'bpo_puro') trocarContratado(contratadoDe('bpo_puro', true))
+    return
+  }
   const { foto, add } = montador(banco.escritorioId, '2026-11-18T07:00:00.000Z')
   ;(banco.escritorioId === ID_ANDRADE ? sementeS07Andrade : sementeS07Horizonte)(foto, add)
   banco.transacao((tx) => {
@@ -76,7 +81,10 @@ export function useFin() {
   const tCartoes = useTabela('cartao_aprovacao')
 
   return useMemo(() => {
-    const clientes = ativos(tCliente)
+    // O que o escritório vende (painel Demonstração) decide de quem é a carteira e os números que não são registro.
+    const contratado = contratadoAtual()
+    const clientes = ativos(tCliente).filter((c) => contratado === 'contabil_bpo' || c.servicos_contratados.includes(contratado === 'so_bpo' ? 'bpo' : 'contabil'))
+    const completo = tCliente.some((c) => c.id === 'c1')
     const nomeCliente = (id?: string | null) => clientes.find((c) => c.id === id)?.nome ?? tCliente.find((c) => c.id === id)?.nome ?? (id ? 'cliente fora da lista' : '—')
     const regimeRotulo = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real', mei: 'MEI', imune_isento: 'Imune ou isento', pf: 'Pessoa física' } as const
     const contratos: ContratoTela[] = ativos(tContratos)
@@ -97,6 +105,11 @@ export function useFin() {
     const pendentes = cartoesS07.filter((c) => c.status === 'pendente' && (!c.extras?.visivel_apos || Number(c.extras.visivel_apos) <= Date.now()))
     const comandas = ativos(tTarefas).filter((t) => t.extras?.servico_extra && t.status !== 'cancelada')
     return {
+      contratado,
+      /** O escritório com história (e não o que acabou de entrar). */
+      completo,
+      /** O resto da carteira, que só entra nos totais. */
+      agregado: completo ? carteiraDe(contratado) : { clientes: 0, receita: 0, semContrato: 0 },
       clientes,
       nomeCliente,
       politica,
@@ -256,8 +269,8 @@ export function useIntegranteFin() {
 
 /* ---------- Fluxo de caixa: realizado e projetado (09, 7.1) ---------- */
 
-/** Receita mensal dos contratos de exemplo na semente do Andrade (base da série de src/dados). */
-const RECEITA_BASE_ANDRADE = 41_720 + 165_900
+/** Receita mensal da semente (base da série de src/dados): os contratos de exemplo e o resto da carteira. */
+const receitaBase = (c: Fin['contratado']) => moldesDe(c).reduce((s, m) => s + m.itens.reduce((x, i) => x + i[2], 0), 0) + carteiraDe(c).receita
 
 /**
  * Doze meses em milhares: no escritório completo, o realizado de jun a out é o
@@ -266,9 +279,10 @@ const RECEITA_BASE_ANDRADE = 41_720 + 165_900
  */
 export function projecaoCaixa(fin: Fin, ajusteEntradas = 0, ajusteSaidas = 0) {
   const mrr = fin.contratos.filter((c) => c.situacao === 'ativo').reduce((s, c) => s + c.total, 0)
-  const completo = fin.clientes.some((c) => c.id === 'c1')
+  const { completo } = fin
   if (completo) {
-    const delta = Math.round((mrr + 165_900 - RECEITA_BASE_ANDRADE) / 1000)
+    const fluxoCaixa = fluxoCaixaDe(fin.contratado)
+    const delta = Math.round((mrr + fin.agregado.receita - receitaBase(fin.contratado)) / 1000)
     const entradas = fluxoCaixa.entradas.map((v, i) => (i >= inicioProjecao ? Math.max(0, v + delta + ajusteEntradas) : v))
     const saidas = fluxoCaixa.saidas.map((v, i) => (i >= inicioProjecao ? Math.max(0, v + ajusteSaidas) : v))
     return { meses: mesesCaixa, entradas, saidas, inicio: inicioProjecao, marcos: fluxoCaixa.marcos, completo }

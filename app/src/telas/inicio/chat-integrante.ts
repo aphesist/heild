@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { fluxos, respostasProntas } from '@/dados/simulacao'
 import type { Anexo, Integrante } from '@/dados/tipos'
+import { noContratado } from '@/nucleo/semente/contratado'
 import { agora, respostaDeExemplo } from '../useConversa'
 import { respostaDoIntegrante } from './roteador'
 
@@ -26,7 +27,7 @@ export function useEnviarAoIntegrante(integrante: Integrante, nomeUsuario: strin
     const roteiro = respostaDoIntegrante(integrante, texto, anexos)
     window.setTimeout(() => {
       setPensando(false)
-      const r = roteiro ?? { texto: !anexos.length && pronta ? pronta.texto : respostaDeExemplo(anexos) }
+      const r = roteiro ?? { texto: !anexos.length && pronta ? noContratado(pronta.texto) : respostaDeExemplo(anexos) }
       loja.ajustarMensagemTime(integrante.id, id, { pendente: false, escrever: true, escreverDesde: Date.now(), hora: agora(), texto: r.texto, cartoes: r.cartoes, demonstracao: true, suposicoes })
     }, 2200)
   }

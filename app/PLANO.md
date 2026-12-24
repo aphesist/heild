@@ -208,7 +208,7 @@ subplanos. Atualizado a cada etapa.
 **Faturamento:**
 - No cenário B, o BPO entrou como item do contrato das empresas que têm os dois pacotes (Padaria, Loja, Clínica). A cobrança é uma só, com os serviços em linhas e a nota por serviço (ver as decisões acima). As empresas só de BPO têm contrato próprio.
 - A aba Volume do BPO tem "Faturar no Financeiro" (abre Cobranças), e o excedente vai como extra na fatura única de dezembro.
-- **Limitação:** no Só BPO, a Visão geral, o Fluxo de caixa e o Resultado do Financeiro continuam com os números de exemplo do escritório contábil.
+- **Financeiro e app do cliente:** acompanham o que o escritório contratou, na origem (`src/nucleo/semente/contratado.ts`): no Só BPO, seis contratos e R$ 9.220 por mês em todas as abas; com o Pacote BPO desligado, nenhum honorário de BPO. O que a pessoa fez num cenário volta quando ela volta para ele.
 
 
 **O que foi feito** (módulo lateral do cenário B, frente financeira; detalhe técnico no README):

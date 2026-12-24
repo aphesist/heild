@@ -1,7 +1,9 @@
 // Uma fatura, um número. Para cada cobrança da demonstração, abre a fatura no Financeiro do escritório e a mesma
 // fatura no app do cliente, e compara valor, vencimento, situação, linhas e parcelas. Confere também o Início do app,
 // a ficha do cliente e os textos de exemplo que citam o valor de uma fatura, e que o "já paguei" e a contestação
-// feitos no app chegam na fatura do Financeiro.
+// feitos no app chegam na fatura do Financeiro. Depois troca o que o escritório contratou no painel Demonstração
+// (só BPO, só contabilidade, os dois) e confere que nada do pacote que ele não tem aparece no Financeiro nem no app,
+// que as abas dão a mesma receita, e que voltar ao cenário devolve o que a pessoa tinha feito.
 // Uso: app servido em URL_APP (padrão http://localhost:6100/) e node scripts/fatura-unica.cjs <pasta-das-capturas>
 const { chromium } = require('playwright')
 const { readFileSync, readdirSync } = require('node:fs')
@@ -57,23 +59,8 @@ async function noApp(p, cliente, tela = 'financeiro') {
   await p.waitForTimeout(300)
 }
 
-;(async () => {
-  const b = await chromium.launch()
-  const p = await (await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })).newPage()
-  const erros = []
-  p.on('pageerror', (e) => erros.push(e.message))
-  await entrar(p, base)
-  // A semente do Financeiro entra no banco na primeira abertura.
-  await p.goto(`${base}#/financeiro/cobranca`)
-  await p.waitForTimeout(1200)
-  const cobrancas = await tabela(p, 'cobranca')
-  ok(cobrancas.length >= 12, `${cobrancas.length} cobranças na demonstração`)
-  ok(cobrancas.every((c) => PESSOA[c.cliente_id]), 'todo cliente com fatura tem alguém no app para conferir')
-
-  const escritorio = {}
-  for (const c of cobrancas) escritorio[c.id] = await noFinanceiro(p, c.id)
-  await p.screenshot({ path: `${out}/fatura-no-financeiro.png` })
-
+/** Cada fatura, no Financeiro e no app do cliente: valor, vencimento, situação e linhas. */
+async function comparar(p, cobrancas, escritorio, depois) {
   for (const cliente of Object.keys(PESSOA)) {
     await noApp(p, cliente)
     const minhas = cobrancas.filter((c) => c.cliente_id === cliente)
@@ -93,13 +80,86 @@ async function noApp(p, cliente, tela = 'financeiro') {
       ].filter(Boolean)
       ok(!difere.length, `${c.numero}: ${difere.length ? `diverge em ${difere.join(', ')} · app: ${aqui.slice(0, 160)}` : `R$ ${total} dos dois lados, ${NO_APP[situacao] ?? situacao}`}`)
     }
+    await depois?.(cliente, blocos)
+  }
+}
+
+/** O que cada escritório vende, e o que não pode aparecer no Financeiro nem no app dele. */
+const CENARIOS = {
+  'só BPO': { receita: 9_220, faturas: 6, proibido: /honor[áa]rio cont[áa]bil|13º honorário|13º dos clientes|Integra Contador|Societ[áa]rio|\bFiscal\b|\bDP\b|Metal[úu]rgica|Rota Sul|Caf[ée] Central|Carlos Menezes|notas acima da faixa|carteira só nos totais/i, servico: (x) => x === 'bpo_financeiro' },
+  'só contabilidade': { receita: 198_400, faturas: 5, proibido: /\bBPO\b|Mercado Bom Pre|Studio Forma|AutoPe[çc]as Rota/, servico: (x) => x !== 'bpo_financeiro' },
+  'os dois': { receita: 207_620, faturas: 8, proibido: null, servico: () => true },
+}
+
+/** Troca o escritório no painel Demonstração, como a pessoa faz. */
+async function trocar(p, nome) {
+  await p.goto(`${base}#/inicio/visao`)
+  await p.waitForTimeout(500)
+  await p.keyboard.press('Control+Shift+D')
+  await p.getByRole('button', { name: /Demonstração/ }).first().click()
+  const pacote = p.getByRole('switch', { name: /Pacote BPO ligado/ })
+  await pacote.waitFor()
+  await p.getByRole('radio', { name: nome === 'só BPO' ? 'Só BPO' : 'Contábil com BPO' }).click()
+  const ligar = nome !== 'só contabilidade'
+  if (((await pacote.getAttribute('aria-checked')) === 'true') !== ligar) await pacote.click()
+  await p.waitForTimeout(500)
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Control+Shift+D')
+  await p.waitForTimeout(300)
+}
+
+const ABAS = ['visao', 'contratos', 'cobranca', 'pagar', 'conciliacao', 'caixa', 'resultado']
+
+async function conferirCenario(p, nome) {
+  const { receita, faturas, proibido, servico } = CENARIOS[nome]
+  const sobra = (onde, texto) => proibido && ok(!proibido.test(texto), `${nome}, ${onde}: nada do que o escritório não vende${proibido.test(texto) ? ` (achei "${texto.match(proibido)[0]}")` : ''}`)
+  for (const aba of ABAS) {
+    await p.goto(`${base}#/financeiro/${aba}`)
+    await p.waitForTimeout(900)
+    const texto = await p.evaluate(() => (document.querySelector('main') ?? document.body).innerText)
+    sobra(aba, texto)
+    if (['visao', 'contratos', 'resultado'].includes(aba)) ok(reais(texto)[0] === receita, `${nome}, ${aba}: receita de ${reais(texto)[0]} por mês (esperado ${receita})`)
+    if (aba === 'resultado') ok(new RegExp(`Total\\s+R\\$\\s${receita.toLocaleString('pt-BR').replace('.', '\\.')}`).test(texto), `${nome}: a DRE soma a mesma receita`)
+    await p.screenshot({ path: `${out}/${nome.replace(/ /g, '-').replace('ó', 'o')}-${aba}.png` })
+  }
+  const itens = await tabela(p, 'item_contrato')
+  ok(itens.length && itens.every((i) => servico(i.servico)), `${nome}: ${itens.length} itens de contrato, todos do que o escritório vende`)
+  const cobrancas = await tabela(p, 'cobranca')
+  ok(cobrancas.filter((c) => c.competencia === '2026-11').length === faturas, `${nome}: ${cobrancas.filter((c) => c.competencia === '2026-11').length} faturas em novembro (esperado ${faturas})`)
+  ok(cobrancas.every((c) => +c.linhas.reduce((s, l) => s + l.valor, 0).toFixed(2) === c.valor), `${nome}: o valor de cada fatura é a soma das linhas`)
+  const la = {}
+  for (const c of cobrancas) {
+    la[c.id] = await noFinanceiro(p, c.id)
+    if (proibido?.test(la[c.id])) sobra(c.numero, la[c.id])
+  }
+  await comparar(p, cobrancas, la, async (cliente) => sobra(`app de ${PESSOA[cliente]}`, await p.locator('main').last().innerText()))
+}
+
+;(async () => {
+  const b = await chromium.launch()
+  const p = await (await b.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })).newPage()
+  const erros = []
+  p.on('pageerror', (e) => erros.push(e.message))
+  await entrar(p, base)
+  // A semente do Financeiro entra no banco na primeira abertura.
+  await p.goto(`${base}#/financeiro/cobranca`)
+  await p.waitForTimeout(1200)
+  const cobrancas = await tabela(p, 'cobranca')
+  ok(cobrancas.length >= 12, `${cobrancas.length} cobranças na demonstração`)
+  ok(cobrancas.every((c) => PESSOA[c.cliente_id]), 'todo cliente com fatura tem alguém no app para conferir')
+
+  const escritorio = {}
+  for (const c of cobrancas) escritorio[c.id] = await noFinanceiro(p, c.id)
+  await p.screenshot({ path: `${out}/fatura-no-financeiro.png` })
+
+  await comparar(p, cobrancas, escritorio, async (cliente, blocos) => {
     if (cliente === 'c2') {
       const parcelas = (await tabela(p, 'parcela')).filter((x) => x.cobranca_id === 'cb-c2-10')
       ok(parcelas.length === 2 && parcelas.every((x) => reais(blocos['cb-c2-10']).includes(x.valor) && reais(escritorio['cb-c2-10']).includes(x.valor)), 'as parcelas do acordo da Padaria são as mesmas')
       await p.locator('[id="fatura-cb-c2-10"]').scrollIntoViewIfNeeded()
       await p.screenshot({ path: `${out}/fatura-acordo-no-app.png` })
     }
-  }
+  })
 
   // O Início do app pede o que falta pagar: a fatura toda ou a parcela que vence.
   await noApp(p, 'c3', 'inicio')
@@ -174,6 +234,17 @@ async function noApp(p, cliente, tela = 'financeiro') {
   await p.waitForTimeout(900)
   const [parcelas, faturas] = [await tabela(p, 'parcela'), await tabela(p, 'cobranca')]
   ok(parcelas.find((x) => x.id === 'pc-c2-10-2').situacao === 'paga' && faturas.find((x) => x.id === 'cb-c2-10').situacao === 'paga', 'confirmada no extrato: parcela paga e fatura fechada')
+
+  // O que o escritório contratou, na origem. O que foi feito até aqui volta quando a pessoa volta ao cenário.
+  const antes = JSON.stringify(await tabela(p, 'cobranca'))
+  for (const nome of ['só BPO', 'só contabilidade']) {
+    await trocar(p, nome)
+    await conferirCenario(p, nome)
+  }
+  await trocar(p, 'os dois')
+  const ordem = (t) => JSON.stringify(JSON.parse(t).sort((a, b) => a.id.localeCompare(b.id)).map((c) => ({ ...c, atualizado_em: '', versao_registro: 0 })))
+  ok(ordem(JSON.stringify(await tabela(p, 'cobranca'))) === ordem(antes), 'voltar ao escritório completo devolve as faturas como estavam, com a contestação e as baixas')
+  await conferirCenario(p, 'os dois')
 
   ok(!erros.length, `sem erro de página${erros.length ? ': ' + erros[0] : ''}`)
   await b.close()

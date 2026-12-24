@@ -15,7 +15,7 @@ const presets = [
   { valor: 'base', rotulo: 'Como está', e: 0, s: 0, texto: 'Contratos vigentes, reajustes comunicados, 13º, saídas avisadas e a inadimplência de hoje.' },
   { valor: 'perde', rotulo: 'Perder 3 clientes', e: -6, s: 0, texto: 'Saem os 3 maiores com contrato vencendo em março: R$ 6 mil a menos por mês.' },
   { valor: 'ganha', rotulo: '5 clientes novos', e: 7, s: 1, texto: 'Pelo ticket médio, a partir de dezembro; um pouco mais de custo com software.' },
-  { valor: 'inad', rotulo: 'Inadimplência 5%', e: -6, s: 0, texto: 'Se a inadimplência subir para 5% da receita.' },
+  { valor: 'inad', rotulo: 'Inadimplência 5%', e: -6, noSoBpo: -0.5, s: 0, texto: 'Se a inadimplência subir para 5% da receita.' },
   { valor: 'livre', rotulo: 'Do meu jeito', e: 0, s: 0, texto: 'Ajuste as entradas e as saídas por mês.' },
 ] as const
 
@@ -37,7 +37,7 @@ export function CaixaTela() {
   const [livre, setLivre] = useState({ e: '0', s: '0' })
   const [nome, setNome] = useState('')
   const p = presets.find((x) => x.valor === preset)!
-  const aj = preset === 'livre' ? { e: Number(livre.e.replace(',', '.')) || 0, s: Number(livre.s.replace(',', '.')) || 0 } : { e: p.e, s: p.s }
+  const aj = preset === 'livre' ? { e: Number(livre.e.replace(',', '.')) || 0, s: Number(livre.s.replace(',', '.')) || 0 } : { e: fin.contratado === 'so_bpo' && 'noSoBpo' in p ? p.noSoBpo : p.e, s: p.s }
   const d = projecaoCaixa(fin, aj.e, aj.s)
   // Sem contrato nem conta recorrente, o gráfico seria só a régua dos meses.
   const temFluxo = [...d.entradas, ...d.saidas].some((v) => v > 0)
@@ -47,7 +47,7 @@ export function CaixaTela() {
 
   return (
     <PaginaFin fin={fin}>
-      <CabecalhoFin titulo="Fluxo de caixa" status={d.completo ? 'Projetei 7 meses com os contratos, os reajustes e o 13º; dezembro é o mês de folga' : 'Ainda sem histórico: projeto pelos contratos à medida que eles chegam'} sub={`Saldos de hoje, ${dataCurta(HOJE)} · contas atualizadas 4 vezes ao dia · projeção pelos contratos e pelas contas recorrentes`}>
+      <CabecalhoFin titulo="Fluxo de caixa" status={d.completo ? `Projetei 7 meses com os contratos, os reajustes e o 13º; dezembro é o mês ${fin.contratado === 'so_bpo' ? 'mais apertado' : 'de folga'}` : 'Ainda sem histórico: projeto pelos contratos à medida que eles chegam'} sub={`Saldos de hoje, ${dataCurta(HOJE)} · contas atualizadas 4 vezes ao dia · projeção pelos contratos e pelas contas recorrentes`}>
         <SeloTitular titular={titular} />
       </CabecalhoFin>
 
