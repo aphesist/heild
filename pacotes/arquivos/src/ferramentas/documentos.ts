@@ -163,6 +163,47 @@ function devolverAnterior(tx: Transacao, saiu: Linha) {
   }
 }
 
+/**
+ * O documento sai do cliente em que era versão de outro. Se era a vigente, a anterior volta (`devolverAnterior`). Se já
+ * tinha sido superada, ou arquivada, ninguém volta: a corrente se fecha sem ela, e a mais nova passa a suceder a anterior.
+ * `versao_em` guarda o lugar que ela tinha, para o caso de voltar.
+ */
+function sairDaCorrente(tx: Transacao, saiu: Linha, anterior: Linha | undefined): void {
+  const seguinte = saiu.arquivado_em && saiu.extras?.substituido_por ? (tx.obter('documento', String(saiu.extras.substituido_por)) as Linha | undefined) : undefined
+  if (seguinte?.versao_de === saiu.id && deOutroCliente(seguinte, saiu)) gravar(tx, 'documento', { ...seguinte, versao_de: anterior?.id ?? null, atualizado_em: agora() })
+  if (!anterior) return
+  if (!saiu.arquivado_em) devolverAnterior(tx, saiu)
+  else if (seguinte && anterior.extras?.substituido_por === saiu.id) gravar(tx, 'documento', { ...anterior, extras: { ...anterior.extras, substituido_por: seguinte.id }, atualizado_em: agora() })
+  Object.assign(saiu, { versao: 1, versao_de: null, extras: { ...saiu.extras, versao_em: { de: anterior.id, versao: Number(saiu.versao) } } })
+}
+
+/**
+ * O documento volta ao cliente em que era versão de outro: a troca foi desfeita, e o vínculo é refeito. Sem isso, o
+ * cliente veria as duas lado a lado. Se nesse meio-tempo outra tomou o lugar, é ela que vale, e esta volta superada.
+ */
+function voltarACorrente(tx: Transacao, volta: Linha): void {
+  const lugar = volta.extras?.versao_em as { de: string; versao: number } | undefined
+  const anterior = lugar && (tx.obter('documento', lugar.de) as Linha | undefined)
+  if (!anterior || volta.versao_de || (anterior.cliente_id ?? null) !== (volta.cliente_id ?? null)) return
+  const { versao_em: _l, ...extras } = volta.extras as Record<string, unknown>
+  void _l
+  const refeito = { versao: lugar.versao, versao_de: anterior.id, extras }
+  if (!anterior.arquivado_em) {
+    // A que foi arquivada no outro cliente não tira a que está à vista neste.
+    if (volta.arquivado_em) return
+    semVersaoNova(anterior)
+    gravar(tx, 'documento', { ...anterior, extras: { ...anterior.extras, versao_nova: volta.id }, atualizado_em: agora() })
+    return void Object.assign(volta, refeito)
+  }
+  const outra = anterior.extras?.substituido_por && anterior.extras.substituido_por !== volta.id ? (tx.obter('documento', String(anterior.extras.substituido_por)) as Linha | undefined) : undefined
+  if (outra && volta.arquivado_em && volta.extras?.substituido_por === outra.id) {
+    // Estava no meio da corrente, e volta para lá.
+    gravar(tx, 'documento', { ...outra, versao_de: volta.id, atualizado_em: agora() })
+    gravar(tx, 'documento', { ...anterior, extras: { ...anterior.extras, substituido_por: volta.id }, atualizado_em: agora() })
+  } else if (outra && !volta.arquivado_em) Object.assign(volta, { arquivado_em: agora(), visivel_ao_cliente: false })
+  Object.assign(volta, refeito, outra && volta.extras?.substituido_por !== outra.id ? { extras: substituida(extras, outra.id) } : {})
+}
+
 const doArquivo = (id: string): Linha => {
   const a = obter('documento_arquivo', id)
   if (!a) throw erro('REGRA_DE_NEGOCIO', 'Esse documento ainda não está no índice de arquivos.')
@@ -190,9 +231,9 @@ function reposicionar(tx: Transacao, doc: Linha, arq: Linha, m: { cliente_id?: s
   if (regraDoDocumento(novo) && novo.metadados) novo.metadados = { ...novo.metadados, texto_extraido: undefined, valor_centavos: undefined }
   if (novo.metadados?.do_escritorio !== undefined && !podeSerDoEscritorio(novo, fisica)) novo.metadados = { ...novo.metadados, do_escritorio: undefined }
   const anterior = novo.versao_de ? (tx.obter('documento', novo.versao_de) as Linha | undefined) : undefined
-  if (anterior && cliente_id !== (doc.cliente_id ?? null) && deOutroCliente(novo, anterior)) {
-    devolverAnterior(tx, novo)
-    Object.assign(novo, { versao: 1, versao_de: null })
+  if (cliente_id !== (doc.cliente_id ?? null)) {
+    if (!anterior || deOutroCliente(novo, anterior)) sairDaCorrente(tx, novo, anterior)
+    voltarACorrente(tx, novo)
   }
   gravar(tx, 'documento', novo)
   gravar(tx, 'documento_arquivo', { ...arq, cliente_id, pasta, visibilidade_forcada: forcada, ...m.arquivo })
