@@ -651,9 +651,9 @@ Cada linha tem regressão em `financeiro.test.ts` ("9ª"), que falha sem a corre
 - **Só a cobrança dele.** A de outra empresa, e a que ainda está em preparo, respondem como a que não existe.
 - **A régua para.** Pausa própria em `pausa_regua`, de dono `contestada` e motivo "contestada pelo cliente", por 90 dias ou até alguém do escritório retomar. O lembrete e o aviso formal que esperavam aprovação caem, e outros não saem enquanto isso. O valor não muda.
 - **A gestão do Financeiro é avisada**, com o motivo. Contestar de novo enquanto vale responde `JA_DECIDIDO`.
-- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico.
+- **O que volta ao cliente** é a cobrança dele, sem a régua nem o histórico, com `contestacao: { em, motivo }`: quando e o que ele mesmo escreveu, para a tela mostrar "Contestação em análise". Fica vazia quando a pausa é encerrada, inclusive pelo pagamento. Se os 90 dias passam sem resposta, a régua volta a andar, a contestação continua à mostra e ele pode contestar de novo.
 - A pausa acaba sozinha se a cobrança for paga inteira. Na substituição, segue para a nova; no acordo, acaba.
 
-Em arquivos comuns: a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
+Em arquivos comuns: `contestacao` em `CAMPOS_DO_CLIENTE` (`leitura.ts`) e no tipo `Cobranca`; a ferramenta no catálogo (`app/src/nucleo/permissoes/ferramentas-financeiro.ts`); em `servidor/src/executor/cliente.ts`, a conta do cliente que muda uma tabela só do servidor respondia erro 500, e agora segue a regra das tabelas que o app dele não recebe; e um caso no `s10-app-cliente`, no modo `api`, pela API, porque a tela ainda não chama a ferramenta.
 
 Testes: "o cliente contesta pelo app", com o token do cliente, e o caso do `s10-app-cliente`.

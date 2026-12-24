@@ -382,9 +382,9 @@ export const cobrancas = {
     gravar(
       [
         ['cobranca', { ...c, historico: historico(c, `Contestada pelo cliente: ${e.motivo}`) }],
-        ['pausa_regua', { ...(velha ?? { id: novoId('pu'), cliente_id: c.cliente_id, cobranca_id: c.id, dono: 'contestada', ref: null, encerrada_em: null }), motivo: 'contestada pelo cliente', ate }],
+        ['pausa_regua', { ...(velha ?? { id: novoId('pu'), cliente_id: c.cliente_id, cobranca_id: c.id, dono: 'contestada', ref: null, encerrada_em: null }), motivo: 'contestada pelo cliente', ate, extras: { contestacao: { em: agora().toISOString(), motivo: e.motivo } } }],
         ...cancelarCartoesDaRegua(c.id, 'O cliente contestou a cobrança.', 'expirado'),
-        avisoDaGestao({ id: `fin-contestada-${c.id}`, cliente_id: c.cliente_id, titulo: 'Cobrança contestada', corpo: `${nomeDoCliente(c)} contestou ${c.numero}: ${e.motivo}. A régua dela está parada até ${dataCurta(ate)}, ou até alguém retomar. Confira, responda ao cliente e, se ele tiver razão, substitua ou cancele a cobrança.`, acao: { modulo: 'financeiro', cobranca_id: c.id } }),
+        avisoDaGestao({ id: `fin-contestada-${c.id}`, cliente_id: c.cliente_id, titulo: 'Cobrança contestada', corpo: `${nomeDoCliente(c)} contestou ${c.numero}: ${e.motivo}. A régua dela está parada até ${dataCurta(ate)}, ou até alguém retomar. Confira, responda ao cliente e, se ele tiver razão, cancele a cobrança, ou substitua e retome a régua da nova.`, acao: { modulo: 'financeiro', cobranca_id: c.id } }),
       ],
       { nome: 'cobranca.contestar', ferramenta: 'cobranca.contestar', cliente_id: c.cliente_id, ref: c.id, texto: `${quem()} contestou ${c.numero}: ${e.motivo}` },
     )

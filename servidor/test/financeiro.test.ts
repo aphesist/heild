@@ -2412,6 +2412,17 @@ describe('terceira leitura: um cenário por item', () => {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }
   })
+  it('substituir a cobrança com a régua pausada: a pausa segue para a nova', async () => {
+    for (const [i, dono] of ['pessoa', 'informado'].entries()) {
+      const c = await cobrar({ vencimento: `2026-12-1${i}` })
+      if (dono === 'pessoa') ok(await f(fabia, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: '2026-12-28', motivo: 'Combinado por telefone' }))
+      else ok(await f(fabia, 'recebimento.informar', { cobranca_id: c.id, pago_em: '2026-11-23', meio: 'Pix', pagador: 'Padaria' }))
+      const antes = await cobranca(c.id)
+      const { id } = await comCartao(fabia, 'cobranca.substituir', { cobranca_id: c.id, motivo: 'Vencimento errado', vencimento: '2026-12-29' })
+      expect(await cobranca(id), dono).toMatchObject({ situacao: 'emitida', regua_pausada_ate: antes.regua_pausada_ate, regua_pausa_motivo: antes.regua_pausa_motivo })
+      expect(await cobranca(c.id), dono).toMatchObject({ situacao: 'substituida', regua_pausada_ate: null })
+    }
+  })
   it('o cliente contesta pelo app: só a cobrança dele, a régua para, o lembrete já pedido cai e a gestão é avisada', async () => {
     await zerarCreditos()
     const regua = (await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)).regua
@@ -2437,8 +2448,8 @@ describe('terceira leitura: um cenário por item', () => {
       expect(ok(r)).toEqual({ id: c.id })
       // O que a contestação mexeu por dentro não volta para ele.
       expect(Object.keys(r.corpo.linhas)).toEqual(['cobranca'])
-      expect(r.corpo.linhas.cobranca).toEqual([expect.objectContaining({ id: c.id, historico: [] })])
-      expect(JSON.stringify(r.corpo)).not.toMatch(/regua|O valor veio duplicado/)
+      expect(r.corpo.linhas.cobranca).toEqual([expect.objectContaining({ id: c.id, historico: [], contestacao: { em: expect.any(String), motivo: 'O valor veio duplicado' } })])
+      expect(JSON.stringify(r.corpo)).not.toMatch(/regua/)
       expect(await pausas()).toEqual([{ dono: 'contestada', motivo: 'contestada pelo cliente', cobranca_id: c.id }])
       expect(await cobranca(c.id)).toMatchObject({ situacao: 'emitida', regua_pausa_motivo: 'contestada pelo cliente' })
       const avisos = await adm`select titulo, corpo, destinatario_ids from notificacao where escritorio_id = ${ESC} and id like ${`fin-contestada-${c.id}%`}`
@@ -2460,7 +2471,16 @@ describe('terceira leitura: um cenário por item', () => {
       // Só uma pessoa do escritório a retoma.
       ok(await f(fabia, 'cobranca.pausar_regua', { cobranca_id: c.id, ate: null, motivo: 'Conferida: o valor está certo' }))
       expect(await pausas()).toHaveLength(0)
+      expect((await cobranca(c.id)).contestacao).toBeNull()
       expect(await depois()).toBe(1)
+
+      // Substituída, a contestação segue para a nova; paga pelo provedor, acaba.
+      ok(await contestar(dele))
+      const { id: nova } = await comCartao(fabia, 'cobranca.substituir', { cobranca_id: c.id, motivo: 'Linha repetida', vencimento: '2026-12-20' })
+      expect((await cobranca(nova)).contestacao).toMatchObject({ motivo: 'O valor veio duplicado' })
+      expect((await cobranca(c.id)).contestacao).toBeNull()
+      await aviso(asaas.evento('PAYMENT_RECEIVED', c.chave))
+      expect(await cobranca(nova)).toMatchObject({ situacao: 'paga', contestacao: null })
     } finally {
       await adm`update politica_financeira set regua = ${adm.json(regua)} where escritorio_id = ${ESC}`
     }

@@ -154,6 +154,8 @@ export interface Cobranca extends Registro {
   regua_etapa?: string | null
   regua_pausada_ate?: Data | null
   regua_pausa_motivo?: string | null
+  /** O que o cliente contestou e o escritório ainda confere. */
+  contestacao?: { em: string; motivo: string } | null
   /** Degraus do FIN-009 aplicados. */
   aviso_formal_em?: Data | null
   pausa_parcial_em?: Data | null

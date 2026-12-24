@@ -367,7 +367,11 @@ export interface Pausa {
   ref?: string | null
   ate: unknown
   encerrada_em?: unknown
+  /** Na `contestada`: quando e o que o cliente escreveu. */
+  extras?: { contestacao?: { em: string; motivo: string } } | null
 }
+/** A contestação em análise desta cobrança: vale até alguém encerrar a pausa dela, mesmo com o prazo vencido. */
+export const contestacaoDe = (ps: readonly Pausa[], cobranca_id: string) => ps.find((p) => p.dono === 'contestada' && !p.encerrada_em && p.cobranca_id === cobranca_id)?.extras?.contestacao ?? null
 /** As pausas que seguram a régua desta cobrança em `d`, a mais longa primeiro. */
 export const pausasQueValem = <P extends Pausa>(ps: readonly P[], cobranca_id: string, d: string): P[] =>
   ps.filter((p) => !p.encerrada_em && dia(p.ate) >= d && (p.dono === 'marca' || p.cobranca_id === cobranca_id)).sort((a, b) => dia(b.ate).localeCompare(dia(a.ate)) || a.id.localeCompare(b.id))

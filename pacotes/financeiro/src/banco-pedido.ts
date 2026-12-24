@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { autorizar, bancoAtual, contextoAtual, ErroAlcada, ErroPermissao, ErroRegra, ferramentaDoCatalogo, idDoAtor, nomeDoAtor, pedirJob, podeAprovar, registrarEvento, type Alcada } from '@heild/dominio'
 import { agora, hoje, somarMeses, dia } from './dinheiro.ts'
-import { creditoLivre, pausasQueValem, SETOR, type Aprovador, type Pausa } from './regras.ts'
+import { contestacaoDe, creditoLivre, pausasQueValem, SETOR, type Aprovador, type Pausa } from './regras.ts'
 
 /** O banco de um pedido (executor da B1), visto daqui: síncrono, sem efeito até o fim. */
 export type Fila = Record<string, unknown>
@@ -139,16 +139,17 @@ export const encerrarPausa = (p: LinhaPausa, por: string): [string, Reg] => ['pa
 function comPausas(linhas: [string, Reg][]): [string, Reg][] {
   const mexidas = linhas.filter(([t]) => t === 'pausa_regua').map(([, p]) => p as LinhaPausa)
   const nelas = new Set(linhas.filter(([t]) => t === 'cobranca').map(([, c]) => c.id))
-  const tocadas = mexidas.flatMap((p) => (p.dono === 'marca' ? banco().lerPor('cobranca', 'cliente_id', p.cliente_id) : [banco().obter('cobranca', p.cobranca_id)])).filter((c): c is Reg => !!c && ABERTAS.includes(c.situacao) && !nelas.has(c.id))
+  // A que já vai nas linhas não se procura: a nova, que recebe a pausa da substituída, ainda não está no banco.
+  const tocadas = mexidas.flatMap((p) => (p.dono === 'marca' ? banco().lerPor('cobranca', 'cliente_id', p.cliente_id) : nelas.has(p.cobranca_id) ? [] : [banco().obter('cobranca', p.cobranca_id)])).filter((c): c is Reg => !!c && ABERTAS.includes(c.situacao) && !nelas.has(c.id))
   const semDono: LinhaPausa[] = []
   const resumir = (c: Reg): Reg => {
-    if (!ABERTAS.includes(c.situacao)) return { ...c, regua_pausada_ate: null, regua_pausa_motivo: c.situacao === 'em_acordo' ? 'acordo' : null }
+    if (!ABERTAS.includes(c.situacao)) return { ...c, regua_pausada_ate: null, regua_pausa_motivo: c.situacao === 'em_acordo' ? 'acordo' : null, contestacao: null }
     const gravadas = doCliente(c.cliente_id)
     const antiga = mexidas.some((p) => p.id === `pu-${c.id}`) ? [] : pausaSemDono(c, gravadas)
     semDono.push(...antiga)
     const novas = new Map([...gravadas, ...antiga, ...mexidas.filter((p) => p.cliente_id === c.cliente_id)].map((p) => [p.id, p]))
     const [p] = pausasQueValem([...novas.values()], c.id, hoje())
-    return { ...c, regua_pausada_ate: p ? dia(p.ate) : null, regua_pausa_motivo: p?.motivo ?? null }
+    return { ...c, regua_pausada_ate: p ? dia(p.ate) : null, regua_pausa_motivo: p?.motivo ?? null, contestacao: contestacaoDe([...novas.values()], c.id) }
   }
   const prontas = [...linhas, ...[...new Map(tocadas.map((c) => [c.id, c])).values()].map((c) => ['cobranca', c] as [string, Reg])].map(([t, l]) => (t === 'cobranca' ? [t, resumir(l)] : [t, l]) as [string, Reg])
   return [...prontas, ...semDono.map((p) => ['pausa_regua', p] as [string, Reg])]

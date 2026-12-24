@@ -502,11 +502,11 @@ async function outraMarca(tx: Tx, cx: L, a: AvisoPagamento, ordem: 'vale' | 'vel
 /** O resumo que a tela mostra em cada cobrança aberta do cliente, refeito das pausas dele. A régua lê as pausas. */
 async function resumirPausas(tx: Tx, cliente_id: string) {
   await tx`
-    update cobranca c set regua_pausada_ate = x.ate, regua_pausa_motivo = x.motivo from (
-      select k.escritorio_id, k.id, p.ate, p.motivo from cobranca k left join lateral (
+    update cobranca c set regua_pausada_ate = x.ate, regua_pausa_motivo = x.motivo, contestacao = x.contestacao from (
+      select k.escritorio_id, k.id, p.ate, p.motivo, case when k.situacao in ('emitida','paga_parcial') then (select v.extras->'contestacao' from pausa_regua v where v.escritorio_id = k.escritorio_id and v.cliente_id = k.cliente_id and v.cobranca_id = k.id and v.dono = 'contestada' and v.encerrada_em is null) end as contestacao from cobranca k left join lateral (
         select v.ate, v.motivo from pausa_regua v where v.escritorio_id = k.escritorio_id and v.cliente_id = k.cliente_id and v.encerrada_em is null and v.ate >= ${hoje()} and (v.dono = 'marca' or v.cobranca_id = k.id) order by v.ate desc, v.id limit 1
       ) p on k.situacao in ('emitida','paga_parcial') where k.cliente_id = ${cliente_id} and k.situacao <> 'em_acordo'
-    ) x where c.escritorio_id = x.escritorio_id and c.id = x.id and (c.regua_pausada_ate, c.regua_pausa_motivo) is distinct from (x.ate, x.motivo)`
+    ) x where c.escritorio_id = x.escritorio_id and c.id = x.id and (c.regua_pausada_ate, c.regua_pausa_motivo, c.contestacao) is distinct from (x.ate, x.motivo, x.contestacao)`
 }
 /** A pausa gravada só na cobrança é da pessoa: ganha dono antes que outra mexa no resumo. */
 async function darDono(tx: Tx, esc: string, cliente_id: string) {
@@ -846,7 +846,7 @@ async function aplicarNaCobranca(b: Base, tx: Tx, esc: string, c: L, plano: Plan
   await tx`update cobranca set situacao = ${plano.situacao}, valor_pago = ${paraReais(plano.pago_total)}, paga_em = ${paga ? (o.pago_em as string) : c.situacao === 'paga' ? null : (c.paga_em ?? null)}, historico = historico || ${historico(tx, o.texto)} where id = ${c.id}`
   // Paga inteira, não se espera mais o banco nem o painel do provedor por ela. Em parte, a espera continua; e a pausa combinada é de quem a pôs.
   if (paga) await encerrarPausas(tx, esc, c.cliente_id, { cobranca_id: c.id }, 'a cobrança foi paga')
-  else if (plano.situacao === 'em_acordo') await tx`update cobranca set regua_pausada_ate = null, regua_pausa_motivo = 'acordo' where id = ${c.id}`
+  else if (plano.situacao === 'em_acordo') await tx`update cobranca set regua_pausada_ate = null, regua_pausa_motivo = 'acordo', contestacao = null where id = ${c.id}`
   else await resumirPausas(tx, c.cliente_id)
   await tx`update recebimento set arquivado_em = now(), cobranca_id = null, situacao = 'nao_localizado', motivo = 'Confirmado por outro recebimento' where cobranca_id = ${c.id} and situacao = 'informado'`
   // Outra via viva da mesma parcela sai do provedor.

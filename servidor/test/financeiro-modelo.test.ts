@@ -589,6 +589,7 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
  *   M8 a régua não pede para cobrar quem pagou, quem informou que pagou, quem tem crédito ou dúvida, nem quem está em pausa, e segurar derruba o que ela já tinha pedido;
  *   M9 de várias marcas, vale o valor da última;
  *   M10 cada recebimento tem o valor do dinheiro que o roteiro fez entrar, e só o que o roteiro devolveu está devolvido;
+ *   M12 o cliente vê a contestação que está em análise, e só ela; e substituir a cobrança leva para a nova tudo o que segurava a régua;
  *   M11 a cobrança que já saiu do contas a receber tem pago o que os recebimentos dela pagam, mais o que ficou sem recebimento, e isso se cobre antes de virar crédito.
  * Os roteiros fixos correm como quando foram achados, sem o que veio depois.
  */
@@ -611,7 +612,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   const V = 100_000 + n * 10
   const [c, segunda] = [await cobrar(V), await cobrar(s.um([30_000 + n, V + 5]))]
   // A terceira é a do cliente que diz que pagou e da pausa combinada: vence antes, para a régua ter o que pedir.
-  const terceira = fixo ? null : await cobrar(47_000 + n, '2026-11-25')
+  let terceira = fixo ? null : await cobrar(47_000 + n, '2026-11-25')
   if (!fixo) await adm`insert into conversa select (jsonb_populate_record(v, ${adm.json({ id: `cv-${cliente}`, cliente_id: cliente })})).* from conversa v where escritorio_id = ${ESC} and id = (select min(id) from conversa where escritorio_id = ${ESC} and cliente_id not like 'cli-modelo-%' and arquivado_em is null)`
   const zero = await caixa()
   const escrito = new Map<string, number>()
@@ -621,6 +622,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   /** O que o modelo sabe das pausas, sem ler o sistema: até quando, por cobrança; e a dúvida da marca, que é do cliente inteiro. */
   const combinada = new Map<string, string>()
   const informada = new Map<string, string>()
+  const contestada = new Map<string, string>()
   let duvida = false
   /** O dinheiro de verdade, contado pelo roteiro: o que o provedor diz agora da primeira, o que não deu para voltar, o que ele devolveu e o que nunca entrou. */
   let provedor: number | null = null
@@ -658,7 +660,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   }
 
   /** Hoje ou em `d`, o que o modelo sabe que segura a régua desta cobrança. */
-  const segura = (id: string, d: string) => duvida || (combinada.get(id) ?? '') >= d || (informada.get(id) ?? '') >= d
+  const segura = (id: string, d: string) => duvida || (combinada.get(id) ?? '') >= d || (informada.get(id) ?? '') >= d || (contestada.get(id) ?? '') >= d
   const passos = () => adm`select id, cobranca_id, situacao, cartao_id from passo_regua where escritorio_id = ${ESC} and cliente_id = ${cliente} order by criado_em, id`
   /** O dia em que a régua fez cada pedido: ela anda adiante do relógio, e a pausa que já tinha acabado naquele dia não o impede. */
   const pedidoEm = new Map<string, string>()
@@ -695,7 +697,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       if (r.emissao_id === emissaoDaPrimeira && r.id_externo) expect(centavos(r.valor) + (descontado.get(r.id)?.de === provedorDiz ? descontado.get(r.id)!.valor : 0), `M10: ${r.id} não tem o valor que o provedor diz`).toBe(provedor)
       else if (escrito.has(r.id)) expect([escrito.get(r.id), presa.get(r.id)], `M10: ${r.id} não tem o valor que a pessoa escreveu`).toContain(centavos(r.valor))
     }
-    for (const x of await cobrancas()) if (x.situacao === 'paga') informada.delete(x.id)
+    for (const x of await cobrancas()) if (x.situacao === 'paga') for (const m of [informada, contestada]) m.delete(x.id)
+    for (const x of await adm`select id, contestacao from cobranca where escritorio_id = ${ESC} and cliente_id = ${cliente} and situacao in ('emitida','paga_parcial')`) expect(!!x.contestacao, `M12: a contestação de ${x.id} que o cliente vê`).toBe(contestada.has(x.id))
     if (duvida && (await cobrancas()).find((x) => x.id === segunda.id)!.situacao === 'paga') duvida = false
     await nenhumPedido()
     const vivos = rs.filter((r) => !r.talvez_igual_a)
@@ -832,6 +835,29 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       feito('pausar')
       return true
     })
+  }
+  /** O próprio cliente, pelo app dele. */
+  const contestar = () => {
+    const x = alvo()
+    return segurando(async () => {
+      if (!(await tentar(await f(await entrar(app, { escritorio_id: ESC, cliente_id: cliente }), 'cobranca.contestar', { cobranca_id: x.id, motivo: 'Valor errado' })))) return false
+      contestada.set(x.id, maisDias(relogio.slice(0, 10), 90))
+      feito('contestar')
+      return true
+    })
+  }
+  /** A nova toma o lugar da terceira, com o que segurava a régua dela. */
+  const substituir = async () => {
+    const velha = terceira!.id
+    const segurada = segura(velha, relogio.slice(0, 10)) && !duvida
+    const r = await comAprovacao('cobranca.substituir', { cobranca_id: velha, motivo: 'Modelo', vencimento: relogio.slice(0, 10) })
+    if (!(await tentar(r))) return
+    const id = r.corpo.dados.executado.id as string
+    const [e] = await adm`select id, chave from emissao_cobranca where escritorio_id = ${ESC} and cobranca_id = ${id}`
+    await emitir(base, { escritorio_id: ESC, emissao_id: e!.id })
+    for (const m of [combinada, informada, contestada]) if (m.has(velha)) m.set(id, m.get(velha)!)
+    terceira = { id, chave: e!.chave as string }
+    feito(segurada ? 'substituir com a régua parada' : 'substituir')
   }
   /** Na segunda, marcaram e desmarcaram, sem dizer a hora. */
   const duvidar = async () => {
@@ -1027,6 +1053,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
         : {
             'o cliente informa um pagamento': informar,
             'alguém combina uma pausa': pausar,
+            'o cliente contesta': contestar,
+            'a terceira é substituída': substituir,
             'a segunda é marcada e desmarcada, sem hora': duvidar,
             'o boleto da segunda é pago': () => pagarBoleto(segunda),
             'o boleto da terceira é pago': () => pagarBoleto(terceira!),

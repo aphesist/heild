@@ -22,6 +22,8 @@ alter table public.cobranca
   add column contrato_id text,
   add column valor_pago numeric(14,2) not null default 0 check (valor_pago >= 0),
   add column solicitada_por text,
+  -- Resumo da contestação em análise, para o app do cliente: { em, motivo }. Sai quando a pausa dela acaba.
+  add column contestacao jsonb,
   -- A cobrança que ficou no lugar desta (substituição ou acordo): quem se cobra é ela, e pagamento desta segue para ela.
   add column sucessora_id text;
 
