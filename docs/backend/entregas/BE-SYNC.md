@@ -597,7 +597,7 @@ O app do cliente:
 - **O que o cliente manda volta a fazer a tarefa andar.** Desde o #86 ele mandava o documento, preenchia o formulário ou dava ciência, o app dizia "recebido", e a tarefa seguia "aguardando o cliente". A recusa era calada, e nenhum teste via. O servidor aceita só a tarefa que espera por ele e o pedido dele que ainda não começou.
 - **Proposta, para a junção do #67:** quando o cliente escreve, o app tenta mudar o status da conversa (`conversa.atualizar`), que nunca foi dele. A mensagem entra e o status não anda; já era assim no `wireframe`. A recomendação é o servidor mudar o status como efeito da mensagem que chega, sem abrir a ferramenta. Aceito pela coordenação; fica com a BE-E6.
 
-**O que o #86 fechou ao app do cliente, conferido um a um.** No modo api o app grava com o acesso do escritório: ainda não há login do cliente, e o roteiro não via o que o servidor recusaria a ele. Rodei o `s10-app-cliente` com o token do cliente nas escritas e anotei cada recusa.
+**O que o #86 fechou ao app do cliente, conferido um a um.** No modo api o app grava com o acesso do escritório: ainda não há login do cliente, e o roteiro não via o que o servidor recusaria a ele. O roteiro `app-conta-do-cliente.cjs` (novo, só no modo api) repete o `s10-app-cliente` e confere cada escrita do app com o token da empresa dele, por `validar_apenas`. Recusa fora da lista do que falta falha, e item da lista que passou a entrar também.
 
 | O que foi fechado | O app chama? | O que a pessoa via, e o escritório | Agora |
 |---|---|---|---|
@@ -609,9 +609,15 @@ O app do cliente:
 | Estado de tela que não é `s10:` | Sim: contestar a cobrança grava `fin.faturas.*`, do Financeiro | Só com login próprio: a régua não pausaria | Fica fechado; precisa de ferramenta do Financeiro (#64) |
 | `pessoa.criar` | Não | Nada | Igual |
 
-**Para o login próprio do cliente (#68).** Estas escritas do app nunca foram abertas a ele, nem antes do #86, e serão recusadas quando ele entrar com a própria conta. Hoje passam porque o app usa o acesso do escritório: a mensagem com a atualização da conversa (`conversa.atualizar`), o registro de que viu ou baixou o documento (`documentos.atualizar`), a linha do tempo (`evento`), e o que a demonstração simula do lado do escritório (`mensagem_integrante`, `item_fila`). A tarefa respondida também volta por um instante a "aguardando" na tela dele, até a leitura seguinte: a resposta da mudança de status não traz uma tarefa que ele já não vê. O limite de 60 chamadas por minuto do cliente também estourou no roteiro, que anda mais depressa do que uma pessoa.
+**Condição do piloto: o app do cliente no modo api ainda entra com o acesso do escritório.** Falta, para ele entrar com a própria conta:
 
-Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.test.ts` (o que ele faz andar), `s10-app-cliente.cjs` (a tarefa que anda, nos dois modos; só no modo api, a recusa lida e a prova pelo escritório depois do documento, do formulário e da ciência) e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
+- **O login do cliente** (#68), e o app passar a dizer a empresa em cada escrita.
+- **As escritas que nunca foram abertas a ele,** nem antes do #86: a mensagem que atualiza a conversa (`conversa.atualizar`, #67), o registro de que viu ou baixou o documento e a linha do tempo (#68), a contestação da cobrança (#64).
+- **O que a demonstração faz pelo escritório de dentro do app** (`mensagem_integrante`, `item_fila`): sai do app ou passa ao servidor.
+- **A leitura:** a conta do cliente não recebe o estado de tela dele (`s10:`: recibos, links, preferências), e a resposta da escrita não traz a linha que ele não lê. A tela volta por um instante ao valor anterior, até a leitura seguinte: a tarefa respondida e o link revogado reaparecem.
+- **O limite de 60 chamadas por minuto** da conta do cliente: o roteiro, mais rápido do que uma pessoa, passa dele. Conferir com o uso real.
+
+Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.test.ts` (o que ele faz andar), `s10-app-cliente.cjs` (a tarefa que anda, nos dois modos; só no modo api, a recusa lida e a prova pelo escritório depois do documento, do formulário e da ciência), `app-conta-do-cliente.cjs` e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
 
 **Bancada:** `suite-tela.cjs` recria o banco da faixa (`heild_tela_N`, só esses) quando as migrações aplicadas nele não são o começo das que estão na pasta: era de outro branch.
 

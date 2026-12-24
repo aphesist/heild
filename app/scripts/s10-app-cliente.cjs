@@ -18,6 +18,9 @@ const { chromium } = require('playwright');
   const lab = async () => { await p.getByRole('button', { name: /Demonstração/ }).click(); await espera(300); };
   const dlg = () => p.getByRole('dialog');
 
+  // O roteiro irmão (app-conta-do-cliente.cjs) roda este com as escritas na conta do cliente.
+  const conta = process.env.CONTA_DO_CLIENTE ? require('./app-conta-do-cliente.cjs') : null;
+  await conta?.comContaDoCliente(p);
   await p.goto((process.env.URL_APP || 'http://localhost:6100/') + '#/app'); await espera(1200);
 
   // S10-T01: entrada por código, código errado, contato fora da ficha
@@ -41,8 +44,7 @@ const { chromium } = require('playwright');
   await p.locator('section', { hasText: 'Extrato bancário de outubro' }).getByRole('button', { name: /Enviar de novo/ }).click(); await espera(300);
   await p.getByRole('button', { name: 'extrato-itau-outubro.pdf' }).click(); await p.getByRole('button', { name: /Enviar 1 arquivo/ }).click();
   ok(await ate(/Enviados por você/, 1600), 'A20 reenvio conferido vai para "Enviados por você"');
-  await espera(400);
-  ok(!(await p.locator('section', { hasText: 'Extrato bancário de outubro' }).filter({ hasText: 'prazo 22/11' }).count()), 'A20 a tarefa anda: o que foi recebido não espera mais pelo cliente');
+  ok(await p.locator('section', { hasText: 'Extrato bancário de outubro' }).filter({ hasText: 'prazo 22/11' }).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), 'A20 a tarefa anda: o que foi recebido não espera mais pelo cliente');
   await p.getByRole('button', { name: 'Recibo' }).first().click(); await espera(300);
   ok(await tem(/Impressão digital/), 'A25 recibo com protocolo e hash'); await shot('recibo');
   await p.keyboard.press('Escape'); await espera(200);
@@ -202,6 +204,7 @@ const { chromium } = require('playwright');
   await p.getByRole('button', { name: 'Computador' }).click(); await espera(400); await shot('computador');
   ok(await p.getByRole('navigation', { name: 'Menu do app' }).count() > 0, 'app no computador com menu lateral');
 
+  conta?.conferirContaDoCliente(ok);
   console.log('erros', JSON.stringify(errs.slice(0, 6)));
   console.log(falhas ? `${falhas} FALHA(S)` : 'tudo ok');
   await b.close(); process.exit(falhas ? 1 : 0);
