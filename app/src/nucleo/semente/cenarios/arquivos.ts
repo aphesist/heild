@@ -1,6 +1,7 @@
 import type { Documento } from '../../modelo/entidades'
 import type { Ajuda, ModuloDeCenario } from './comum'
 import { carimbo, dia } from './comum'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Cenários de Arquivos: a pasta "Fiscal (guias, recibos)" do primeiro cliente
@@ -48,7 +49,7 @@ function documento(i: number, pasta: string[], a: Ajuda, extra: Partial<{ s09: R
     caminho: pastaFinal.join('/'),
     visivel_ao_cliente: extra.visivel ?? true,
     versao: 1 + (i % 3),
-    extras: { pasta: pastaFinal, quando, por: a.texto(['Fiscal (integrante)', 'Fernanda Lima', 'João Batista (cliente)'][i % 3]), tamanho: `${((i * 317) % 4000) + 40} KB`, ...(extra.s09 ? { s09: extra.s09 } : {}) },
+    extras: { pasta: pastaFinal, quando, por: a.texto(['Fiscal (integrante)', 'Fernanda Lima', 'João Batista (cliente)'][i % 3]), tamanho: tamanhoLegivel((((i * 317) % 4000) + 40) * 1024), ...(extra.s09 ? { s09: extra.s09 } : {}) },
   } as unknown as Documento
 }
 

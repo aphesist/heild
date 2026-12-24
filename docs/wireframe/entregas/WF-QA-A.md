@@ -270,6 +270,8 @@ Sem achado no Desfazer. Três frases visíveis erradas, que as três regras deix
 
 **A regra pelo tipo** foi de 50 para 112 casos provados. Passou a ler: a legenda em propriedade com outro nome, condicional ou com maiúscula; `[…].join`; a função de outro arquivo que devolve o número escrito; a palavra dentro de um componente; a pontuação e o `<br />` entre o número e a palavra; o verbo antes, depois e adiante; a palavra solta ao lado de `plural()`; o par errado (formas trocadas, iguais ou de palavras diferentes); "comando" e "memorando"; o ramo de quem já perguntou pelo 1 e escreveu a outra forma. Deixou de acusar "3 só", "3 hoje", "3 cada" e o texto de outro elemento. Achou mais um no código: "e mais 1, marcados no fluxo", no construtor do chatbot.
 
+**Tamanho de arquivo.** Com 15 itens apareceu "1308 KB" em Arquivos. Havia seis contas de tamanho, cada uma de um jeito (a do chat escrevia "1.5 MB", com ponto). Agora é uma só, `src/lib/tamanho.ts`: a partir de 1.000 KB vira MB, com vírgula.
+
 ## Contagem
 
 ### Rodada final, depois da segunda leitura
@@ -390,6 +392,8 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `lib/{plural.ts,siglas.tsx}`, `components/compostos/{blocos,painel-aba,visualizador-documento}.tsx`, `components/kit/pecas.tsx`, `components/kit/valor-editavel/{tipos.ts,seletores.tsx}`, `telas/painel/Tabela.tsx` | milhar, par na legenda e `SemQuebra` (seção 11) |
 | cerca de 90 telas de todos os módulos | só a frase ao lado de um número e o `<SemQuebra>` em volta do texto; nada de estrutura (seção 11) |
 | `package.json`, `scripts/regra-{concordancia.mjs,siglas.cjs}`, `scripts/lib/{concordancia-tipos.mjs,casos-concordancia/}` (novos) | as duas regras novas no build (seção 11) |
+| `lib/tamanho.ts` (novo), `components/compostos/campo-chat.tsx`, `ambiente/interna.tsx`, `servicos/documentos.ts`, `dados/{arquivos,interna,painel-s03}.ts`, `nucleo/{mapeadores/index,semente/cenarios/arquivos,repositorios/bpo}.ts` | uma conta só para o tamanho de arquivo; `parado` separado de `falta`; "faltam" no histórico (seção 12) |
+| `telas/bpo/{Contratantes,GestaoBpo,PortalConvidado,VisaoBpo,operacao/fila}.tsx`, `telas/financeiro/{CobrancaTela,comum}.tsx`, `telas/crm/numero-unico/ConstrutorFluxo.tsx`, `telas/PainelTela.tsx` | só a frase (seção 12) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |
 

@@ -24,6 +24,7 @@ import type {
   Usuario,
   VinculoSetor,
 } from '../modelo/entidades'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Tradução entre as entidades do banco e os formatos de tela que as telas do
@@ -250,7 +251,7 @@ export function documentoParaTela(d: Documento): DocumentoTela {
     competencia: d.competencia,
     origem: d.origem as DocumentoTela['origem'],
     conector: d.backend_id,
-    tamanho: String(e.tamanho ?? `${Math.max(1, Math.round(d.tamanho_bytes / 1024))} KB`),
+    tamanho: String(e.tamanho ?? tamanhoLegivel(Math.max(1024, d.tamanho_bytes))),
     quando: String(e.quando ?? ''),
     por: String(e.por ?? ''),
     versao: d.versao,

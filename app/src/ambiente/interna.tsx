@@ -11,6 +11,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { useLoja, usePersistente } from './loja'
 import { useSessao } from './sessao'
 import { comMilhar, plural } from '@/lib/plural'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Comunicação interna (subplano 11), o que as outras sessões usam (contrato C8
@@ -376,7 +377,7 @@ export function useAcoesInternas() {
         // Anexos vão a Arquivos com a origem "comunicação interna" e não se apagam (11, 3).
         const anexos: Anexo[] = []
         for (const f of d.anexos ?? []) {
-          const tamanho = f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
+          const tamanho = tamanhoLegivel(Math.max(1024, f.size))
           let documento_id: Id | undefined
           try {
             documento_id = repos.documentos.criar({

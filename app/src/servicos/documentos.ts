@@ -1,5 +1,6 @@
 import { esperar, ficticio, simular } from './simular'
 import type { Resultado } from './tipos'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Assinatura eletrônica (contratos, procurações, termo do certificado) e
@@ -52,7 +53,7 @@ export const assinaturaDemonstracao: ServicoAssinatura = {
   },
 }
 
-const kb = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`)
+const kb = (b: number) => tamanhoLegivel(Math.max(1024, b))
 
 export const armazenamentoDemonstracao: ServicoArmazenamento = {
   listar: (pasta, provedor) =>
