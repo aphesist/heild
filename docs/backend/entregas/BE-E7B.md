@@ -772,6 +772,19 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 | Lembretes a escrever | `cobranca.listar` e `cobranca.obter` | `lembretes_a_escrever: [{ passo_id, tipo, dias_do_passo, desde, porque }]`; `tipo` é `lembrete` ou `aviso_formal`. Só o `obter` traz `texto`, pronto para copiar | Quem lê as cobranças do Financeiro |
 | Resolver o lembrete | `cobranca.resolver_lembrete` | `cobranca_id`, `passo_id`, `desfecho` (`escrito` ou `dispensado`), `motivo` (obrigatório em `dispensado`). Não envia nada | Administrador ou Gestor do Financeiro |
 
+**Os nomes dos estados,** para as telas e a demonstração:
+
+| O que a tela diz | Como o servidor grava |
+|---|---|
+| Em análise | `contestacao` sem `resposta`; `contestacao_espera.de` = `resposta` |
+| Respondida | `contestacao.resposta.decisao` = `aceita` ou `recusada` |
+| Aceita, falta o desfecho do valor | `contestacao_espera.de` = `desfecho` |
+| Aceita, e a cobrança em aberto: falta cancelar ou substituir | `contestacao_espera.de` = `cancelamento` |
+| Desfecho | `contestacao.valor.desfecho` = `devolvido`, `abatido_na_proxima` ou `nada_a_devolver` |
+| Lembrete a escrever | passo da régua em `a_escrever`; tratado, `escrito` ou `dispensado` |
+
+A régua que para é a da cobrança inteira, e não só o passo da vez. Os lembretes à gestão saem aos 3, 7 e 15 dias, e depois a cada 15.
+
 Tratar já feito por outra pessoa responde `JA_DECIDIDO`: a tela relê. Não há filtro para listar só as cobranças com lembrete a escrever.
 
 Regressões: "com o CRM: sozinha, só para o cliente-piloto" e "cliente só com WhatsApp: três passos da régua", em `financeiro.test.ts`.
@@ -784,6 +797,7 @@ As regressões têm o nome "11ª", em `servidor/test/financeiro.test.ts`. Tirand
 |---|---|
 | **A.** Trocar a resposta recriava crédito já devolvido | A troca é recusada se uma parte que a resposta criou já voltou ao cliente. Toda restauração passa por `partesLivres`, que recebe as partes e recusa ou devolve todas: não há ramo que filtre. O que voltou antes da resposta continua valendo |
 | **B.** Contestação | Um teste por caminho: baixa manual estornada; boleto pago e devolvido em um aviso e em dois; marca desfeita; crédito abatido; conciliação; resposta à dúvida; troca da resposta; `pausar_regua` sem data e sem `pausa_id`; acordo e acordo quebrado; 90 dias. O modelo passa por eles |
+| **B.** Cartão pedido antes da contestação, aprovado depois | Lembrete, aviso formal e pausa parcial: a aprovação é recusada, nenhum cartão nasce no lugar, e nada sai ao cliente. Vale com o cartão já aberto na tela de alguém |
 | **C.** As cinco sementes | Abaixo |
 | **D.** Lembrete na conversa errada | Vai à conversa mais recente **não arquivada** do cliente, e a saudação leva o nome do contato **daquela** conversa. Se a conversa mudou entre o pedido e a aprovação, o cartão novo já traz o nome certo. Vale na fila e na API |
 | **E.** `argumentos.cliente_id` forjado | O cartão do sistema só aceita os campos que o sistema põe, e a tela mostra o cliente do alvo assinado |

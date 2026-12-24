@@ -4956,6 +4956,21 @@ describe('sexta leitura: um cenário por item', () => {
       recusada(await pausar(c, null), 'só a resposta a ele')
       await segue('emitida')
     })
+    it.each(['aviso_formal', 'pausa_parcial'] as const)('11ª, B. %s pedido antes da contestação não se aprova depois dela, com o cartão já aberto na tela de alguém', async (medida) => {
+      const c = await cobrar({ cliente_id: await cliente(), valor: 100_000 })
+      await adm`update cobranca set vencimento = '2026-10-05', aviso_formal_em = ${medida === 'pausa_parcial' ? '2026-11-05' : null} where escritorio_id = ${ESC} and id = ${c.id}`
+      const pedido = await f(fernanda, 'suspensao.aplicar', { cobranca_id: c.id, medida })
+      expect(pedido.status, JSON.stringify(pedido.corpo)).toBe(202)
+      const antes = await cobranca(c.id)
+      ok(await f(fabia, 'cobranca.contestar', { cobranca_id: c.id, motivo: 'O valor veio duplicado' }))
+      const r = await f(fernanda, 'aprovacao.decidir', { cartao_id: pedido.corpo.cartao_id, decisao: 'aprovado' })
+      // Recusado de vez: nem este cartão nem outro no lugar dele.
+      expect([r.status, r.corpo.mensagem]).toEqual([422, expect.stringContaining('O cliente contestou')])
+      const depois = await cobranca(c.id)
+      expect([depois.aviso_formal_em, depois.pausa_parcial_em]).toEqual([antes.aviso_formal_em, antes.pausa_parcial_em])
+      expect(await adm`select 1 from mensagem where escritorio_id = ${ESC} and extras->>'cobranca_id' = ${c.id}`).toHaveLength(0)
+      expect((await um(adm`select status from cartao_aprovacao where escritorio_id = ${ESC} and id = ${pedido.corpo.cartao_id}`)).status).toBe('cancelado')
+    })
     it('11ª, B. o acordo herda a contestação, e quebrado o acordo a cobrança nova também', async () => {
       const { c, segue } = await contestada()
       const acordo = await comCartao(fabia, 'cobranca.propor_acordo', { cobranca_id: c.id, parcelas: 2, primeiro_vencimento: '2026-12-10' })
