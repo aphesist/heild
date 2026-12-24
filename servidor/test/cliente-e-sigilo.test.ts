@@ -125,7 +125,10 @@ describe('a pessoa do cliente', () => {
     // Na própria, escreve; e a resposta não traz o que o app dela não lê (mensagem e evento).
     const ok = await msg('m-teste-minha', minha.id)
     expect(ok.status, JSON.stringify(ok.corpo)).toBe(200)
-    expect(ok.corpo.linhas).toEqual({})
+    // Volta a conversa, que o servidor atualizou, só com o que o cliente lê: sem a ficha, o responsável nem o resumo.
+    expect(Object.keys(ok.corpo.linhas)).toEqual(['conversa'])
+    expect(ok.corpo.linhas.conversa).toMatchObject([{ id: minha.id, extras: null }])
+    for (const k of ['responsavel_id', 'resumo', 'religada', 'cliente_inferido', 'assunto']) expect(ok.corpo.linhas.conversa[0][k] ?? null, k).toBeNull()
     expect([ok.corpo.eventos, ok.corpo.evento_id]).toEqual([[], null])
     expect(await linhaDe('mensagem', 'm-teste-minha')).toBeDefined()
   })
@@ -147,9 +150,11 @@ describe('a pessoa do cliente', () => {
   it('recebe a conversa sem a ficha do escritório, e a tela a monta mesmo assim', async () => {
     const minhas = await recebe(c1, 'conversa')
     expect(minhas.length).toBeGreaterThan(0)
+    expect(minhas.some((c) => c.pessoa_nome)).toBe(true)
     for (const c of minhas) {
       expect(c.extras).toBeNull()
-      expect(conversaParaTela(c as never, [])).toMatchObject({ id: c.id, status: c.status, pessoa: { nome: '', papel: '', contato: '' }, etiquetas: [], previa: '', itens: [] })
+      // De quem é a conversa, o cliente sabe; o contato dela e o resto da ficha, não.
+      expect(conversaParaTela(c as never, [])).toMatchObject({ id: c.id, status: c.status, pessoa: { nome: c.pessoa_nome ?? '', papel: '', contato: '' }, etiquetas: [], previa: '', itens: [] })
     }
   })
 
