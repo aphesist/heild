@@ -93,14 +93,17 @@ describe('consulta: cache, custo e ritmo', () => {
 
   it('ritmo: a terceira na mesma janela espera, com a hora certa', async () => {
     const r = () => a.c.chamar({ escritorio_id: s.esc, conector: 'pago', capacidade: 'ritmada', entrada: {} })
+    // A janela de um minuto começa na primeira: a hora certa cai entre o antes e o depois dela.
+    const antes = a.relogio.agora().getTime()
     await r()
+    const depois = a.relogio.agora().getTime()
     a.relogio.passar(20)
     await r()
     const e = (await r().catch((x) => x)) as ErroConector
     expect(e).toMatchObject({ codigo: 'LIMITE_EXTERNO', codigo_externo: 'RITMO' })
-    const falta = (e.tentar_de_novo_em!.getTime() - a.relogio.agora().getTime()) / 1000
-    expect(falta).toBeGreaterThan(38)
-    expect(falta).toBeLessThanOrEqual(40)
+    const quando = e.tentar_de_novo_em!.getTime()
+    expect(quando).toBeGreaterThanOrEqual(antes + 60_000)
+    expect(quando).toBeLessThanOrEqual(depois + 60_000)
     a.relogio.passar(41)
     await r()
     expect(m.pedidos()).toHaveLength(3)
@@ -251,7 +254,7 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     m.estado.responder = (p) => {
       if (p.metodo !== 'GET') naRua = linha('m1')
       const r = responder(p)
-      return p.metodo === 'GET' ? r : { ...r, atraso_ms: 400 }
+      return p.metodo === 'GET' ? r : { ...r, segurar: naRua! }
     }
     await enviar('m1')
     expect(perguntas()).toBe(1)
