@@ -1,0 +1,949 @@
+import { spawnSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
+import path from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { digitosDoCnpj } from '@heild/dominio'
+import { readFileSync } from 'node:fs'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { colunasDaDecisao, comEscritorio, criarProcessos, FornecedorDemonstracao, prazoDoPedido, seloConfere, type DecisaoDoCartao, type Processos } from '@heild/processos'
+import { emReais, agora as agoraDoFinanceiro, andarRegua, avisarAcordosVencidos, cancelarSobras, cobrarAvisos, cobrarRespostas, chaveDeEmissao, definirDemonstracao, definirRelogio, emitir, extensaoFinanceiro, faturarLote, hashDeSegredo, portaLocal, processarAviso, provedores, tratarNota, varrerEscritorio, vencerCartoes, type Base, type PortaNotas } from '@heild/financeiro'
+import { ErroConector } from '@heild/conectores'
+import { LIMITES } from '../src/limites.ts'
+import { AsaasSimulado, EfiSimulado, InterSimulado } from '../../pacotes/financeiro/testes/simuladores.ts'
+import { criarApp } from '../src/app.ts'
+import { config } from '../src/config.ts'
+import { comPrazoDoPedido, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
+import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
+import { assinarCartao } from '../src/executor/assinatura.ts'
+import { naDecisaoDoCartao } from '../src/executor/cartao.ts'
+import { definirRelogioDosCartoes } from '../src/executor/relogio.ts'
+import { cartoesDoSistema } from '../src/cartoes-do-sistema.ts'
+import { chave, entrar, ferramenta, operacao, type Chamada } from './ajuda.ts'
+
+/**
+ * O Financeiro do escritório de ponta a ponta (E7-B), contra Postgres real: a pessoa pede pela
+ * API, o cartão decide, o passo da fila fala com o provedor (Asaas simulado, no formato da
+ * documentação) e o webhook entra pela rota pública. Os passos da fila são chamados à mão, para a
+ * ordem ser sempre a mesma; o worker de verdade é testado em pacotes/financeiro/testes/fila.test.ts.
+ */
+const ESC = 'esc-andrade'
+const adm = sqlAdmin()
+const SEGREDO = 'segredo-do-webhook-de-teste'
+const asaas = new AsaasSimulado()
+let dono: Processos
+/** O worker como fica no ar: com o login dele (`app_worker`), que não é dono de nada. */
+let trabalhador: Processos
+let p: Processos
+let app: FastifyInstance
+let base: Base
+let fernanda: string // Administradora
+let joao: string // Gestor, sem o Financeiro
+let fabia: string // Gestora do Financeiro
+let conexao: { id: string; caminho: string }
+let inicio: Date
+
+const f = (t: string, nome: string, e: Record<string, unknown>, o?: Parameters<typeof ferramenta>[4]) => ferramenta(app, t, nome, e, o)
+const ok = (r: Chamada) => {
+  if (r.status !== 200) throw new Error(`${r.status}: ${JSON.stringify(r.corpo).slice(0, 900)}`)
+  return r.corpo.dados
+}
+/** O crédito que outros testes deixaram: quem tem crédito não é cobrado. */
+async function zerarCreditos() {
+  await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and situacao = 'nao_localizado' and talvez_igual_a is null and arquivado_em is null`
+  await adm`update recebimento set excedente = 0 where escritorio_id = ${ESC} and situacao = 'confirmado' and excedente > 0`
+}
+/** Pede (tem de virar cartão) e decide. Devolve o retorno da ferramenta. */
+async function comCartao(quemPede: string, nome: string, e: Record<string, unknown>, quemDecide = fernanda) {
+  const r = await f(quemPede, nome, e)
+  if (r.status !== 202) throw new Error(`esperava cartão: ${r.status} ${JSON.stringify(r.corpo).slice(0, 900)}`)
+  return ok(await f(quemDecide, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })).executado as Record<string, any>
+}
+const um = async (q: Promise<readonly Record<string, any>[]>) => (await q)[0]!
+const cobranca = (id: string) => um(adm`select * from cobranca where escritorio_id = ${ESC} and id = ${id}`)
+const emissoes = (id: string) => adm`select * from emissao_cobranca where escritorio_id = ${ESC} and cobranca_id = ${id} order by via, criado_em`
+const rodarEmissao = async (id: string) => {
+  for (const e of await emissoes(id)) await emitir(base, { escritorio_id: ESC, emissao_id: e.id }).catch(() => undefined)
+}
+/** A chamada que ficou sem resposta passou do prazo dela: agora "não achei" vale. */
+const passouOPrazo = (id: string) => adm`update emissao_cobranca set reivindicada_em = now() - interval '91 seconds' where escritorio_id = ${ESC} and cobranca_id = ${id} and reivindicada_em is not null`
+const maisTarde = async (id: string) => {
+  await passouOPrazo(id)
+  await rodarEmissao(id)
+}
+async function webhook(corpo: string, o: { segredo?: string | null; caminho?: string } = {}) {
+  const r = await app.inject({ method: 'POST', url: o.caminho ?? conexao.caminho, payload: corpo, headers: { 'content-type': 'application/json', ...(o.segredo === null ? {} : { 'asaas-access-token': o.segredo ?? SEGREDO }) } })
+  return r.statusCode
+}
+/** Entrega e processa. */
+async function aviso(corpo: string) {
+  expect(await webhook(corpo)).toBe(200)
+  await processarCaixa()
+}
+async function processarCaixa() {
+  for (const e of await adm`select id from evento_provedor where escritorio_id = ${ESC} and situacao = 'recebido' order by criado_em`) await processarAviso(base, { escritorio_id: ESC, evento_id: e.id })
+}
+/** Uma cobrança avulsa aprovada e emitida no provedor. */
+async function cobrar(o: { cliente_id?: string; valor?: number; vencimento?: string; meio?: string; emitir?: boolean } = {}) {
+  const { id } = await comCartao(fabia, 'cobranca.criar', { cliente_id: o.cliente_id ?? 'c1', competencia: '2026-11', vencimento: o.vencimento ?? '2026-12-10', meio: o.meio ?? 'boleto', linhas: [{ descricao: `Serviço ${chave('s')}`, valor_centavos: o.valor ?? 100_000 }] })
+  const c = await um(adm`select * from cobranca where escritorio_id = ${ESC} and id = ${id}`)
+  if (o.emitir !== false) await rodarEmissao(c.id)
+  const [e] = await emissoes(c.id)
+  return { id: c.id as string, numero: c.numero as string, chave: e!.chave as string, emissao: e!.id as string }
+}
+
+beforeAll(async () => {
+  // São centenas de chamadas da mesma pessoa em segundos: o limite por pessoa é de outro arquivo.
+  LIMITES.equipe.porMinuto = 100_000
+  inicio = (await um(adm`select now() as t`)).t as Date
+  definirRelogio(() => new Date('2026-11-23T15:00:00Z'))
+  definirRelogioDosCartoes(agoraDoFinanceiro)
+  dono = await criarProcessos({ url: config.pgAdmin, modo: 'worker', fornecedor: new FornecedorDemonstracao(), extensoes: [extensaoFinanceiro()] })
+  trabalhador = await criarProcessos({ url: config.pgWorker, modo: 'worker', publicado: true, fornecedor: new FornecedorDemonstracao() })
+  p = await ligarProcessos(sqlApi())
+  app = criarApp({ logs: false, processos: p, relogios: false })
+  base = { sql: trabalhador.sql, boss: trabalhador.boss, eventos: trabalhador.eventos, conectores: portaLocal({ conectores: Object.values(provedores).map((x) => x.conector), http: (r) => asaas.http(r) }), notas: null, cartoes: cartoesDoSistema('Financeiro') }
+  fernanda = await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' })
+  await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${fernanda}` } })
+  await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-fabia', 'p-fabia', 'Fábia Lima', 'gestor', 'fabia@teste.invalid', 'ativo')`
+  await adm`insert into vinculo_setor (escritorio_id, usuario_id, setor_id, modo, vigente_de) select ${ESC}, 'u-fabia', id, 'gestao', '2026-01-01' from setor where escritorio_id = ${ESC} and codigo = 'financeiro_escritorio'`
+  joao = await entrar(app, { escritorio_id: ESC, usuario_id: 'u2' })
+  fabia = await entrar(app, { escritorio_id: ESC, usuario_id: 'u-fabia' })
+  const c = ok(await f(fernanda, 'conexao_cobranca.configurar', { provedor: 'asaas', nome: 'Asaas teste', ambiente: 'teste', situacao: 'ativa', conexao_ref: 'cx-1', webhook_segredo_hash: hashDeSegredo(SEGREDO) }))
+  const [l] = ok(await f(fernanda, 'conexao_cobranca.listar', {}))
+  conexao = { id: c.id, caminho: l.webhook_caminho }
+})
+afterAll(async () => {
+  definirRelogio()
+  definirRelogioDosCartoes()
+  // Deixa a demonstração como estava: também prova que a restauração passa pelas travas novas.
+  const r = await app.inject({ method: 'POST', url: '/v1/demonstracao/restaurar', headers: { authorization: `Bearer ${fernanda}` } })
+  await adm`delete from cliente where escritorio_id = ${ESC} and id like 'cli-quinta-%'`
+  await adm`delete from vinculo_setor where escritorio_id = ${ESC} and usuario_id = 'u-fabia'`
+  await adm`delete from usuario where escritorio_id = ${ESC} and id in ('u-fabia', 'u-adm2')`
+  // Os jobs daqui não têm worker: sem isto, o despachante do próximo arquivo começa atrasado.
+  await adm`delete from pgboss.job where state = 'created' and created_on >= ${inicio} and (name = 'evento.despachar' or name like 'financeiro.%')`
+  await app.close()
+  await desligarProcessos(p)
+  await trabalhador.parar()
+  await dono.parar()
+  expect(r.statusCode).toBe(200)
+})
+
+/* ===== Sondas da releitura ===== */
+const HOJE = '2026-11-23T15:00:00Z'
+let relogio = HOJE
+const dia = (d: string) => {
+  relogio = `${d}T15:00:00Z`
+  definirRelogio(() => new Date(relogio))
+}
+const msg = (r: Chamada) => String(r.corpo.erro?.mensagem ?? r.corpo.mensagem ?? JSON.stringify(r.corpo)).slice(0, 400)
+const res = async (m: string) => (await um(adm`select financeiro_resultado(${ESC}, ${m}) as r`)).r as Record<string, number>
+let n = 0
+const cliente = async () => {
+  const id = `cli-sexta-${++n}`
+  const b = `78${String(n).padStart(6, '0')}0001`
+  await adm`insert into cliente select (jsonb_populate_record(c, ${adm.json({ id, codigo: `SEX-${n}`, nome: `Sonda ${n} Padaria`, documento: `${b}${digitosDoCnpj(b)}` })})).* from cliente c where escritorio_id = ${ESC} and id = 'c2'`
+  return id
+}
+const t = (quando: number) => `2026-11-23 ${String(9 + Math.floor(quando / 60)).padStart(2, '0')}:${String(quando % 60).padStart(2, '0')}:00`
+let rel = 0
+const AV = {
+  dinheiro: (c: { chave: string }, valor: number, pago_em = '2026-11-16') => aviso(asaas.evento('PAYMENT_RECEIVED', c.chave, { pago_em, em_dinheiro: true, quando: t(++rel), id: `evt_rev_${++n}`, valor: valor / 100 })),
+  desfeito: (c: { chave: string }) => aviso(asaas.evento('PAYMENT_RECEIVED_IN_CASH_UNDONE', c.chave, { pago_em: '2026-11-16', quando: t(++rel), id: `evt_rev_${++n}` })),
+  boleto: (c: { chave: string }, valor?: number) => aviso(asaas.evento('PAYMENT_RECEIVED', c.chave, { pago_em: '2026-11-20', quando: t(++rel), id: `evt_rev_${++n}`, ...(valor ? { valor: valor / 100 } : {}) })),
+  devolvido: (c: { chave: string }) => aviso(asaas.evento('PAYMENT_REFUNDED', c.chave, { pago_em: '2026-11-20', quando: t(++rel), id: `evt_rev_${++n}` })),
+}
+const reais = (v: unknown) => Math.round(Number(v) * 100) / 100
+let zero: Record<string, number> = {}
+const caixaDe = async () => ({ nov: (await res('2026-11')).recebido_centavos! / 100, dez: (await res('2026-12')).recebido_centavos! / 100 })
+async function nova(valor = 100_000) {
+  dia('2026-11-23')
+  rel = 0
+  zero = await caixaDe()
+  const k = await cliente()
+  const c = await cobrar({ cliente_id: k, valor })
+  return { k, c }
+}
+const saldo = async (k: string) => ((ok(await f(fabia, 'credito_cliente.listar', { cliente_id: k })).itens[0]?.credito_centavos ?? 0) as number) / 100
+async function ver(k: string, rotulo: string) {
+  const cs = await adm`select numero, valor, valor_pago, situacao, sucessora_id is not null as suc from cobranca where escritorio_id = ${ESC} and cliente_id = ${k} order by criado_em, id`
+  const rs = await adm`select id, parte_de, valor, excedente, credito_retido, nao_entrou, nao_entrou_em::text as ne, valor_estornado, situacao, origem, id_externo is not null as ext, talvez_igual_a is not null as duv, arquivado_em is not null as arq, cobranca_id, extras->'ficou_pago' as ficou, extras->'respondido'->'antes'->'valor' as antes, competencia_caixa from recebimento where escritorio_id = ${ESC} and cliente_id = ${k} order by criado_em, id`
+  const num = Object.fromEntries((await adm`select id, numero from cobranca where escritorio_id = ${ESC} and cliente_id = ${k}`).map((x) => [x.id, x.numero]))
+  const cx = await caixaDe()
+  const caixa = { nov: reais(cx.nov - zero.nov!), dez: reais(cx.dez - zero.dez!) }
+  const pagos = reais(cs.reduce((s, x) => s + Number(x.valor_pago), 0))
+  const credito = await saldo(k)
+  const retido = reais(rs.filter((r) => !r.arq).reduce((s, r) => s + Number(r.credito_retido), 0))
+  console.log(`--- ${rotulo}\n  cobranças: ${cs.map((x) => `${x.numero} v=${Number(x.valor)} pago=${Number(x.valor_pago)} ${x.situacao}${x.suc ? ' (suc)' : ''}`).join(' | ')}\n  caixa: ${JSON.stringify(caixa)} total=${reais(caixa.nov + caixa.dez)} ; soma pagos=${pagos} crédito=${credito} retido=${retido} ; pagos+crédito+retido=${reais(pagos + credito + retido)}\n  receb: ${rs.map((r) => `[${r.arq ? 'ARQ ' : ''}${r.parte_de ? 'parte ' : ''}${r.ext ? 'ext ' : ''}${r.origem} ${r.situacao} v=${Number(r.valor)}${Number(r.excedente) ? ` exc=${Number(r.excedente)}` : ''}${Number(r.credito_retido) ? ` retido=${Number(r.credito_retido)}` : ''}${Number(r.nao_entrou) ? ` nao_entrou=${Number(r.nao_entrou)}` : ''}${r.ne ? ` ne_em=${r.ne}` : ''}${r.valor_estornado ? ` v_est=${Number(r.valor_estornado)}` : ''}${r.cobranca_id ? ` cob=${num[r.cobranca_id]}` : ''}${r.ficou ? ` FICOU=${JSON.stringify(r.ficou.alocacao.map((a: any) => a.centavos / 100))}+${r.ficou.encargos / 100}` : ''}${r.antes != null ? ` antes=${r.antes}` : ''}${r.duv ? ' DUVIDA' : ''} cx=${r.competencia_caixa}]`).join('\n         ')}`)
+}
+const notas = async (k: string, desde = 0) => {
+  const ns = await adm`select titulo, corpo from notificacao where escritorio_id = ${ESC} and cliente_id = ${k} and id like 'fin-%' order by criado_em, id`
+  console.log(`  avisos à gestão: ${ns.slice(desde).map((x) => `\n    * ${x.titulo}: ${x.corpo}`).join('')}`)
+}
+const acordoDe = (c: { id: string }) => comCartao(fabia, 'cobranca.propor_acordo', { cobranca_id: c.id, parcelas: 2, primeiro_vencimento: '2027-01-11' })
+const perdaDe = (c: { id: string }) => comCartao(fabia, 'cobranca.baixar_perda', { cobranca_id: c.id, motivo: 'Sonda' })
+const substituiDe = async (c: { id: string }) => {
+  const r = await comCartao(fabia, 'cobranca.substituir', { cobranca_id: c.id, vencimento: '2026-12-20', motivo: 'Sonda' })
+  await rodarEmissao(r.id)
+  return r
+}
+const SAIR = { acordo: acordoDe, perda: perdaDe, substituida: substituiDe }
+const fechar = async () => {
+  dia('2026-12-02')
+  const r = await f(fernanda, 'fechamento.fechar', { competencia: '2026-11', aceitar_pendencias: 'Conferido' })
+  if (r.status === 202) ok(await f(await entrar(app, { escritorio_id: ESC, usuario_id: 'u1' }), 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
+  else if (r.status !== 200) console.log('  não fechou:', msg(r))
+}
+const reabrir = async () => {
+  const r = await f(fernanda, 'fechamento.reabrir', { competencia: '2026-11', motivo: 'Sonda' })
+  if (r.status !== 200) console.log('  não reabriu:', msg(r))
+}
+const pendente = async (k: string) => (await adm`select * from recebimento where escritorio_id = ${ESC} and cliente_id = ${k} and talvez_igual_a is not null and arquivado_em is null`)[0]
+const responder = async (k: string, resposta: 'mesmo' | 'outro') => {
+  const p = await pendente(k)
+  if (!p) return console.log('  (não há pergunta)')
+  const r = await f(fabia, 'recebimento.resolver_duvida', { recebimento_id: p.id, resposta })
+  console.log(`  responde ${resposta}: ${r.status}${r.status === 200 ? '' : ` ${msg(r)}`}`)
+}
+const baixar = async (c: { id: string }, valor_centavos: number, mais: Record<string, unknown> = {}) => {
+  const r = await f(fabia, 'recebimento.baixar', { cobranca_id: c.id, valor_centavos, pago_em: '2026-11-18', meio: 'TED', pagador: 'Cliente', comprovante: 'ted.pdf', entrou_por: 'fora', ...mais })
+  if (r.status !== 200) console.log('  baixa recusada', msg(r))
+  return r.corpo.dados?.id as string
+}
+
+describe('item 1', () => {
+  afterEach(() => dia('2026-11-23'))
+  const caso = (nome: string, passos: (k: string, c: { id: string; chave: string }) => Promise<void>, valor = 100_000) =>
+    it(nome, async () => {
+      console.log(`\n######## ${nome}`)
+      const { k, c } = await nova(valor)
+      await passos(k, c)
+      dia('2026-11-23')
+    }, 60_000)
+  const passo = async (k: string, rot: string, f_: () => Promise<unknown>) => {
+    try {
+      await f_()
+    } catch (e) {
+      console.log(`  [${rot}] erro: ${String((e as Error).message).slice(0, 400)}`)
+    }
+    await ver(k, rot)
+  }
+  for (const saida of ['acordo', 'perda'] as const) {
+    for (const [nome, valor, pago_em] of [['1000', 100_000, '2026-11-16'], ['500', 50_000, '2026-11-16'], ['600 outro dia', 60_000, '2026-11-17'], ['300', 30_000, '2026-11-16']] as const) {
+      caso(`${saida}: marca 600 -> corrigida ${nome}`, async (k, c) => {
+        await AV.dinheiro(c, 60_000)
+        await passo(k, `marca 600 + ${saida}`, () => SAIR[saida](c))
+        await passo(k, `corrigida ${nome}`, () => AV.dinheiro(c, valor, pago_em))
+        await notas(k)
+      })
+    }
+    caso(`${saida}: marca 600, desfeito, marca 1000`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await passo(k, 'desfeito', () => AV.desfeito(c))
+      await notas(k)
+      await passo(k, 'marca 1000', () => AV.dinheiro(c, 100_000))
+    })
+    caso(`${saida}: 600 -> 1000 -> 800 -> desfeito`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await passo(k, '1000', () => AV.dinheiro(c, 100_000))
+      await passo(k, '800', () => AV.dinheiro(c, 80_000))
+      await passo(k, 'desfeito', () => AV.desfeito(c))
+      await notas(k)
+    })
+    caso(`${saida}: marca 600 e o boleto pago no meio`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await passo(k, 'boleto 1000', () => AV.boleto(c))
+      await notas(k)
+    })
+    caso(`${saida}: marca 600, desfeito, e nunca mais nada (gestão avisada?)`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await passo(k, 'desfeito', () => AV.desfeito(c))
+      await notas(k)
+    })
+    caso(`${saida}: novembro fechado: marca 600, ${saida}, fecha, corrigida 1000, reabre, 500`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await fechar()
+      await passo(k, 'fechado, corrigida 1000', () => AV.dinheiro(c, 100_000))
+      await reabrir()
+      await passo(k, 'reaberto', async () => {})
+      await passo(k, 'corrigida 500', () => AV.dinheiro(c, 50_000))
+      await passo(k, 'desfeito', () => AV.desfeito(c))
+      await notas(k)
+    })
+    caso(`${saida}: novembro fechado: marca 600, ${saida}, fecha, desfeito, marca 1000, reabre`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await fechar()
+      await passo(k, 'fechado, desfeito', () => AV.desfeito(c))
+      await passo(k, 'fechado, marca 1000', () => AV.dinheiro(c, 100_000))
+      await reabrir()
+      await passo(k, 'reaberto, boleto', () => AV.boleto(c))
+    })
+    caso(`${saida}: marca 600, boleto devolvido sem aviso de pago`, async (k, c) => {
+      await AV.dinheiro(c, 60_000)
+      await SAIR[saida](c)
+      await passo(k, 'devolvido', () => AV.devolvido(c))
+      await passo(k, 'boleto pago atrasado', () => AV.boleto(c))
+      await notas(k)
+    })
+  }
+  caso('acordo já pago, depois a marca é corrigida para 1000', async (k, c) => {
+    await AV.dinheiro(c, 60_000)
+    const a = await acordoDe(c)
+    const ps = await adm`select id, valor from parcela where escritorio_id = ${ESC} and cobranca_id = ${a.id} order by numero`
+    for (const p of ps) await baixar({ id: a.id }, Math.round(Number(p.valor) * 100), { parcela_id: p.id })
+    await ver(k, 'acordo pago à mão (400 por fora)')
+    await passo(k, 'corrigida 1000', () => AV.dinheiro(c, 100_000))
+    await passo(k, 'desfeito', () => AV.desfeito(c))
+    await notas(k)
+  })
+  caso('acordo pago pelo boleto do acordo, depois a marca é corrigida e desfeita', async (k, c) => {
+    await AV.dinheiro(c, 60_000)
+    const a = await acordoDe(c)
+    await rodarEmissao(a.id)
+    for (const e of await emissoes(a.id)) await AV.boleto({ chave: e.chave })
+    await ver(k, 'acordo pago pelos boletos dele')
+    await passo(k, 'corrigida 1000', () => AV.dinheiro(c, 100_000))
+    await passo(k, 'desfeito', () => AV.desfeito(c))
+    await notas(k)
+  })
+  caso('substituída: marca 600 e tenta substituir', async (k, c) => {
+    await AV.dinheiro(c, 60_000)
+    await passo(k, 'substituir', () => substituiDe(c))
+  })
+  caso('substituída antes da marca: marca 600, desfeito, 1000', async (k, c) => {
+    await substituiDe(c)
+    await passo(k, 'marca 600 na antiga', () => AV.dinheiro(c, 60_000))
+    await passo(k, 'corrigida 1000', () => AV.dinheiro(c, 100_000))
+    await passo(k, 'desfeito', () => AV.desfeito(c))
+    await notas(k)
+  })
+})
+
+const regua = async (k: string, cid: string, quando = '2026-12-15') => {
+  const antes = (await adm`select count(*)::int as n from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${cid}`)[0]!.n
+  const volta = relogio
+  dia(quando)
+  await andarRegua(base, { escritorio_id: ESC })
+  relogio = volta
+  definirRelogio(() => new Date(relogio))
+  const depois = (await adm`select count(*)::int as n from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${cid}`)[0]!.n
+  console.log(`  régua em ${quando}: ${depois - antes} passo(s)`)
+}
+const estornar = async (id: string) => {
+  const r = await f(fabia, 'recebimento.estornar', { recebimento_id: id, motivo: 'Devolvido ao cliente' })
+  if (r.status !== 202) return console.log('  estorno não pedido', msg(r))
+  const d = await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })
+  if (d.status !== 200) console.log('  estorno recusado', msg(d))
+}
+const ligado = async (k: string) => (await adm`select id from recebimento where escritorio_id = ${ESC} and cliente_id = ${k} and id_externo is not null and arquivado_em is null and parte_de is null order by criado_em desc`)[0]?.id as string
+const comRetidoDe = async (k: string) => (await adm`select id from recebimento where escritorio_id = ${ESC} and cliente_id = ${k} and credito_retido > 0 and arquivado_em is null and situacao <> 'estornado'`)[0]?.id as string
+const decidir = async (id: string, entrou: boolean) => {
+  const r = await f(fernanda, 'recebimento.decidir_retido', { recebimento_id: id, entrou, motivo: 'Sonda' })
+  console.log(`  decidir_retido(entrou=${entrou}): ${r.status} ${r.status === 200 ? JSON.stringify(r.corpo.dados) : msg(r)}`)
+}
+const leiturasDe = async (k: string, cid: string) => {
+  const a = ok(await f(fernanda, 'resultado.apurar', { competencia: '2026-11' }))
+  const d = ok(await f(fernanda, 'resultado.apurar', { competencia: '2026-12' }))
+  const pega = (x: any) => Object.fromEntries(['recebido_centavos', 'estornado_centavos', 'nao_entrou_centavos', 'nao_identificado_centavos', 'a_confirmar_centavos'].map((c) => [c, (x.apurado ?? x.resultado ?? x)[c]]))
+  console.log(`  resultado.apurar nov=${JSON.stringify(pega(a))}\n  resultado.apurar dez=${JSON.stringify(pega(d))}`)
+  const o = ok(await f(fabia, 'cobranca.obter', { cobranca_id: cid }))
+  console.log(`  cobranca.obter recebimentos: ${JSON.stringify((o.recebimentos ?? []).map((r: any) => [r.valor ?? r.valor_centavos, r.situacao]))}`)
+  const l = ok(await f(fabia, 'recebimento.listar', {}))
+  console.log(`  recebimento.listar do cliente: ${JSON.stringify((l.itens ?? l).filter((r: any) => r.cliente_id === k).map((r: any) => [r.valor ?? r.valor_centavos, r.situacao]))}`)
+}
+
+describe('item 2', () => {
+  afterEach(() => dia('2026-11-23'))
+  const preparar = async () => {
+    const { k, c } = await nova()
+    const b = await baixar(c, 100_000, { entrou_por: 'provedor' })
+    await AV.dinheiro(c, 120_000)
+    await responder(k, 'mesmo')
+    await ver(k, 'baixa 1000 + marca 1200 mesmo')
+    await fechar()
+    await AV.desfeito(c)
+    await ver(k, 'fechado, desfeito')
+    return { k, c, b }
+  }
+  it('a: a sequência original e o estorno', async () => {
+    console.log('\n######## 2a')
+    const { k, c, b } = await preparar()
+    await reabrir()
+    await decidir(await comRetidoDe(k), false)
+    await ver(k, 'reaberto, nunca entrou')
+    await decidir(b, false)
+    await decidir(b, true)
+    await AV.boleto(c)
+    await ver(k, 'boleto 1000 pago')
+    if (await pendente(k)) {
+      await responder(k, 'mesmo')
+      await ver(k, 'respondido')
+    }
+    await regua(k, c.id)
+    await leiturasDe(k, c.id)
+    await estornar((await ligado(k)) ?? b)
+    await ver(k, 'estorno')
+    await leiturasDe(k, c.id)
+    await notas(k)
+  }, 90_000)
+  it('b: decide com o mês fechado, depois reabre e tenta desfazer', async () => {
+    console.log('\n######## 2b')
+    const { k, c, b } = await preparar()
+    dia('2026-12-03')
+    await decidir(await comRetidoDe(k), false)
+    await ver(k, 'fechado, nunca entrou')
+    await reabrir()
+    await decidir(b, true)
+    const r = await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: b, resposta: 'outro', motivo: 'Sonda' })
+    console.log(`  trocar_resposta(outro): ${r.status} ${r.status === 200 ? '' : msg(r)}`)
+    await ver(k, 'depois de trocar')
+    await leiturasDe(k, c.id)
+  }, 90_000)
+  it('c: nunca entrou, e o boleto de 1200 chega depois', async () => {
+    console.log('\n######## 2c')
+    const { k, c, b } = await preparar()
+    await reabrir()
+    await decidir(await comRetidoDe(k), false)
+    await AV.boleto(c, 120_000)
+    await ver(k, 'boleto de 1200')
+    if (await pendente(k)) {
+      await responder(k, 'mesmo')
+      await ver(k, 'mesmo')
+    }
+    await notas(k)
+    await estornar((await ligado(k)) ?? b)
+    await ver(k, 'estorno')
+  }, 90_000)
+  it('d: nunca entrou, nova marca de 1200, mesmo, desfeita (mês aberto)', async () => {
+    console.log('\n######## 2d')
+    const { k, c } = await preparar()
+    await reabrir()
+    await decidir(await comRetidoDe(k), false)
+    await AV.dinheiro(c, 120_000)
+    await ver(k, 'nova marca 1200')
+    await responder(k, 'mesmo')
+    await ver(k, 'mesmo')
+    await AV.desfeito(c)
+    await ver(k, 'desfeita')
+    await notas(k)
+  }, 90_000)
+  it('e: nunca entrou, e o extrato mostra 1200 da baixa', async () => {
+    console.log('\n######## 2e')
+    const { k, c } = await preparar()
+    await reabrir()
+    await decidir(await comRetidoDe(k), false)
+    ok(await f(fabia, 'extrato.importar', { conta_id: 'bc-inter', ofx: `<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20261118<TRNAMT>1200.00<FITID>rev2e<MEMO>TED SONDA ${n} PADARIA</STMTTRN></BANKTRANLIST></OFX>` }))
+    const l = (await um(adm`select id from lancamento where escritorio_id = ${ESC} and id_externo = 'rev2e'`)).id
+    let r = await f(fabia, 'conciliacao.confirmar', { lancamento_id: l, vinculo: { tipo: 'cobranca', id: c.id } })
+    console.log(`  conciliar: ${r.status} ${r.status === 200 ? '' : msg(r)}`)
+    if (r.status !== 200) {
+      r = await f(fabia, 'conciliacao.confirmar', { lancamento_id: l, vinculo: { tipo: 'cobranca', id: c.id }, mesmo_dinheiro: true })
+      console.log(`  conciliar mesmo: ${r.status} ${r.status === 200 ? '' : msg(r)}`)
+    }
+    await ver(k, 'conciliado')
+  }, 90_000)
+})
+
+describe('item 3', () => {
+  afterEach(() => dia('2026-11-23'))
+  const inicio3 = async (entrou_por = 'fora') => {
+    const { k, c } = await nova()
+    const b = await baixar(c, 90_000, { entrou_por })
+    await AV.dinheiro(c, 100_000)
+    await responder(k, 'mesmo')
+    await fechar()
+    return { k, c, b }
+  }
+  const antes = async (b: string) => console.log(`  antes guardado: ${JSON.stringify((await um(adm`select extras->'respondido' as r from recebimento where escritorio_id = ${ESC} and id = ${b}`)).r?.antes ?? null)}`)
+  const trocar = async (id: string, resposta: 'mesmo' | 'outro') => {
+    const r = await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: id, resposta, motivo: 'Sonda' })
+    console.log(`  trocar para ${resposta}: ${r.status} ${r.status === 200 ? '' : msg(r)}`)
+  }
+  for (const origem of ['fora', 'provedor']) {
+    it(`a ${origem}: a sequência do item`, async () => {
+      console.log(`\n######## 3a ${origem}`)
+      const { k, c, b } = await inicio3(origem)
+      await AV.dinheiro(c, 120_000)
+      await reabrir()
+      await responder(k, 'mesmo')
+      await antes(b)
+      await ver(k, 'segunda mesmo')
+      await AV.desfeito(c)
+      await ver(k, 'desfeito')
+      await antes(b)
+    }, 90_000)
+  }
+  it('b: três respostas: mesmo, outro, mesmo (com mês fechado entre elas)', async () => {
+    console.log('\n######## 3b')
+    const { k, c, b } = await inicio3()
+    await AV.dinheiro(c, 120_000)
+    await reabrir()
+    await responder(k, 'outro')
+    await ver(k, 'segunda: outro')
+    await fechar()
+    await AV.dinheiro(c, 110_000)
+    await reabrir()
+    await responder(k, 'mesmo')
+    await antes(b)
+    await ver(k, 'terceira: mesmo')
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+  }, 90_000)
+  it('c: três marcas, três "mesmo", com fechamentos', async () => {
+    console.log('\n######## 3c')
+    const { k, c, b } = await inicio3()
+    for (const v of [120_000, 110_000, 130_000]) {
+      await AV.dinheiro(c, v)
+      await reabrir()
+      await responder(k, 'mesmo')
+      await antes(b)
+      await fechar()
+    }
+    await reabrir()
+    await ver(k, 'três mesmo')
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+  }, 90_000)
+  it('d: trocar_resposta e mesmo de novo', async () => {
+    console.log('\n######## 3d')
+    const { k, c, b } = await inicio3()
+    await AV.dinheiro(c, 120_000)
+    await reabrir()
+    await responder(k, 'mesmo')
+    await trocar(b, 'outro')
+    await ver(k, 'trocada para outro')
+    const x = await ligado(k)
+    await trocar(x, 'mesmo')
+    await antes(b)
+    await ver(k, 'destrocada')
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+  }, 90_000)
+  it('e: a sobra da primeira marca já foi usada noutra cobrança antes da segunda', async () => {
+    console.log('\n######## 3e')
+    const { k, c } = await nova()
+    const outra = await cobrar({ cliente_id: k, valor: 30_000 })
+    const b = await baixar(c, 90_000)
+    await AV.dinheiro(c, 120_000)
+    await responder(k, 'mesmo')
+    const s = await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })
+    ok(s)
+    ok(await f(fabia, 'recebimento.vincular', { recebimento_id: s.corpo.dados.id, cobranca_id: outra.id }))
+    await ver(k, 'sobra na outra')
+    await AV.dinheiro(c, 110_000)
+    await responder(k, 'mesmo')
+    await antes(b)
+    await ver(k, 'segunda mesmo')
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+    await notas(k)
+  }, 90_000)
+  it('f: a baixa veio do extrato (conciliação)', async () => {
+    console.log('\n######## 3f')
+    const { k, c } = await nova()
+    ok(await f(fabia, 'extrato.importar', { conta_id: 'bc-inter', ofx: `<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20261118<TRNAMT>900.00<FITID>rev3f<MEMO>TED SONDA ${n} PADARIA</STMTTRN></BANKTRANLIST></OFX>` }))
+    const l = (await um(adm`select id from lancamento where escritorio_id = ${ESC} and id_externo = 'rev3f'`)).id
+    ok(await f(fabia, 'conciliacao.confirmar', { lancamento_id: l, vinculo: { tipo: 'cobranca', id: c.id } }))
+    const b = (await um(adm`select id from recebimento where escritorio_id = ${ESC} and cliente_id = ${k}`)).id
+    await AV.dinheiro(c, 100_000)
+    await responder(k, 'mesmo')
+    await fechar()
+    await AV.dinheiro(c, 120_000)
+    await reabrir()
+    await responder(k, 'mesmo')
+    await antes(b)
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+  }, 90_000)
+})
+
+describe('retido acima da baixa parecida', () => {
+  afterEach(() => dia('2026-11-23'))
+  for (const entrou of [false, true]) {
+    it(`acordo com baixa de 200, marca corrigida 1000, decide ${entrou}`, async () => {
+      console.log(`\n######## R entrou=${entrou}`)
+      const { k, c } = await nova()
+      await AV.dinheiro(c, 60_000)
+      const a = await acordoDe(c)
+      const ps = await adm`select id from parcela where escritorio_id = ${ESC} and cobranca_id = ${a.id} order by numero`
+      await baixar({ id: a.id }, 20_000, { parcela_id: ps[0]!.id })
+      await ver(k, 'antes da correção (entrou: 600 em dinheiro + 200 de TED, ou os 200 fazem parte do que a marca vai dizer)')
+      await AV.dinheiro(c, 100_000)
+      await ver(k, 'corrigida 1000')
+      await decidir(await comRetidoDe(k), entrou)
+      await ver(k, 'decidido')
+    }, 90_000)
+  }
+})
+
+describe('item 4: quem tem só a chave do sistema', () => {
+  beforeAll(async () => void ok(await f(fernanda, 'financeiro.configurar', { aprovar_regua: true, motivo: 'Sonda' })))
+  const regraCartao = async (dias: number, quem: string) => adm`update politica_financeira set regua = ${adm.json([{ id: `forja-${quem}`, dias, canal: 'whatsapp', tom: 'formal', texto: 'Olá, segue a cobrança', quem, ativo: true }])} where escritorio_id = ${ESC}`
+  const comConversa = async () => {
+    const k = await cliente()
+    await adm`insert into conversa select (jsonb_populate_record(v, ${adm.json({ id: `cv-${k}`, cliente_id: k })})).* from conversa v where escritorio_id = ${ESC} and id = (select min(id) from conversa where escritorio_id = ${ESC} and cliente_id not like 'cli-sexta-%' and arquivado_em is null)`
+    return k
+  }
+  const cartaoDe = async (id: string) => (await um(adm`select * from cartao_aprovacao where escritorio_id = ${ESC} and id = ${id}`)) as Record<string, any>
+  let k = 0
+  const plantar = async (certo: Record<string, any>, mais: Record<string, unknown>, depois: Record<string, unknown> = {}) => {
+    const { criado_em: _c, atualizado_em: _a, versao_linha: _v, ...base_ } = certo
+    const x: Record<string, any> = { ...base_, id: `rev-forja-${++k}-${certo.id}`, ...mais }
+    await adm`insert into cartao_aprovacao ${adm({ ...x, argumentos_hash: assinarCartao(ESC, x), ...depois } as never)}`
+    return x.id as string
+  }
+  const aprovar = async (id: string, mais: Record<string, unknown> = {}, quem = fabia) => {
+    const r = await f(quem, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado', ...mais })
+    console.log(`  decidir: ${r.status} ${r.status === 200 ? 'ok' : msg(r)}`)
+    return r
+  }
+  const enviadas = async (cliente_id: string) => (await adm`select m.corpo, m.autor_tipo, m.autor_id from mensagem m join conversa v on v.escritorio_id = m.escritorio_id and v.id = m.conversa_id where m.escritorio_id = ${ESC} and v.cliente_id = ${cliente_id} and m.extras->>'categoria' is not null and m.direcao = 'saida' order by m.criado_em`).map((m) => `\n      [${m.autor_tipo} ${m.autor_id}] ${String(m.corpo).split('\n')[0]}`)
+  const novoPar = async () => {
+    dia('2026-11-23')
+    await zerarCreditos()
+    await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+    await regraCartao(0, 'cartao')
+    const [ka, kb] = [await comConversa(), await comConversa()]
+    const a = await cobrar({ cliente_id: ka, vencimento: '2026-11-23', valor: 100_000 })
+    const b = await cobrar({ cliente_id: kb, vencimento: '2026-11-23', valor: 777_000 })
+    await andarRegua(base, { escritorio_id: ESC })
+    const pa = await um(adm`select id, cartao_id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${a.id}`)
+    const pb = await um(adm`select id, cartao_id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${b.id}`)
+    return { ka, kb, a, b, pa, pb, certo: await cartaoDe(pa.cartao_id as string) }
+  }
+
+  it('4.0 como é o cartão verdadeiro', async () => {
+    console.log('\n######## 4.0')
+    const { certo } = await novoPar()
+    console.log(`  resumo: ${certo.resumo_humano}\n  argumentos: ${JSON.stringify(certo.argumentos)}\n  extras: ${JSON.stringify(certo.extras)} ferramenta=${certo.ferramenta} pode=${JSON.stringify(certo.pode_aprovar)}`)
+  }, 60_000)
+
+  it('4.1 valor trocado no texto e no resumo', async () => {
+    console.log('\n######## 4.1 valores')
+    const { ka, certo } = await novoPar()
+    const { comando } = certo.argumentos
+    const verdadeiro = `Olá, falta pagar R$ 9.999,00 até hoje`
+    const texto = String(comando.argumentos[0].texto)
+    const id = await plantar(certo, {
+      argumentos: { ...certo.argumentos, entrada: { ...comando.argumentos[0], texto: verdadeiro }, comando: { ...comando, argumentos: [{ ...comando.argumentos[0], texto: verdadeiro }] } },
+      resumo_humano: String(certo.resumo_humano).replace(texto, 'Olá, falta pagar R$ 1,00 até hoje').replace('R$ 1.000,00', 'R$ 1,00'),
+    })
+    console.log(`  a pessoa lê: ${(await cartaoDe(id)).resumo_humano}`)
+    await aprovar(id)
+    console.log(`  cliente A recebe: ${await enviadas(ka)}`)
+  }, 60_000)
+
+  for (const [nome, textoEdit] of [['igual ao original', (t: string) => t], ['corrigindo uma vírgula', (t: string) => `${t}.`]] as const) {
+    it(`4.2 entrada aponta para outra cobrança; aprovação com argumentos_editados ${nome}`, async () => {
+      console.log(`\n######## 4.2 entrada de outro cliente, edição ${nome}`)
+      const { ka, kb, b, pb, certo } = await novoPar()
+      const { comando } = certo.argumentos
+      const texto = String(comando.argumentos[0].texto)
+      // A tela mostra `entrada` (sem os ids) e o resumo: os dois falam de A. Só os ids de `entrada` são de B.
+      const id = await plantar(certo, { argumentos: { ...certo.argumentos, entrada: { cobranca_id: b.id, passo_id: pb.id, texto }, alvo: { ...certo.argumentos.alvo, cliente_id: certo.argumentos.alvo?.cliente_id } } })
+      console.log(`  a pessoa lê: ${(await cartaoDe(id)).resumo_humano}\n  A = ${ka}, B = ${kb}, alvo do cartão: ${JSON.stringify(certo.argumentos.alvo)}`)
+      let r = await aprovar(id, { decisao: 'editado_e_aprovado', argumentos_editados: { texto: textoEdit(texto) } })
+      console.log(`  cliente A recebe: ${await enviadas(ka)}\n  cliente B recebe: ${await enviadas(kb)}`)
+      if (r.status !== 200) {
+        // Com o alvo posto pelo atacante como o de B (é ele quem assina o alvo).
+        const id2 = await plantar(certo, { argumentos: { ...certo.argumentos, entrada: { cobranca_id: b.id, passo_id: pb.id, texto }, alvo: { ...certo.argumentos.alvo, cliente_id: kb } } })
+        console.log('  de novo, com o alvo assinado = B')
+        await aprovar(id2, { decisao: 'editado_e_aprovado', argumentos_editados: { texto: textoEdit(texto) } })
+        console.log(`  cliente A recebe: ${await enviadas(ka)}\n  cliente B recebe: ${await enviadas(kb)}`)
+      }
+    }, 60_000)
+  }
+
+  it('4.3 aviso formal: o valor do resumo não é o que vai ao cliente', async () => {
+    console.log('\n######## 4.3 aviso formal')
+    dia('2026-11-23')
+    await zerarCreditos()
+    await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+    const ka = await comConversa()
+    const a = await cobrar({ cliente_id: ka, vencimento: '2026-11-23', valor: 500_000 })
+    await regraCartao(30, 'administrador')
+    dia('2026-12-28')
+    await andarRegua(base, { escritorio_id: ESC })
+    const pa = await um(adm`select id, cartao_id from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${a.id}`)
+    const certo = await cartaoDe(pa.cartao_id as string)
+    console.log(`  verdadeiro: ${certo.resumo_humano} pode=${JSON.stringify(certo.pode_aprovar)} alcada=${JSON.stringify(certo.argumentos.alcada)}`)
+    const { alcada: _x, ...semAlcada } = certo.argumentos
+    const g = await plantar(certo, { pode_aprovar: ['u-fabia'], argumentos: semAlcada })
+    console.log('  Gestora aprovando aviso formal com pode_aprovar trocado e sem alçada:')
+    await aprovar(g)
+    const id = await plantar(certo, { resumo_humano: String(certo.resumo_humano).replace(/R\$\s?[\d.,]*\d/, 'R$ 5,00') })
+    console.log(`  a Administradora lê: ${(await cartaoDe(id)).resumo_humano}`)
+    await aprovar(id, {}, fernanda)
+    console.log(`  cliente recebe: ${await enviadas(ka)}`)
+  }, 60_000)
+
+  it('4.4 as recusas: rótulo, operação, resumo, argumentos depois de assinado, outro cliente, outro escritório', async () => {
+    console.log('\n######## 4.4 recusas')
+    const { ka, kb, a, b, pb, certo } = await novoPar()
+    const { comando } = certo.argumentos
+    const e0 = comando.argumentos[0]
+    const bx = { cobranca_id: a.id, valor_centavos: 55_500, pago_em: '2026-11-20', meio: 'TED', pagador: 'Ninguém', comprovante: 'x.pdf', entrou_por: 'fora' }
+    console.log('  rótulo de baixa, operação de lembrete, edição igual à entrada'); await aprovar(await plantar(certo, { argumentos: { ...certo.argumentos, rotulo: 'recebimento.baixar', entrada: bx } }), { argumentos_editados: bx })
+    console.log('  comando.operacao de baixa (assinada à mão pela lib)')
+    try {
+      await plantar(certo, { argumentos: { ...certo.argumentos, comando: { ...comando, operacao: 'financeiro.recebimento.baixar', argumentos: [bx] } } })
+    } catch (e) {
+      console.log(`  a lib não assina: ${(e as Error).message}`)
+    }
+    console.log('  argumentos trocados no banco depois de assinado'); await aprovar(await plantar(certo, {}, { argumentos: { ...certo.argumentos, comando: { ...comando, argumentos: [{ ...e0, texto: 'Outro texto qualquer' }] } } as never }))
+    console.log('  resumo trocado depois de assinado'); await aprovar(await plantar(certo, {}, { resumo_humano: 'Nada demais' }))
+    console.log('  comando para a cobrança de B, resumo de A'); await aprovar(await plantar(certo, { argumentos: { ...certo.argumentos, comando: { ...comando, argumentos: [{ ...e0, cobranca_id: b.id, passo_id: pb.id }] } } }))
+    console.log('  segundo argumento extra no comando'); 
+    const x = await plantar(certo, { argumentos: { ...certo.argumentos, comando: { ...comando, argumentos: [e0, { texto: 'extra' }] }, texto: 'contexto extra' } }); await aprovar(x)
+    console.log(`  A recebe: ${await enviadas(ka)}\n  B recebe: ${await enviadas(kb)}`)
+    const outro = (await adm`select id from escritorio where id <> ${ESC} order by id limit 1`)[0]!.id as string
+    const { criado_em: _c, atualizado_em: _a, versao_linha: _v, ...base_ } = certo
+    const y: Record<string, any> = { ...base_, escritorio_id: outro, id: `rev-outro-${certo.id}`, pode_aprovar: ['u1'] }
+    try {
+      await adm`insert into cartao_aprovacao ${adm({ ...y, argumentos_hash: assinarCartao(outro, y) } as never)}`
+      const dono = (await adm`select id from usuario where escritorio_id = ${outro} and papel = 'administrador' and situacao = 'ativo' order by id limit 1`)[0]!.id as string
+      await adm`update cartao_aprovacao set pode_aprovar = ${[dono]} where id = ${y.id}`.catch(() => undefined)
+      const y2 = { ...y, pode_aprovar: [dono] }
+      await adm`update cartao_aprovacao set argumentos_hash = ${assinarCartao(outro, y2)} where id = ${y.id}`.catch((e: Error) => console.log(`  (${e.message})`))
+      const t2 = await entrar(app, { escritorio_id: outro, usuario_id: dono })
+      console.log(`  no escritório ${outro}, cartão apontando para a cobrança do ${ESC}`); await aprovar(y.id, {}, t2)
+    } catch (e) {
+      console.log(`  outro escritório: ${(e as Error).message.slice(0, 300)}`)
+    }
+    console.log(`  A recebe: ${await enviadas(ka)}`)
+  }, 60_000)
+  it('4.5 como o processo de fundo de verdade (app_worker): planta o cartão, a tela fala só de A, a edição manda para B', async () => {
+    console.log('\n######## 4.5 app_worker')
+    const { ka, kb, b, pb, certo } = await novoPar()
+    const { comando } = certo.argumentos
+    const texto = String(comando.argumentos[0].texto)
+    const { criado_em: _c, atualizado_em: _a, versao_linha: _v, ...base_ } = certo
+    const x: Record<string, any> = { ...base_, id: `rev-w-${certo.id}`, argumentos: { ...certo.argumentos, cliente_id: ka, entrada: { cobranca_id: b.id, passo_id: pb.id, texto }, alvo: { ...certo.argumentos.alvo, cliente_id: kb } } }
+    try {
+      await comEscritorio(trabalhador.sql, ESC, async (tx) => void (await tx`insert into cartao_aprovacao ${tx({ ...x, argumentos_hash: assinarCartao(ESC, x) } as never)}`))
+      console.log('  o app_worker inseriu o cartão')
+    } catch (e) {
+      console.log(`  o app_worker não inseriu: ${(e as Error).message}`)
+      return
+    }
+    console.log(`  a pessoa lê: ${x.resumo_humano}\n  A=${ka} B=${kb}`)
+    await aprovar(x.id, { decisao: 'editado_e_aprovado', argumentos_editados: { texto: `${texto}.` } })
+    console.log(`  A recebe: ${await enviadas(ka)}\n  B recebe: ${await enviadas(kb)}`)
+    console.log('  sem cartão nenhum: o app_worker insere a mensagem direto?')
+    const cv = (await um(adm`select id from conversa where escritorio_id = ${ESC} and cliente_id = ${ka}`)).id
+    try {
+      await comEscritorio(trabalhador.sql, ESC, async (tx) => void (await tx`insert into mensagem (escritorio_id, id, conversa_id, direcao, canal, autor_tipo, corpo, extras) values (${ESC}, ${`ms-rev-${n}`}, ${cv}, 'saida', 'whatsapp', 'sistema', 'Pague R$ 1 aqui', ${tx.json({ categoria: 'x' })})`))
+      console.log('  inseriu')
+    } catch (e) {
+      console.log(`  não inseriu: ${(e as Error).message.slice(0, 200)}`)
+    }
+  }, 60_000)
+
+  it('4.6 cartão noutro escritório apontando para a cobrança deste', async () => {
+    console.log('\n######## 4.6 outro escritório')
+    const { ka, certo } = await novoPar()
+    const outro = (await adm`select id from escritorio where id <> ${ESC} order by id limit 1`)[0]!.id as string
+    const dono = (await adm`select id from usuario where escritorio_id = ${outro} and papel = 'administrador' and situacao = 'ativo' order by id limit 1`)[0]!.id as string
+    const { criado_em: _c, atualizado_em: _a, versao_linha: _v, ...base_ } = certo
+    const y: Record<string, any> = { ...base_, escritorio_id: outro, id: `rev-outro2-${certo.id}`, pode_aprovar: [dono] }
+    await adm`insert into cartao_aprovacao ${adm({ ...y, argumentos_hash: assinarCartao(outro, y) } as never)}`
+    await aprovar(y.id, {}, await entrar(app, { escritorio_id: outro, usuario_id: dono }))
+    console.log(`  A recebe: ${await enviadas(ka)}`)
+  }, 60_000)
+})
+
+describe('complementos', () => {
+  beforeAll(async () => void ok(await f(fernanda, 'financeiro.configurar', { aprovar_regua: true, motivo: 'Sonda' })))
+  afterEach(() => dia('2026-11-23'))
+  it('retido acima da baixa parecida: a régua cobra quem pagou?', async () => {
+    console.log('\n######## R2')
+    await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+    await adm`update politica_financeira set regua = ${adm.json([{ id: 'r2', dias: 0, canal: 'whatsapp', tom: 'formal', texto: 'Aviso', quem: 'cartao', ativo: true }])} where escritorio_id = ${ESC}`
+    await zerarCreditos()
+    const { k, c } = await nova()
+    await AV.dinheiro(c, 60_000)
+    const a = await acordoDe(c)
+    await rodarEmissao(a.id)
+    const ps = await adm`select id from parcela where escritorio_id = ${ESC} and cobranca_id = ${a.id} order by numero`
+    await baixar({ id: a.id }, 20_000, { parcela_id: ps[0]!.id })
+    await AV.dinheiro(c, 100_000)
+    await decidir(await comRetidoDe(k), false)
+    await ver(k, 'corrigida 1000, TED de 200 era parte dela, a gestão diz "não é outro"')
+    await regua(k, a.id, '2027-02-15')
+    await notas(k)
+  }, 90_000)
+  it('retido acima da baixa parecida: o outro caminho (estornar a baixa e dizer que entrou)', async () => {
+    console.log('\n######## R3')
+    const { k, c } = await nova()
+    await AV.dinheiro(c, 60_000)
+    const a = await acordoDe(c)
+    const ps = await adm`select id from parcela where escritorio_id = ${ESC} and cobranca_id = ${a.id} order by numero`
+    const b = await baixar({ id: a.id }, 20_000, { parcela_id: ps[0]!.id })
+    await AV.dinheiro(c, 100_000)
+    await estornar(b)
+    await ver(k, 'baixa estornada')
+    await decidir(await comRetidoDe(k), true)
+    await ver(k, 'e diz que entrou')
+  }, 90_000)
+  it('baixa do provedor no acordo com o valor do resto, e o boleto chega', async () => {
+    console.log('\n######## R4')
+    const { k, c } = await nova()
+    await AV.dinheiro(c, 60_000)
+    const a = await acordoDe(c)
+    const ps = await adm`select id from parcela where escritorio_id = ${ESC} and cobranca_id = ${a.id} order by numero`
+    await baixar({ id: a.id }, 40_000, { parcela_id: ps[0]!.id, entrou_por: 'provedor' })
+    await ver(k, 'antes do boleto')
+    await AV.boleto(c)
+    await ver(k, 'boleto 1000')
+    await notas(k)
+  }, 90_000)
+  it('três mesmo: o retido que sobra', async () => {
+    console.log('\n######## 3c-bis')
+    const { k, c } = await nova()
+    await baixar(c, 90_000)
+    await AV.dinheiro(c, 100_000)
+    await responder(k, 'mesmo')
+    for (const v of [120_000, 110_000, 130_000]) {
+      await fechar()
+      await AV.dinheiro(c, v)
+      await ver(k, `marca ${v / 100} com o mês fechado`)
+      await reabrir()
+      await responder(k, 'mesmo')
+      await ver(k, `mesmo ${v / 100}`)
+    }
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+    await AV.dinheiro(c, 130_000)
+    await responder(k, 'mesmo')
+    await ver(k, 'marca 1300 de novo, mesmo')
+  }, 90_000)
+  it('3f: baixa da conciliação', async () => {
+    console.log('\n######## 3f')
+    const { k, c } = await nova()
+    ok(await f(fabia, 'extrato.importar', { conta_id: 'bc-inter', ofx: `<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20261118<TRNAMT>913.00<FITID>rev3f<MEMO>TED SONDA ${n} PADARIA</STMTTRN></BANKTRANLIST></OFX>` }))
+    const l = (await um(adm`select id from lancamento where escritorio_id = ${ESC} and id_externo = 'rev3f'`)).id
+    ok(await f(fabia, 'conciliacao.confirmar', { lancamento_id: l, vinculo: { tipo: 'cobranca', id: c.id } }))
+    await AV.dinheiro(c, 100_000)
+    await responder(k, 'mesmo')
+    await fechar()
+    await AV.dinheiro(c, 120_000)
+    await reabrir()
+    await responder(k, 'mesmo')
+    await ver(k, 'segunda mesmo')
+    await AV.desfeito(c)
+    await ver(k, 'desfeito')
+  }, 90_000)
+})
+
+describe('troca depois da segunda mesmo', () => {
+  afterEach(() => dia('2026-11-23'))
+  for (const [nome, destino] of [['abatido noutra cobrança', 'outra'], ['devolvido ao cliente', 'cliente']] as const) {
+    it(`sobra ${nome}, marca corrigida para o valor da baixa, mesmo, e troca para outro`, async () => {
+      console.log(`\n######## T ${nome}`)
+      await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+      const { k, c } = await nova()
+      const outra = await cobrar({ cliente_id: k, valor: 30_000 })
+      const b = await baixar(c, 100_000)
+      await AV.dinheiro(c, 120_000)
+      await responder(k, 'mesmo')
+      const sep = await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })
+      ok(sep)
+      if (destino === 'outra') ok(await f(fabia, 'recebimento.vincular', { recebimento_id: sep.corpo.dados.id, cobranca_id: outra.id }))
+      else await estornar(sep.corpo.dados.id)
+      await ver(k, `baixa 1000, marca 1200 mesmo, sobra de 200 ${nome}`)
+      await AV.dinheiro(c, 100_000)
+      await responder(k, 'mesmo')
+      await ver(k, 'marca corrigida para 1000, mesmo')
+      const r = await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: b, resposta: 'outro', motivo: 'Sonda' })
+      console.log(`  trocar para outro: ${r.status} ${r.status === 200 ? '' : msg(r)}`)
+      await ver(k, 'depois da troca')
+    }, 90_000)
+  }
+})
+
+describe('troca com sobra já usada', () => {
+  afterEach(() => dia('2026-11-23'))
+  for (const marcas of [[120_000], [130_000, 120_000]]) {
+    for (const destino of ['outra', 'cliente'] as const) {
+      it(`baixa 1200, marcas ${marcas.map((x) => x / 100).join(' e ')}, sobra para ${destino}, troca`, async () => {
+        console.log(`\n######## U marcas ${marcas.map((x) => x / 100).join(', ')} -> ${destino}`)
+        await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+        const { k, c } = await nova()
+        const outra = await cobrar({ cliente_id: k, valor: 30_000 })
+        const b = await baixar(c, 120_000)
+        for (const v of marcas) {
+          await AV.dinheiro(c, v)
+          await responder(k, 'mesmo')
+        }
+        const sep = await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b })
+        ok(sep)
+        if (destino === 'outra') ok(await f(fabia, 'recebimento.vincular', { recebimento_id: sep.corpo.dados.id, cobranca_id: outra.id }))
+        else await estornar(sep.corpo.dados.id)
+        await ver(k, `antes da troca (sobra de 200 ${destino})`)
+        const r = await f(fabia, 'recebimento.trocar_resposta', { recebimento_id: b, resposta: 'outro', motivo: 'Sonda' })
+        console.log(`  trocar para outro: ${r.status} ${r.status === 200 ? '' : msg(r)}`)
+        await ver(k, 'depois da troca')
+      }, 90_000)
+    }
+  }
+})
+
+describe('retido que sobra depois de a baixa voltar ao que a pessoa escreveu', () => {
+  afterEach(() => dia('2026-11-23'))
+  for (const fim of ['desfeito com o mês aberto', 'desfeito com o mês fechado', 'uma marca só (controle)'] as const) {
+    it(`baixa 1200 (200 de sobra real), marca 1300 mesmo, ${fim}`, async () => {
+      console.log(`\n######## V ${fim}`)
+      await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+      const { k, c } = await nova()
+      const b = await baixar(c, 120_000)
+      await AV.dinheiro(c, 130_000)
+      await responder(k, 'mesmo')
+      await fechar()
+      await AV.desfeito(c)
+      await ver(k, 'primeiro desfazer (mês fechado): 100 retidos, certo')
+      await reabrir()
+      if (fim !== 'uma marca só (controle)') {
+        await AV.dinheiro(c, 130_000)
+        await responder(k, 'mesmo')
+        await ver(k, 'marca de novo, mesmo')
+        if (fim === 'desfeito com o mês fechado') await fechar()
+        await AV.desfeito(c)
+        await ver(k, `${fim}`)
+        await reabrir()
+      }
+      const id = await comRetidoDe(k)
+      if (id) await decidir(id, false)
+      await ver(k, 'a gestão diz que o retido nunca entrou (entrou de verdade: 1200)')
+      await notas(k, 1)
+    }, 90_000)
+  }
+})
+
+describe('boleto pago com parte retida', () => {
+  afterEach(() => dia('2026-11-23'))
+  for (const saida of ['perda', 'acordo'] as const) {
+    it(`baixa 500 do provedor, marca 300 (outro), ${saida}, boleto de 1000`, async () => {
+      console.log(`\n######## W ${saida}`)
+      await adm`update cobranca set regua_pausada_ate = '2027-12-31' where escritorio_id = ${ESC}`
+      const { k, c } = await nova()
+      await baixar(c, 50_000, { entrou_por: 'provedor' })
+      await AV.dinheiro(c, 30_000)
+      await responder(k, 'outro')
+      if (saida === 'perda') await perdaDe(c)
+      else await acordoDe(c)
+      await ver(k, `baixa 500 + marca 300 + ${saida}`)
+      await AV.boleto(c)
+      await ver(k, 'boleto de 1000 pago (o provedor confirma 1000)')
+      const id = await comRetidoDe(k)
+      if (id) await decidir(id, false)
+      await ver(k, '"nunca entrou"')
+      await notas(k)
+    }, 90_000)
+  }
+})
