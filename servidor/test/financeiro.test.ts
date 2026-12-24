@@ -1070,7 +1070,7 @@ describe('extrato, fechamento e gestão', () => {
     await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and id like 'rc-marca-%'`
     await expect(tentar('delete from emissao_cobranca')).rejects.toMatchObject({ code: '42501' })
     // Nem na migração: a troca automática no fim de `migrar` não é o que protege.
-    expect(readFileSync(new URL('../../app/supabase/migrations/20261223230000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
+    expect(readFileSync(new URL('../../app/supabase/migrations/20261223240000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
   })
   it('as leituras de gestão respondem, e o orçado diz por que ainda não liga', async () => {
     const cx = ok(await f(fabia, 'caixa.projetar', {}))
