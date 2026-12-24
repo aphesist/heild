@@ -4,26 +4,27 @@ import { mesmaRaizDeCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, comPapel, ErroHeild, ErroPermissao, metadadosDoCatalogo, PAPEL_COFRE, PAPEL_DEPOSITO, papelDe, type ChavesDoSelo, type ContextoExec, type PortaEventos, type Sql, type Tx } from '@heild/processos'
 import { cadeiaConfiavel } from './cadeia.ts'
 import { cartaoAutoriza } from './cartao.ts'
-import { ErroCofre, type Ambiente, type Autenticacao, type Chamador, type Confirmacao, type CredencialPublica, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre } from './contrato.ts'
+import { ErroCofre, type Ambiente, type Autenticacao, type Chamador, type Confirmacao, type CredencialPublica, type PedidoDoToken, type PedidoHttps, type PedidoUso, type PoliticaCapacidade, type PoliticaConector, type RespostaHttps, type ResultadoUso, type ServicoAutorizado, type TipoCredencial, type UsoCofre } from './contrato.ts'
 import { carteiraDe, emDia, exigirPessoa, NOME_DO_TIPO, publica } from './credenciais.ts'
 import { cifrar, decifrar } from './envelope.ts'
 import { assinarEventoNfe } from './evento-nfe.ts'
 import type { GuardaCifrado } from './guarda.ts'
 import type { Kms } from './kms.ts'
-import { abrirPfx, soDocumento, type CertificadoAberto } from './pfx.ts'
-import { acharPedido, assuntoDaPergunta, eCertificado, errosDaPolitica } from './politica.ts'
+import { abrirCertificadoDoFornecedor, abrirPfx, soDocumento, type ArquivoDoFornecedor, type CertificadoAberto } from './pfx.ts'
+import { acharPedido, assuntoDaPergunta, certificadoDoFornecedor, eCertificado, errosDaPolitica, pedeCertificadoDoFornecedor } from './politica.ts'
 import { pedirHttps, type OpcoesRede } from './rede.ts'
 
 /** O que fica dentro do envelope. Só este arquivo e a memória de uma chamada enxergam isto. */
+const Material = z.object({ chave_pem: z.string(), certificados_pem: z.array(z.string()).min(1) }).strict()
 const Segredo = z.discriminatedUnion('forma', [
-  z.object({ forma: z.literal('certificado'), chave_pem: z.string(), certificados_pem: z.array(z.string()).min(1) }).strict(),
-  z.object({ forma: z.literal('campos'), campos: z.record(z.string(), z.string()) }).strict(),
+  Material.extend({ forma: z.literal('certificado') }).strict(),
+  z.object({ forma: z.literal('campos'), campos: z.record(z.string(), z.string()), /** O que o fornecedor emitiu para esta conta. */ certificado: Material.optional() }).strict(),
 ])
 type Segredo = z.infer<typeof Segredo>
 
 export type Deposito =
   | { tipo: 'a1_cliente' | 'ecnpj_escritorio'; cliente_id?: string | null; pfx: Buffer; senha: string }
-  | { tipo: 'token_api' | 'oauth' | 'chave_nuvem'; destino: string; campos: Record<string, string>; valido_ate?: Date | null }
+  | { tipo: 'token_api' | 'oauth' | 'chave_nuvem'; destino: string; campos: Record<string, string>; valido_ate?: Date | null; /** O que o fornecedor emite para a conta, quando os pedidos dele exigem (Efí Pix, Inter). */ certificado?: ArquivoDoFornecedor }
 
 export interface OpcoesCofre {
   sql: Sql
@@ -105,17 +106,27 @@ export class Cofre {
 
     let segredo: Segredo
     let dados: Awaited<ReturnType<typeof abrirPfx>>['dados'] | null = null
+    let doFornecedor: Awaited<ReturnType<typeof abrirCertificadoDoFornecedor>>['dados'] | null = null
     if ('pfx' in d) {
       const r = await abrirPfx(d.pfx, d.senha)
       dados = r.dados
-      if (!emDia(dados.valido_ate, this.agora())) throw new ErroCofre('CREDENCIAL_VENCIDA', `Este certificado venceu em ${dados.valido_ate.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Envie o novo.`)
+      this.#emDia(dados.valido_ate)
       if (this.#o.autoridades !== 'dispensada' && !cadeiaConfiavel(r.aberto.certificados_pem, this.#o.autoridades, this.agora())) throw new ErroCofre('CERTIFICADO_NAO_E_ICP', 'Este certificado não foi emitido por uma autoridade da ICP-Brasil. Envie o A1 que a certificadora entregou.')
       segredo = { forma: 'certificado', ...r.aberto }
     } else {
       for (const [k, v] of Object.entries(d.campos)) if (!CAMPO.test(k) || !v || v.length > 20_000) throw new ErroHeild('ENTRADA_INVALIDA', 'Um dos campos da credencial é inválido.', 'campos')
       const politica = this.#o.politicas.get(d.destino)
       if (!politica || !Object.values(politica.capacidades).some((c) => c.tipos.includes(d.tipo))) throw new ErroHeild('ENTRADA_INVALIDA', 'Este conector não usa esse tipo de credencial.', 'destino')
+      const uso = certificadoDoFornecedor(politica, d.tipo)
+      if (d.certificado && uso === 'nao_usa') throw new ErroHeild('ENTRADA_INVALIDA', 'Este conector não usa certificado.', 'certificado')
+      if (!d.certificado && uso === 'exige') throw new ErroHeild('ENTRADA_INVALIDA', 'Este fornecedor só atende com o certificado que ele emite para a conta. Envie os dois juntos.', 'certificado')
       segredo = { forma: 'campos', campos: d.campos }
+      if (d.certificado) {
+        const r = await abrirCertificadoDoFornecedor(d.certificado)
+        doFornecedor = r.dados
+        this.#emDia(doFornecedor.valido_ate)
+        segredo.certificado = r.aberto
+      }
     }
 
     // Confere o titular antes de cifrar: certificado de outra empresa não entra.
@@ -134,6 +145,9 @@ export class Cofre {
       if (!confere) throw new ErroCofre('TITULAR_NAO_CONFERE', `O certificado é de ${dados.titular_nome}, e não de ${titular.nome}.`)
     }
 
+    // A credencial vale até a primeira data que chegar: a do certificado ou a que veio dita.
+    const validades = [dados?.valido_ate, doFornecedor?.valido_ate, 'valido_ate' in d ? d.valido_ate : null].filter((x): x is Date => Boolean(x)).sort((a, b) => a.getTime() - b.getTime())
+    const publicos = dados ?? doFornecedor
     const id = randomUUID()
     const ref = refDe(ctx.escritorio_id, id)
     // A linha vem antes do objeto: o que cair no meio deixa uma referência que a faxina acha e apaga,
@@ -141,7 +155,7 @@ export class Cofre {
     // só inclui, e por isso a resposta sai do que foi incluído, e não de uma leitura.
     const linha = {
       escritorio_id: ctx.escritorio_id, id, tipo: d.tipo, titular_tipo: cliente_id ? 'cliente' : 'escritorio', cliente_id, destino: 'destino' in d ? d.destino : null, titular_nome: dados?.titular_nome ?? titular.nome,
-      titular_documento: dados?.titular_documento ?? null, emissor: dados?.emissor ?? null, impressao: dados?.impressao ?? null, valido_de: dados?.valido_de ?? null, valido_ate: dados?.valido_ate ?? ('valido_ate' in d ? (d.valido_ate ?? null) : null), cofre_ref: ref,
+      titular_documento: dados?.titular_documento ?? null, emissor: publicos?.emissor ?? null, impressao: publicos?.impressao ?? null, valido_de: publicos?.valido_de ?? null, valido_ate: validades[0] ?? null, cofre_ref: ref,
     }
     await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, (tx) => tx`insert into credencial ${tx(linha as never)}`)
     const claro = Buffer.from(JSON.stringify(segredo))
@@ -157,7 +171,7 @@ export class Cofre {
       return await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, async (tx) => {
         await this.#o.eventos.gravar(tx, ctx, {
           nome: 'credencial.receber', ferramenta: 'credencial.vincular', nivel: 'executar', resultado: 'ok', visivel: false, despachar: false, cliente_id, resultado_ref: id,
-          texto: `O cofre recebeu ${NOME_DO_TIPO[d.tipo]}${dados ? ` de ${dados.titular_nome}` : ''}`, argumentos_resumo: { credencial_id: id, tipo: d.tipo, valido_ate: dados?.valido_ate.toISOString() ?? null },
+          texto: `O cofre recebeu ${NOME_DO_TIPO[d.tipo]}${dados ? ` de ${dados.titular_nome}` : ''}`, argumentos_resumo: { credencial_id: id, tipo: d.tipo, valido_ate: linha.valido_ate?.toISOString() ?? null, ...(doFornecedor ? { com_certificado: true } : {}) },
         })
         return publica({ ...linha, situacao: 'a_vincular', servicos_autorizados: [], termo_versao: null, compartilhada_com: [], versao: 1, outro_sistema: null, confirmada_em: null, ultimo_uso_em: null, usos: 0, apagar_em: null })
       })
@@ -165,6 +179,10 @@ export class Cofre {
       await this.#desistir(ctx.escritorio_id, id)
       throw e
     }
+  }
+
+  #emDia(ate: Date) {
+    if (!emDia(ate, this.agora())) throw new ErroCofre('CREDENCIAL_VENCIDA', `Este certificado venceu em ${ate.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Envie o novo.`)
   }
 
   /** O envio não terminou: a credencial morre aqui, e a faxina apaga o que tiver sido guardado. Se nem isto gravar, ela vence em um dia. */
@@ -216,14 +234,21 @@ export class Cofre {
       const pedido = p.uso.tipo === 'https' ? acharPedido(politica, cap, p.uso.pedido, ambiente) : null
       const autenticacao = pedido?.autenticacao ?? []
       const alvo = p.uso.tipo === 'https' ? { host: new URL(p.uso.pedido.url).hostname, metodo: p.uso.pedido.metodo } : null
-      const [l] = await tx`select id, tipo, titular_tipo, cliente_id, destino, situacao, servicos_autorizados, valido_ate, cofre_ref, versao from credencial where id = ${p.credencial_id}`
+      const [l] = await tx`select id, tipo, titular_tipo, cliente_id, destino, situacao, servicos_autorizados, valido_ate, impressao, cofre_ref, versao from credencial where id = ${p.credencial_id}`
       if (!l) throw new ErroCofre('CREDENCIAL_INEXISTENTE', 'Credencial não encontrada.')
       if (l.situacao === 'vencida' || (l.valido_ate !== null && !emDia(l.valido_ate, this.agora()))) throw new ErroCofre('CREDENCIAL_VENCIDA', 'A credencial venceu.')
       if (l.situacao !== 'ativa' || !l.cofre_ref) throw new ErroCofre('CREDENCIAL_REVOGADA', 'A credencial não está mais ativa.')
       if (!cap.tipos.includes(l.tipo)) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Esta capacidade não usa esse tipo de credencial.')
       if (eCertificado(l.tipo)) {
         if (!quem.certificado) throw new ErroCofre('CHAMADOR_NAO_AUTORIZADO', 'Este processo não usa certificado.')
-      } else if (l.destino !== p.conector) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Esta credencial é de outro conector.')
+      } else {
+        if (l.destino !== p.conector) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Esta credencial é de outro conector.')
+        // O certificado do fornecedor também identifica o escritório: a API não o apresenta.
+        if (pedeCertificadoDoFornecedor(autenticacao)) {
+          if (!quem.certificado) throw new ErroCofre('CHAMADOR_NAO_AUTORIZADO', 'Este processo não usa certificado.')
+          if (!l.impressao) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Este pedido precisa do certificado que o fornecedor emite para a conta, e a credencial foi enviada sem ele. Envie de novo, com o certificado.')
+        }
+      }
       // O certificado de um cliente só fala por ele.
       if (l.titular_tipo === 'cliente' && l.cliente_id !== p.cliente_id) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'A credencial é de outro cliente.')
       if (!(l.servicos_autorizados as string[]).includes(cap.servico)) throw new ErroCofre('SERVICO_NAO_AUTORIZADO', 'O termo desta credencial não autoriza este serviço.')
@@ -306,7 +331,7 @@ export class Cofre {
       return v
     }
     for (const f of c.autenticacao) {
-      if (f.forma === 'mtls') material = certificado(s)
+      if (f.forma === 'mtls') material = certificado(s, f)
       else if (f.forma === 'bearer') cabecalhos.authorization = `Bearer ${ler(f.campo ?? 'token')}`
       else if (f.forma === 'cabecalho') {
         if (!CABECALHO.test(f.nome)) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'O nome do cabeçalho é inválido.')
@@ -338,10 +363,14 @@ export class Cofre {
     const id = campo(s, 'client_id')
     const segredo = campo(s, 'client_secret')
     segredos.push(segredo)
-    const form = new URLSearchParams({ grant_type: f.forma === 'oauth2_cliente' ? 'client_credentials' : 'refresh_token', ...(escopo ? { scope: escopo } : {}), ...(f.forma === 'oauth2_renovacao' ? { refresh_token: campo(s, 'refresh_token') } : {}) })
+    const jeito: PedidoDoToken = f.forma === 'oauth2_cliente' ? (f.pedido_do_token ?? 'basic') : 'basic'
+    const corpo = { grant_type: f.forma === 'oauth2_cliente' ? 'client_credentials' : 'refresh_token', ...(escopo ? { scope: escopo } : {}), ...(f.forma === 'oauth2_renovacao' ? { refresh_token: campo(s, 'refresh_token') } : {}), ...(jeito === 'formulario' ? { client_id: id, client_secret: segredo } : {}) }
+    // A norma manda codificar o id e o segredo no Basic; quem pede JSON documenta os dois como são.
+    const [u, senha] = jeito === 'basic_json' ? [id, segredo] : [encodeURIComponent(id), encodeURIComponent(segredo)]
+    const mtls = c.autenticacao.find((a) => a.forma === 'mtls')
     const r = await pedirHttps(
-      { metodo: 'POST', url: f.url_token, cabecalhos: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(segredo)}`).toString('base64')}` }, corpo: form.toString(), max_bytes: 100_000 },
-      c.autenticacao.some((a) => a.forma === 'mtls') ? certificado(s) : null,
+      { metodo: 'POST', url: f.url_token, cabecalhos: { 'content-type': jeito === 'basic_json' ? 'application/json' : 'application/x-www-form-urlencoded', accept: 'application/json', ...(jeito === 'formulario' ? {} : { authorization: `Basic ${Buffer.from(`${u}:${senha}`).toString('base64')}` }) }, corpo: jeito === 'basic_json' ? JSON.stringify(corpo) : new URLSearchParams(corpo).toString(), max_bytes: 100_000 },
+      mtls ? certificado(s, mtls) : null,
       this.#o.rede,
     )
     if (r.status === 400 || r.status === 401 || r.status === 403) throw new ErroCofre('CREDENCIAL_RECUSADA', 'O fornecedor recusou a credencial. Conecte de novo.', r.status)
@@ -504,7 +533,11 @@ const NEGADOS = new Set(['SERVICO_NAO_AUTORIZADO', 'HOST_NAO_PERMITIDO', 'CREDEN
 /** Fora do tipo próprio nada sai: a causa poderia trazer material. */
 const limpo = (e: unknown) => (e instanceof ErroCofre ? e : new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não conseguiu usar a credencial.'))
 
-function certificado(s: Segredo): CertificadoAberto {
+function certificado(s: Segredo, a?: Autenticacao): CertificadoAberto {
+  if (a?.forma === 'mtls' && a.emissor === 'fornecedor') {
+    if (s.forma !== 'campos' || !s.certificado) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Este uso precisa do certificado que o fornecedor emite.')
+    return s.certificado
+  }
   if (s.forma !== 'certificado') throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'Este uso precisa de um certificado.')
   return s
 }
