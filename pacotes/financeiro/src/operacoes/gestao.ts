@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { agora, comPrazo, dataCurta, deReais, dia, emReais, hoje, paraReais, somarMeses } from '../dinheiro.ts'
+import { agora, comPrazo, PRAZO_MINIMO, dataCurta, deReais, dia, emReais, hoje, paraReais, somarMeses } from '../dinheiro.ts'
 import { autorizado, banco, exigirCartao, exigirLinha, exigirMesAberto, FILAS_FIN, gravar, novoId, pedir, pessoaAtual, politica, quem, quemId, recusar, type Reg } from '../banco-pedido.ts'
 import type { E } from '../entradas.ts'
 import { emDemonstracao } from '../regras.ts'
@@ -23,7 +23,12 @@ export const gestao = {
     // O que a preparação mandou conferir vai no cartão: quem aprova pode não ter aberto o lote.
     const conferir = itens.filter((i) => i.extras?.aviso)
     const avisos = conferir.slice(0, 10).map((i) => `${exigirLinha('cliente', i.cliente_id, 'o cliente').nome}: ${i.extras!.aviso}`).join(' ')
-    exigirCartao({ ferramenta: 'aprovacao.decidir_lote', papel: 'financeiro', registro: { tabela: 'lote_faturamento', id: l.id }, resumo: `Faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}, com as NFS-e. ${(l.excecoes as unknown[]).length} exceções ficam de fora${conferir.length ? `. Atenção, ${conferir.length} para conferir antes: ${avisos}${conferir.length > 10 ? ` E mais ${conferir.length - 10}, na lista do lote.` : ''}` : ''}` })
+    // O vencimento chega ao cliente: quem aprova lê o que sairia hoje, item por item, e o que acontece se a emissão atrasar.
+    const vence = (i: Reg) => comPrazo(dia(i.vencimento))
+    const datas = [...new Set(itens.map(vence))].sort().map((d) => `${dataCurta(d)} (${itens.filter((i) => vence(i) === d).length})`).join(', ')
+    const lista = itens.slice(0, 10).map((i) => `${exigirLinha('cliente', i.cliente_id, 'o cliente').nome}, ${emReais(Number(i.valor_centavos))}, vence ${dataCurta(vence(i))}`).join('; ')
+    const vencimentos = `Vencimentos: ${datas}. Boleto que sair a menos de ${PRAZO_MINIMO} dias do vencimento vence ${PRAZO_MINIMO} dias depois de sair. ${lista}${itens.length > 10 ? `; e mais ${itens.length - 10}, na lista do lote` : ''}`
+    exigirCartao({ ferramenta: 'aprovacao.decidir_lote', papel: 'financeiro', registro: { tabela: 'lote_faturamento', id: l.id }, resumo: `Faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}, com as NFS-e. ${vencimentos}. ${(l.excecoes as unknown[]).length} exceções ficam de fora${conferir.length ? `. Atenção, ${conferir.length} para conferir antes: ${avisos}${conferir.length > 10 ? ` E mais ${conferir.length - 10}, na lista do lote.` : ''}` : ''}` })
     pedir(FILAS_FIN.lote, { lote_id: l.id })
     // Aprovado dias depois de preparado: nenhum boleto sai vencido, nem em cima da hora.
     const adiados = itens.filter((i) => comPrazo(dia(i.vencimento)) !== dia(i.vencimento)).map((i) => ['lote_item', { ...i, vencimento: comPrazo(dia(i.vencimento)), motivo: [i.extras?.aviso, `Vencimento ajustado na aprovação: era ${dataCurta(dia(i.vencimento))}.`].filter(Boolean).join(' ') }] as [string, Reg])

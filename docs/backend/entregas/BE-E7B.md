@@ -808,6 +808,19 @@ As regressões têm o nome "11ª", em `servidor/test/financeiro.test.ts`. Tirand
 | **E.** Retido antigo com boleto por cima | Teste com boleto de R$ 1.300,00 e R$ 300,00 retidos, inteiro na baixa e já separado: nada fica retido |
 | **E.** Dois testes "3f" que se sujam | Não estão neste repositório: são das sondas da leitura |
 
+### O vencimento no cartão
+
+O vencimento chega ao cliente, e o sistema o empurrava sem dizer. Agora o cartão mostra a data que sai e o que acontece se a emissão atrasar. São duas regras, e as duas já existiam (`vencimentoAoSair`, usada também na emissão):
+
+| Cobrança | Data no cartão | Se a emissão atrasar |
+|---|---|---|
+| Do lote, e a que substitui uma do lote | A do contrato, ou hoje mais 5 dias, a maior | A menos de 5 dias do vencimento, vence 5 dias depois de sair |
+| Avulsa, acordo e a que substitui uma avulsa | A que a pessoa escolheu | Só muda depois do próprio dia: vence 5 dias depois de sair |
+
+O cartão do lote traz quantas cobranças vencem em cada data, e o cliente, o valor e o vencimento das 10 primeiras. As outras estão na lista do lote. O selo dessa regra e a conferência pelo cofre ficam para o PR da prova de decisão (BE-E4A).
+
+Regressões: "11ª. o vencimento do cartão…", que comparam o texto do cartão com o corpo do pedido ao provedor simulado, inclusive com a data empurrada.
+
 ### C. De onde vem a verdade
 
 **Entrou** o que o provedor confirma agora. Sem confirmação dele, o que a pessoa escreveu à mão. **Saiu** o que voltou de fato. Se saiu mais do que entrou, o caixa mostra a diferença, negativa, e a gestão é avisada.

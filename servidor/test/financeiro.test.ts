@@ -1220,6 +1220,58 @@ describe('revisão independente: um cenário por achado', () => {
       expect(asaas.vivas(e!.chave)[0]).toMatchObject({ dueDate: '2027-03-29' })
     })
   })
+  it.each([
+    // Escolhida por uma pessoa: a data dela vale até o próprio dia. Passou, saem cinco dias.
+    ['dois dias antes dela', '2027-04-05T15:00:00Z', '2027-04-07'], ['no próprio dia', '2027-04-07T15:00:00Z', '2027-04-07'], ['depois da data', '2027-04-09T15:00:00Z', '2027-04-14'],
+  ] as const)('11ª. o vencimento do cartão da cobrança avulsa é o que vai no pedido ao provedor: emitida %s', async (_n, quando, sai) => {
+    let c!: { id: string }
+    await em('2027-04-05T15:00:00Z', async () => {
+      const r = await f(fabia, 'cobranca.criar', { cliente_id: 'c1', competencia: '2027-04', vencimento: '2027-04-07', meio: 'boleto', linhas: [{ descricao: `Serviço ${chave('s')}`, valor_centavos: 10_000 }] })
+      expect((await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)).resumo_humano).toContain('vencimento 07/04/2027 (se o boleto sair depois desse dia, vence 5 dias depois de sair)')
+      c = ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })).executado as { id: string }
+    })
+    await em(quando, async () => {
+      await rodarEmissao(c.id)
+      expect(asaas.vivas((await emissoes(c.id))[0]!.chave as string)).toMatchObject([{ dueDate: sai }])
+    })
+  })
+  it('11ª. o vencimento do cartão do lote, cliente por cliente, é o que vai no pedido ao provedor, e a emissão atrasada segue a regra que ele diz', async () => {
+    let lote = ''
+    let cs: Record<string, any>[] = []
+    const enviado = async (c: Record<string, any>) => asaas.vivas((await emissoes(c.id))[0]!.chave as string)[0]!.dueDate as string
+    await em('2027-05-02T15:00:00Z', async () => {
+      lote = ok(await f(fabia, 'faturamento.preparar_lote', { competencia: '2027-05' })).lote_id
+    })
+    // Aprovado dias depois de preparado: o cartão já diz a data empurrada, e não a do lote.
+    await em('2027-05-12T15:00:00Z', async () => {
+      const r = await f(fabia, 'faturamento.aprovar_lote', { lote_id: lote })
+      const { resumo_humano } = await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)
+      expect(resumo_humano).toContain('Boleto que sair a menos de 5 dias do vencimento vence 5 dias depois de sair')
+      ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' }))
+      await faturarLote(base, { escritorio_id: ESC, lote_id: lote })
+      cs = [...(await adm`select c.id, k.nome, k.documento from cobranca c join cliente k on k.escritorio_id = c.escritorio_id and k.id = c.cliente_id where c.escritorio_id = ${ESC} and c.lote_id = ${lote} and k.documento is not null order by c.id`)]
+      expect(cs.length).toBeGreaterThan(1)
+      for (const c of cs.slice(1)) {
+        await rodarEmissao(c.id)
+        const [a, m, d] = (await enviado(c)).split('-')
+        expect(resumo_humano.split('; ').find((x: string) => x.includes(`${c.nome}, `)), c.nome).toContain(`vence ${d}/${m}/${a}`)
+      }
+      expect(resumo_humano).toContain('17/05/2027')
+    })
+    // A que substitui uma do lote segue a regra do lote, e o cartão mostra a data que sai, e não a pedida.
+    await em('2027-05-12T15:00:00Z', async () => {
+      const r = await f(fabia, 'cobranca.substituir', { cobranca_id: cs[1]!.id, vencimento: '2027-05-13', motivo: 'Data errada' })
+      expect((await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)).resumo_humano).toContain('vencimento 17/05/2027 (se o boleto sair depois de 12/05/2027, vence 5 dias depois de sair)')
+      const nova = ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'aprovado' })).executado as { id: string }
+      await rodarEmissao(cs[1]!.id)
+      await rodarEmissao(nova.id)
+      expect(await enviado(nova)).toBe('2027-05-17')
+    })
+    await em('2027-05-28T15:00:00Z', async () => {
+      await rodarEmissao(cs[0]!.id)
+      expect(await enviado(cs[0]!)).toBe('2027-06-02')
+    })
+  })
   it('5. acima do limite do Gestor só contam Administradores, nas duas aprovações', async () => {
     await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-adm2', 'p-adm2', 'Rui Prado', 'administrador', 'rui@teste.invalid', 'ativo')`
     try {

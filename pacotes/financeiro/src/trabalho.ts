@@ -1,7 +1,7 @@
 import { ErroConector } from '@heild/conectores'
 import { comEscritorio, enfileirar, modoDeEnvioPara, ErroPassageiro, type BaseExtensao, type ContextoExec, type NovoEvento, type Tx } from '@heild/processos'
 import { FILAS_FIN, novoId } from './banco-pedido.ts'
-import { agora, comPrazo, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
+import { agora, comPrazo, vencimentoAoSair, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
 import { cobrirLacunas, separarAsDela, restoDaDevolvida, parteLivre, parteQueOProvedorDevolveu, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, esperaDaGestao, etapaDoLembrete, SEM_RESPOSTA, partesDaResposta, primeiroNome, semDinheiro, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CANAL_DO_CRM, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
@@ -134,7 +134,7 @@ export async function emitir(b: Base, j: { escritorio_id: string; emissao_id: st
     if (!titulo) {
       if (!documentoServe(r.k.documento)) throw new ErroConector('ENTRADA_INVALIDA', 'O CPF ou CNPJ do cliente está faltando ou não é válido: corrija o cadastro e mande de novo.')
       // Ficou parada e o vencimento passou (ou, no lote, ficou em cima da hora): nenhum boleto sai vencido.
-      const minimo = r.c.origem === 'lote' ? comPrazo(entrada.vencimento) : entrada.vencimento < hoje() ? comPrazo(entrada.vencimento) : entrada.vencimento
+      const minimo = vencimentoAoSair(entrada.vencimento, r.c.origem)
       if (minimo !== entrada.vencimento) {
         if (semEncargos) throw new ErroConector('ENTRADA_INVALIDA', 'A data desta 2ª via passou antes de ela sair: peça outra, com os encargos até a data nova.')
         await adiar(b, esc, e, minimo)

@@ -97,3 +97,10 @@ export const comPrazo = (vencimento: string): string => {
   return vencimento < minimo ? minimo : vencimento
 }
 export const dataCurta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
+/** O vencimento com que o boleto sai hoje. No lote, sempre com o prazo mínimo. Nas outras, a data é a que a pessoa escolheu, e só muda se já passou. */
+export const vencimentoAoSair = (vencimento: string, origem: string): string => (origem === 'lote' || vencimento < hoje() ? comPrazo(vencimento) : vencimento)
+/** O que o cartão diz do vencimento: a data de hoje e o que acontece se a emissão atrasar. É a regra de `vencimentoAoSair`. */
+export const vencimentoNoCartao = (vencimento: string, origem: string): string => {
+  const d = vencimentoAoSair(vencimento, origem)
+  return `vencimento ${dataCurta(d)} (se o boleto sair depois ${origem === 'lote' ? `de ${dataCurta(somarDias(d, -PRAZO_MINIMO))}` : 'desse dia'}, vence ${PRAZO_MINIMO} dias depois de sair)`
+}
