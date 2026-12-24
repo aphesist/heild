@@ -126,7 +126,8 @@ def test_ofx_o_tipo_contradiz_o_valor():
     assert um("DEBIT", "-100.00") == [(-10000, None)] and um("CREDIT", "1.00") == um("OTHER", "+1.00") == [(100, None)] and um("OTHER", "-1.00") == [(-100, None)]
     # Tipo que serve aos dois lados e valor sem sinal: nada prova.
     assert um("OTHER", "1.00") == um("XFER", "1.00") == [(100, "sem_sinal")]
-    assert um("DEBIT", "0.00") == [(0, None)]
+    # Banco não lança zero: uma pessoa olha.
+    assert um("DEBIT", "0.00") == [(0, "leitura_incerta")]
 
 
 def test_mais_de_um_numero_na_celula():
@@ -247,7 +248,7 @@ def test_linha_descartada_e_contada(tmp_path):
     e = ler_csv(grande)
     assert len(e["lancamentos"]) == 20_000 and e["descartadas"][0]["motivo"] == "limite" and e["descartadas"][0]["linhas"] == 300
     _, r, _ = ler(tmp_path, csv.encode(), "text/csv", "csv")
-    assert r["avisos"] == ["3 linhas do extrato com dinheiro ficaram de fora", "Nenhum saldo do extrato diz se é positivo ou negativo: confira antes de usar"]
+    assert r["avisos"] == ["3 linhas do extrato com dinheiro ficaram de fora", "1 linhas de saldo não entraram como lançamento: confira se nenhuma era", "Nenhum saldo do extrato diz se é positivo ou negativo: confira antes de usar"]
 
 
 def test_byte_nulo_nao_sai_na_leitura(tmp_path):
@@ -425,3 +426,35 @@ def test_a_digitalizacao_com_texto_por_baixo_vale_como_ocr(tmp_path):
     assert "pagina_de_imagem" in r["faltou"] and r["extrato"]["lancamentos"][-1]["conferir"]
     _, r, _ = ler(tmp_path, montar(False), "application/pdf")
     assert r["faltou"] == [] and r["extrato"]["lancamentos"][0]["conferir"] is None and r["extrato"]["lancamentos"][-1]["conferir"]
+
+
+def test_a_marca_dagua_grande_nao_faz_do_extrato_uma_digitalizacao(tmp_path):
+    """O texto escrito à vista sobre a imagem é do banco. O coberto por ela, ou invisível, é o do scanner."""
+    import io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    linhas = ["Extrato de conta corrente", "Periodo de 01/10/2026 a 31/10/2026", "01/10/2026 SALDO ANTERIOR 10.000,00 C", "02/10/2026 PIX RECEBIDO ANA 500,00 C", "03/10/2026 TARIFA 35,90 D 10.464,10 C"]
+    foto = ImageReader(io.BytesIO(ex.foto(["AMOSTRA"])))
+
+    def montar(ordem):
+        b = io.BytesIO()
+        c = canvas.Canvas(b, pagesize=A4)
+        for o in ordem:
+            if o == "texto":
+                for i, l in enumerate(linhas):
+                    c.drawString(50, 780 - 20 * i, l)
+            else:
+                largura, altura = (A4[0], A4[1]) if o == "marca" else (120, 40)
+                c.drawImage(foto, 0, 0, width=largura, height=altura)
+        c.save()
+        return b.getvalue()
+
+    for ordem in (["marca", "texto"], ["marca", "texto", "logo"]):
+        r = ler(tmp_path, montar(ordem), "application/pdf")[1]
+        # Que há imagem na página continua dito: o que ela traz não se leu.
+        assert r["faltou"] == ["pagina_de_imagem"] and r["origem_texto"] == "pdf" and r["extrato"]["saldo_final_centavos"] == 1_046_410
+        assert [x["conferir"] for x in r["extrato"]["lancamentos"]] == [None, None]
+    assert ler(tmp_path, montar(["texto", "marca"]), "application/pdf")[1]["origem_texto"] == "ocr"

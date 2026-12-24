@@ -6,8 +6,8 @@ import subprocess
 from decimal import ROUND_HALF_UP, Decimal
 
 from .campos import extrair, simples, tipo_do_texto, vazios
-from .extrato import ler_csv, ler_ofx, ler_texto
-from .pessoal import ESOCIAL, achar_pessoal
+from .extrato import avisos_do_extrato, ler_csv, ler_ofx, ler_texto
+from .pessoal import ESOCIAL, achar_pessoa, achar_pessoal
 
 PAGINAS_TEXTO = 300
 PAGINAS_OCR = 15
@@ -94,6 +94,31 @@ def _tem_imagem(grupo, fundo: int = 0) -> bool:
     return False
 
 
+def _texto_a_vista(pagina) -> bool:
+    """
+    O texto da página é o que se vê? O de uma digitalização, posto pelo programa do scanner, vem invisível ou debaixo da
+    imagem, e é de OCR. O extrato do banco com uma marca-d'água grande tem o texto escrito por cima dela.
+    """
+    import pypdfium2.raw as crua
+
+    l, a = pagina.get_size()
+    letras = 0
+    try:
+        for o in pagina.get_objects(max_depth=3):
+            if o.type == crua.FPDF_PAGEOBJ_TEXT:
+                letras += 1
+                if crua.FPDFTextObj_GetTextRenderMode(o.raw) not in (crua.FPDF_TEXTRENDERMODE_FILL, crua.FPDF_TEXTRENDERMODE_STROKE, crua.FPDF_TEXTRENDERMODE_FILL_STROKE):
+                    return False
+            elif o.type == crua.FPDF_PAGEOBJ_IMAGE and letras:
+                e, b, d, c = o.get_bounds() if hasattr(o, "get_bounds") else o.get_pos()
+                # O logotipo posto depois do texto não esconde nada.
+                if max(0.0, min(d, l) - max(e, 0.0)) * max(0.0, min(c, a) - max(b, 0.0)) >= AREA_DE_IMAGEM * l * a:
+                    return False
+        return letras > 0
+    except Exception:  # noqa: BLE001 — se não dá para saber, conta como imagem
+        return False
+
+
 def _anotada(pagina) -> bool:
     """Tem anotação com conteúdo (texto livre, carimbo, tinta)? Ele não vem no texto da página. Link e janela não têm."""
     import pypdfium2.raw as crua
@@ -155,6 +180,8 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
             faltou.add("pagina_sem_texto")
         elif imagem is None and _so_imagem(pagina):
             faltou.add("pagina_de_imagem")
+            # A camada de texto do scanner também é OCR, de outro programa: os erros são os mesmos.
+            origem = origem if _texto_a_vista(pagina) else "ocr"
         if _anotada(pagina):
             faltou.add("anotacao")
         if i == 0:
@@ -245,7 +272,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
     if tipo == "application/pdf":
         texto, origem, paginas, lidas, mini = _pdf(entrada, pasta, avisos, faltou)
         campos, tipo_doc, confianca = extrair(texto)
-        lido = ler_texto(texto, imagem=origem == "ocr" or "pagina_de_imagem" in faltou)
+        lido = ler_texto(texto, imagem=origem == "ocr")
         linhas = lido["com_data"] if lido else 0
         topo = simples(texto[:1500])
         pessoal, sinal = achar_pessoal(texto, tipo_doc, confianca, lido["lancamentos"] if lido else (), bool(DO_BANCO.search(topo)) and (linhas >= 1 or len(re.findall(r"(?m)^\s*\d\d[/.]\d\d\b.*,\d\d\b", texto)) >= 3))
@@ -263,7 +290,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
             avisos.append(f"O arquivo tem {linhas} linhas com data e valor, como um extrato, mas parece ser outro documento: confira o tipo")
         if extrato and lidas < paginas:
             # O saldo final é o da última página, que não foi lida.
-            extrato["saldo_final_centavos"] = None
+            extrato["saldo_final_centavos"] = extrato["saldo_confere"] = None
     elif tipo.startswith("image/"):
         texto, origem, paginas, lidas, mini = _imagem(entrada, pasta, avisos)
         campos, tipo_doc, confianca = extrair(texto)
@@ -294,24 +321,7 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         meses = {x["data"][:7] for x in extrato["lancamentos"]}
         campos["competencia"] = campos["competencia"] or (meses.pop() if len(meses) == 1 else None)
         campos["valor_centavos"] = campos["valor_conferir"] = None
-        conferir = sum(1 for x in extrato["lancamentos"] if x["conferir"])
-        por = {x["motivo"]: x["linhas"] for x in extrato["descartadas"]}
-        # `saldo` é a linha que serviu de saldo: foi entendida. Todas as outras são avisadas.
-        fora = sum(n for m, n in por.items() if m not in ("saldo", "resumo", "futuro", "outra_conta", "pagina", "texto"))
-        if conferir:
-            avisos.append(f"O arquivo não deixa claro o sinal ou o valor de {conferir} lançamentos: confira")
-        if fora:
-            avisos.append(f"{fora} linhas do extrato com dinheiro ficaram de fora")
-        if por.get("resumo"):
-            avisos.append(f"{por['resumo']} linhas com nome de total, saldo ou limite não entraram como lançamento: confira se nenhuma era")
-        if por.get("texto"):
-            avisos.append(f"{por['texto']} linhas com número e sem valor não entraram: confira se nenhuma era lançamento")
-        if por.get("futuro"):
-            avisos.append(f"{por['futuro']} lançamentos futuros não entraram no extrato")
-        if extrato["contas"] > 1:
-            avisos.append(f"O arquivo tem {extrato['contas']} contas, e só a primeira foi lida: envie um arquivo por conta")
-        if extrato["saldo_sem_sinal"]:
-            avisos.append("Nenhum saldo do extrato diz se é positivo ou negativo: confira antes de usar")
+        avisos += avisos_do_extrato(extrato)
         extrato = {k: v for k, v in extrato.items() if k != "com_data"}
     if (tipo_doc == "extrato" or extensao == "ofx") and not (extrato and extrato["lancamentos"]):
         avisos.append("O arquivo parece um extrato, mas nenhum lançamento foi lido: confira")
@@ -319,4 +329,4 @@ def ler(entrada: str, pasta: str, tipo: str, extensao: str):
         avisos.append("O arquivo não deixa claro qual é o valor: confira")
     with open(os.path.join(pasta, "texto.txt"), "w", encoding="utf-8", errors="replace") as f:
         f.write(texto[:TETO_TEXTO])
-    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "pessoal": pessoal, "sinal_de_pessoal": sinal, "faltou": sorted(faltou), "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}
+    return {"versao": 1, "origem_texto": origem, "paginas": paginas, "paginas_lidas": lidas, "tipo": tipo_doc, "confianca": confianca, "pessoal": pessoal, "sinal_de_pessoal": sinal, "sinal_de_pessoa": achar_pessoa(texto, tipo_doc), "faltou": sorted(faltou), "campos": campos, "extrato": extrato, "miniatura": mini, "avisos": avisos[:20]}

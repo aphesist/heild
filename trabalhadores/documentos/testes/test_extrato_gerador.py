@@ -6,6 +6,7 @@ fixa. O vocabulário `hostil` não usa o do leitor: são descrições ambíguas 
 """
 import os
 import random
+import re
 import sys
 import time
 from collections import Counter
@@ -16,7 +17,7 @@ import pytest
 sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(__file__)]
 
 from descricoes import AMBIGUAS, MINHAS_E, MINHAS_S, RESUMOS, REVISOR_E, REVISOR_S, SALDOS
-from heild_leitor.extrato import ler_csv, ler_ofx, ler_texto
+from heild_leitor.extrato import avisos_do_extrato, ler_csv, ler_ofx, ler_texto
 
 SAIDAS = ["PIX ENVIADO", "TARIFA PACOTE", "PAGTO FORNECEDOR", "DARF", "COMPRA CARTAO", "BOLETO", "TED ENVIADA", "ALUGUEL", "CONVENIO", "TRANSF"]
 ENTRADAS = ["PIX RECEBIDO", "DEPOSITO", "CREDITO COBRANCA", "TED RECEBIDA", "RENDIMENTO", "CLIENTE", "TRANSF", "LIQUIDACAO", "ESTORNO TARIFA"]
@@ -800,3 +801,156 @@ def test_o_numero_do_documento_no_fim_da_descricao_nao_e_valor(onde):
         inicial, ls = razao("positiva", semente, 30)
         ls = [(dia, d + (f" {r.randint(1000, 999999)}" if r.random() < 0.6 else ""), v, s) for dia, d, v, s in ls]
         assert conferir(ler_texto(pdf(inicial, ls, "dc", "dc", onde, "antigo", "toda")), ls) == 0
+
+
+# ---- a regressão da leitura de 24/12/2026: o documento no fim da descrição, e o saldo só no fim do dia
+
+# O que vem no fim da descrição, no banco: nada, o documento em parte das linhas ou em todas, um código, a conta, a data, a loja.
+FINAIS = {
+    "sem número": lambda r: "", "documento em 60%": lambda r: f" {r.randint(1000, 999999)}" if r.random() < 0.6 else "", "documento em 100%": lambda r: f" {r.randint(1000, 999999)}",
+    "código": lambda r: f" {r.choice(['QR', 'NSU', 'A'])}{r.randint(1000, 99999)}{r.choice('XBK')}", "conta": lambda r: f" CC {r.randint(1000, 99999)}-{r.randint(0, 9)}", "data": lambda r: f" {r.randint(1, 28):02d}/{r.randint(1, 12):02d}", "loja": lambda r: f" LOJA {r.randint(1, 250)}",
+}
+# O piso de lançamentos certos sem marca, em por cento: (com o documento e os outros, com o número curto da loja).
+# A medida está em `docs/backend/entregas/BE-E2.md`. Sem saldo nenhum, `LOJA 12 500,00` pode ser 12.500,00: sai marcado.
+PISOS = {
+    ("linha", "dc", True): (99, 99), ("linha", "dc", False): (99, 95), ("linha", "menos", True): (99, 99), ("linha", "menos", False): (97, 94),
+    ("dia", "dc", True): (99, 92), ("dia", "dc", False): (99, 82), ("dia", "menos", True): (60, 58), ("dia", "menos", False): (58, 50),
+    ("propria", "dc", True): (99, 92), ("propria", "dc", False): (99, 82), ("propria", "menos", True): (60, 58), ("propria", "menos", False): (58, 50),
+    ("nada", "dc", True): (98, 0), ("nada", "menos", True): (45, 0),
+}
+
+
+def certas_sem_marca(onde: str, valor: str, abre: bool, final: str, meses: int = 20) -> float:
+    certas = total = 0
+    for semente in range(meses):
+        r = random.Random(semente)
+        inicial, ls = razao(r.choice(["positiva", "positiva", "cruza"]), semente, 30)
+        ls = [(d, x + FINAIS[final](r), v, s) for d, x, v, s in ls]
+        e = ler_texto(pdf(inicial, ls, valor, "dc", onde, r.choice(["antigo", "novo"]), "toda", abre))
+        certas, total = certas + len(ls) - conferir(e, ls), total + len(ls)
+    return 100 * certas / total
+
+
+@pytest.mark.parametrize("final", FINAIS)
+@pytest.mark.parametrize("onde,valor,abre", PISOS)
+def test_certas_sem_marca_por_formato(onde, valor, abre, final):
+    assert certas_sem_marca(onde, valor, abre, final) >= PISOS[onde, valor, abre][final == "loja"]
+
+
+def test_a_conta_do_dia_prova_a_linha_com_o_documento():
+    """A entrada da revisão: o saldo só no fim do dia, e o documento em toda linha."""
+    dias = ["PIX RECEBIDO ANA 104233 500,00 C", "TARIFA PACOTE 104234 35,90 D", "TED RECEBIDA 104235 1.200,00 C 11.664,10 C", "PIX RECEBIDO BIA 104236 500,00 C", "TARIFA PACOTE 104237 35,90 D", "TED RECEBIDA 104238 1.200,00 C 13.328,20 C"]
+    ler = lambda ds: ler_texto("Extrato de conta corrente\nPeriodo de 01/10/2026 a 31/10/2026\nData Historico Valor Saldo\n01/10/2026 SALDO ANTERIOR 10.000,00 C\n" + "\n".join(f"{2 + i // 3:02d}/10/2026 {x}" for i, x in enumerate(ds)) + "\n")
+    e = ler(dias)
+    assert [x["conferir"] for x in e["lancamentos"]] == [None] * 6 and e["saldo_final_centavos"] == 1_332_820 and e["saldo_confere"] is True
+    # No dia em que a conta não fecha, e só nele, a dúvida fica.
+    e = ler([*dias[:4], "TARIFA PACOTE 104237 35,95 D", dias[5]])
+    assert [bool(x["conferir"]) for x in e["lancamentos"]] == [False] * 3 + [True] * 3 and e["saldo_confere"] is False
+
+
+# ---- os danos do OCR e da fonte quebrada, combinados, em texto nativo e em imagem
+
+DE_TOTAL = ["MOVIMENTO DO DIA CIELO", "JUROS S/ CAPITAL", "JUROS", "TOTAL SEGUROS SA", "SALDO DE SALARIO JOAO", "LIMITE ENGENHARIA LTDA", "ENTRADAS CAIXA", "TAXA ADM", "IOF S/ CREDITO", "RESUMO CONTAB LTDA", "DISPONIBILIZACAO", "ENCARGOS LIMITE", "CREDITOS PIX LOJA", "TAR MENSAL", "SALDO DEVEDOR CARTAO"]
+
+
+def _danificar(escrito_: str, r: random.Random) -> str:
+    """`1.050,00 C` com um a três danos: espaço no meio, letra no lugar de algarismo, outro separador, sem o ponto, D/C colado."""
+    s, n, l = re.match(r"(-?)([\d.]+,\d\d)(.*)", escrito_).groups()
+    espaco = lambda n: (lambda i: n[:i] + " " + n[i:])(r.randrange(1, len(n)))
+    for j in r.sample(["espaço", "parecida", "parecida", "qualquer", "separador", "sem ponto", "colado", "dois espaços"], r.choice([1, 1, 2, 2, 3])):
+        algarismos = [i for i, c in enumerate(n) if c.isdigit()]
+        parecidos = [i for i in algarismos if n[i] in PARECIDAS]
+        if j == "espaço":
+            n = espaco(n)
+        elif j == "dois espaços":
+            n = espaco(espaco(n))
+        elif j == "parecida" and parecidos:
+            i = r.choice(parecidos)
+            n = n[:i] + r.choice(PARECIDAS[n[i]]) + n[i + 1 :]
+        elif j == "qualquer":
+            i = r.choice(algarismos)
+            n = n[:i] + r.choice("qgbDU" if i == 0 else "qgbDUeA") + n[i + 1 :]
+        elif j == "separador":
+            n = n.replace(",", r.choice(["-", " ", "", "'", ";", ". ", ":", "/"]))
+        elif j == "sem ponto":
+            n = n.replace(".", "")
+        elif j == "colado":
+            l = l.strip()
+    return s + n + l
+
+
+def _danificado(semente: int):
+    """Um extrato sorteado (formato, descrições, documento) com até três linhas danificadas: `(texto, razão, linhas de saldo)`."""
+    r = random.Random(f"danos-{semente}")
+    inicial, ls = razao(r.choice(list(CONTAS)), semente, r.choice([3, 6, 14]), redondo=r.random() < 0.4)
+    totais, documento = r.choice([0, 0.3, 0.8]), r.choice([0, 0, 0.5, 1])
+    ls = [(d, (r.choice(DE_TOTAL) if r.random() < totais else x) + (f" {r.choice([r.randint(1000, 999999), r.randint(1, 250)])}" if r.random() < documento else ""), v, s) for d, x, v, s in ls]
+    valor, saldo, onde, ordem = r.choice(["nada", "menos", "dc", "dc"]), r.choice(["nada", "menos", "dc", "dc"]), r.choice(["linha", "linha", "dia", "propria", "nada"]), r.choice(["antigo", "novo", "dias"])
+    linhas, fila, onde_esta = pdf(inicial, ls, valor, saldo, onde, ordem, r.choice(["primeira", "toda"]), r.random() < 0.8).splitlines(), ordenar(ls, ordem), []
+    for i, x in enumerate(linhas):
+        if len(onde_esta) < len(fila) and re.sub(r"^\d\d/10/2026 ", "", x).startswith(f"{fila[len(onde_esta)][1]} {escrito(fila[len(onde_esta)][2], valor)}"):
+            onde_esta.append(i)
+    assert len(onde_esta) == len(fila)
+    for j in r.sample(range(len(ls)), r.choice([0, 1, 1, 2, min(3, len(ls))])):
+        _, x, v, _ = fila[j]
+        inteiro = f"{x} {escrito(v, valor)}"
+        cabeca, cauda = linhas[onde_esta[j]].split(inteiro, 1)
+        sorte = r.random()
+        if cauda and sorte < 0.25:
+            cauda = " " + _danificar(cauda.strip(), r)
+        else:
+            inteiro = f"{x} {escrito(0, valor) if sorte > 0.95 else _danificar(escrito(v, valor), r)}"
+        linhas[onde_esta[j]] = cabeca + inteiro + cauda
+    return "\n".join(linhas) + "\n", ls, sum("SALDO DO DIA" in x or "SALDO ANTERIOR" in x for x in linhas)
+
+
+@pytest.mark.parametrize("lote", range(8))
+def test_danos_combinados(lote):
+    """Valor errado sem marca, linha que some calada e saldo final errado: nenhum, em qualquer modo."""
+    livres = 0
+    for semente in range(lote * 600, (lote + 1) * 600):
+        texto, ls, de_saldo = _danificado(semente)
+        for imagem in (False, True):
+            e = ler_texto(texto, imagem)
+            certos = Counter((d, x, v) for d, x, v, _ in ls)
+            for x in e["lancamentos"]:
+                if x["conferir"]:
+                    continue
+                # O dano pode deixar um resto na descrição: vale a mais comprida que começa igual.
+                c = next((c for c in sorted(certos, key=lambda c: -len(c[1])) if certos[c] and c[2] == x["valor_centavos"] and c[0] == int(x["data"][-2:]) and x["descricao"].startswith(c[1])), None)
+                assert c, (semente, imagem, x, texto)
+                certos[c] -= 1
+                livres += 1
+            por = {x["motivo"]: x["linhas"] for x in e["descartadas"]}
+            ditas = sum(n for m, n in por.items() if m not in ("saldo", "pagina")) + (max(0, por.get("saldo", 0) - de_saldo) if e["saldo_confere"] is not True else 0)
+            assert len(e["lancamentos"]) + ditas >= len(ls), (semente, imagem, e["descartadas"], texto)
+            assert e["saldo_final_centavos"] in (None, ls[-1][3]), (semente, imagem, e["saldo_final_centavos"], texto)
+    assert livres > 1_000
+
+
+@pytest.mark.parametrize("sobra", ["1.050,0OC", "407,7q", "407-76", "1.050,0 O", "4b776", "3. A", "q.Z", "5 .6Z", "1 A"])
+@pytest.mark.parametrize("imagem", [False, True])
+def test_um_valor_so_e_um_resto_estragado_antes_dele(sobra, imagem):
+    """O que está na coluna do valor pode ser o saldo, ou metade do valor. Sem a conta para provar, vai marcado."""
+    e = ler_texto(f"Periodo de 01/10/2026 a 31/10/2026\n02/10/2026 PIX RECEBIDO 150,00 C\n03/10/2026 TED RECEBIDA CLIENTE {sobra} 48.000,00 C\n", imagem)
+    assert e["lancamentos"][-1]["conferir"], e
+
+
+def test_o_valor_zero_vai_marcado_e_a_linha_de_total_sem_data_e_dita():
+    cabeca = "Extrato de conta corrente\nPeriodo de 01/10/2026 a 31/10/2026\n01/10/2026 SALDO ANTERIOR 2.000,00 C\n"
+    e = ler_texto(cabeca + "02/10/2026 PIX RECEBIDO 0,00 C\n03/10/2026 TARIFA 10,00 D 1.990,00 C\n")
+    assert e["lancamentos"][0]["conferir"]
+    e = ler_texto(cabeca + "02/10/2026 PIX RECEBIDO 90,00 C 2.090,00 C\nMOVIMENTO DO DIA CIELO 399,55 C\n03/10/2026 TARIFA 10,00 D 2.479,55 C\n")
+    ditas = avisos_do_extrato(e)
+    assert len(e["lancamentos"]) == 3 or any("não entraram" in a or "de fora" in a for a in ditas), (e, ditas)
+    # O saldo de antes da linha que não se leu não sai como o final.
+    e = ler_texto(cabeca + "02/10/2026 PIX RECEBIDO 90,00 C 2.090,00 C\nJUROS S/ CAPITAL 2.399 55 2.489,55 C\n")
+    assert e["saldo_final_centavos"] != 209_000, e
+
+
+def test_o_saldo_que_nao_confere_e_dito():
+    cabeca = "Extrato de conta corrente\nPeriodo de 01/10/2026 a 31/10/2026\n01/10/2026 SALDO ANTERIOR 2.000,00 C\n02/10/2026 PIX RECEBIDO 90,00 C\n"
+    certo, errado = (ler_texto(cabeca + f"03/10/2026 TARIFA 10,00 D\n03/10/2026 SALDO DO DIA {s} C\n") for s in ("2.080,00", "2.180,00"))
+    assert certo["saldo_confere"] is True and not avisos_do_extrato(certo)
+    assert errado["saldo_confere"] is False and avisos_do_extrato(errado)[0].startswith("O saldo não confere")
+    assert ler_texto("Periodo de 01/10/2026 a 31/10/2026\n02/10/2026 PIX RECEBIDO 90,00 C\n03/10/2026 TARIFA 10,00 D\n")["saldo_confere"] is None
