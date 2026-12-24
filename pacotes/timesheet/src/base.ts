@@ -89,9 +89,12 @@ export const SETOR_DA_ABA: Record<string, string> = {
 }
 export const SETOR_PADRAO = 'gestao_atendimento'
 
+/** Vínculo que vale hoje, a mesma regra do @heild/processos: já começado, sem fim ou com fim de hoje em diante. */
+export const vinculoVigente = (tx: Tx) => tx`arquivado_em is null and vigente_de <= current_date and (vigente_ate is null or vigente_ate >= current_date)`
+
 /** O setor da pessoa (o em que executa, antes do que só gere): é o do Gestor que precisa ver o tempo dela. */
 export async function setorDaPessoa(tx: Tx, usuarioId: string): Promise<string> {
-  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and vigente_ate is null and arquivado_em is null order by (modo = 'execucao') desc, vigente_de, id limit 1`
+  const [v] = await tx`select setor_id from vinculo_setor where usuario_id = ${usuarioId} and ${vinculoVigente(tx)} order by (modo = 'execucao') desc, vigente_de, id limit 1`
   return v ? String(v.setor_id) : SETOR_PADRAO
 }
 

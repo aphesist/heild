@@ -202,7 +202,10 @@ export const timesheet: TraducaoDoModulo = {
   'itensConfirmacao.confirmarLote': op([['ic-1', 'ic-2']], (a) => {
     const ids = (Array.isArray(a[0]) ? a[0] : []).map(String)
     // A ferramenta leva até 50 por chamada.
-    return Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => chamada('timesheet.confirmar_lote', { item_ids: ids.slice(i * 50, (i + 1) * 50), sobreposicao: 'manter' })[0])
+    return Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => {
+      const item_ids = ids.slice(i * 50, (i + 1) * 50)
+      return { ...chamada('timesheet.confirmar_lote', { item_ids, sobreposicao: 'manter' })[0], ...(ids.length > 1 ? { oque: `um lote de ${item_ids.length} ${item_ids.length === 1 ? 'item' : 'itens'}` } : {}) }
+    })
   }, { semEnvio: 'lote vazio não tem o que mandar' }),
   'itensConfirmacao.marcar': op(['ic-1', true], (a) => chamada('timesheet.marcar', { item_id: String(a[0]), marcado: !!a[1] })),
   'itensConfirmacao.descartar': op(['ic-1'], (a) => chamada('timesheet.descartar', { item_id: String(a[0]) })),

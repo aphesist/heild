@@ -7,6 +7,7 @@ import { timesheet } from '../../app/src/nucleo/banco/traducao/timesheet'
 import { soltarSeParou } from '../../app/src/telas/timesheet/captura-linha'
 import { config } from '../src/config.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
+import { resumirRetorno } from '../src/executor/executor.ts'
 import { api, banco } from './ajuda.ts'
 
 /**
@@ -380,6 +381,80 @@ describe('a lista de confirmações', () => {
     expect(await linha('item_confirmacao', 'ic-envio-fechado')).toMatchObject({ situacao: 'marcado' })
     expect(await linha('item_confirmacao', 'ic-envio-recalc')).toMatchObject({ situacao: 'marcado' })
     expect(await linha('item_confirmacao', 'ic-envio-velho')).toMatchObject({ situacao: 'descartado' })
+  })
+})
+
+/* ---------- lote com muitos pulados ---------- */
+
+describe('o que o lote pulou chega à pessoa, por mais itens e por mais longo que seja o motivo', () => {
+  // A u9, em dias só destes testes: nenhum outro cenário por baixo.
+  const aviso = (ids: string[]) =>
+    tela('u9', 'itensConfirmacao.confirmarLote', ids).then(
+      () => null,
+      (e: { paraPessoa?: string; fica?: boolean }) => e,
+    )
+  const daU9 = { usuario_id: 'u9' }
+  const varios = async (quantos: number, n: number, mais: (i: number) => Record<string, unknown>) => {
+    // Do tamanho dos ids de verdade, que é o que enche a resposta.
+    const ids = Array.from({ length: quantos }, () => `ic-${randomUUID()}`)
+    for (const [i, id] of ids.entries()) await item(id, n, { ...daU9, ...mais(i) })
+    return ids
+  }
+  /** Dez minutos a cada quarto de hora: dentro do lote, um item vê o que o anterior gravou. */
+  const lado = (n: number) => (i: number) => {
+    const as = (m: number) => h(n, `${String(5 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15 + m).padStart(2, '0')}`)
+    return { inicio: as(0), fim: as(10), sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010', minutos: 10 } }
+  }
+
+  it.each([
+    [12, 5],
+    [25, 9],
+    [50, 10],
+  ])('%i de um mês fechado, num lote de 50', async (quantos, n) => {
+    const [fechado] = await banco()`select competencia from fechamento_timesheet where escritorio_id = ${ESC} order by competencia desc limit 1`
+    const ids = [...(await varios(50 - quantos, n, lado(n))), ...(await varios(quantos, n, () => ({ dia: `${fechado.competencia}-10` })))]
+    const e = await aviso(ids)
+    expect(e?.paraPessoa).toBe(`Não foi gravado: O mês deste item já está fechado: o que foi fechado não muda. Foram ${quantos}.`)
+    expect(e?.fica).toBe(true)
+    const [{ feitos }] = await banco()`select count(*)::int as feitos from item_confirmacao where escritorio_id = ${ESC} and id in ${banco()(ids)} and situacao = 'confirmado'`
+    expect(feitos).toBe(50 - quantos)
+  }, 60_000)
+
+  it('25 por cima de hora confirmada, que é o motivo mais longo', async () => {
+    await sessao('ss-conf-25', 11, '09:00', '10:00', { ator_id: 'u9', usuario_dono_id: 'u9', confianca: 'confirmada', origem: 'confirmacao' })
+    const e = await aviso(await varios(25, 11, () => ({})))
+    expect(e?.paraPessoa).toMatch(/hora confirmada.*25/)
+  }, 60_000)
+
+  it('o que não existe mais e o que não tem sugestão também são ditos, cada um com o seu motivo', async () => {
+    await item('ic-sem-sugestao', 13, { ...daU9, sugestao: null })
+    await item('ic-com-sugestao', 13, daU9)
+    const e = await aviso(['ic-com-sugestao', 'ic-sem-sugestao', 'ic-que-sumiu'])
+    expect(e?.paraPessoa).toMatch(/não tem sugestão de cliente nem de atividade(?=.*não está mais à espera de confirmação)/)
+    expect(await linha('item_confirmacao', 'ic-com-sugestao')).toMatchObject({ situacao: 'confirmado' })
+  })
+
+  it('50 que entram não viram aviso, mesmo com a resposta cortada', async () => {
+    expect(await aviso(await varios(50, 14, lado(14)))).toBeNull()
+    expect(JSON.parse(ultimaResposta).dados).toEqual({ cortado: true, recusados: [], motivos: {} })
+  }, 60_000)
+})
+
+describe('o retorno grande demais nunca some calado', () => {
+  it('diz que foi cortado, e o que foi pulado vai sempre: a lista até o teto, e a conta do resto', () => {
+    expect(resumirRetorno({ linhas: 'x'.repeat(3000) })).toEqual({ cortado: true })
+    expect(resumirRetorno(Array.from({ length: 900 }, (_, i) => i))).toEqual({ cortado: true })
+    const motivo = 'Um motivo comprido. '.repeat(100)
+    const r = resumirRetorno({ confirmados: Array.from({ length: 300 }, (_, i) => `ss-${i}`), recusados: [{ item_id: 'ja', motivo: 'Já resolvido.', encerrado: true }, ...Array.from({ length: 300 }, (_, i) => ({ item_id: `ic-${i}`, motivo }))] }) as Record<string, never>
+    expect(r).toMatchObject({ cortado: true, recusados_a_mais: 200, motivos: { m1: motivo.slice(0, 500) } })
+    expect(r.recusados).toHaveLength(100)
+    expect(JSON.stringify(r).length).toBeLessThan(6000)
+  })
+  it('o pequeno segue inteiro, e o de uma linha só, com o id e o que foi pulado', () => {
+    expect(resumirRetorno({ a: 1 })).toEqual({ a: 1 })
+    expect(resumirRetorno({ id: 'x', nome: 'y' })).toEqual({ id: 'x' })
+    expect(resumirRetorno({ id: 'x', recusados: [{ item_id: 'i', motivo: 'Não.' }] })).toEqual({ id: 'x', recusados: [{ item_id: 'i', codigo: 'm1' }], motivos: { m1: 'Não.' } })
+    expect(resumirRetorno(undefined)).toBeNull()
   })
 })
 
