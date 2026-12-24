@@ -34,6 +34,7 @@ import {
   notaParaTela,
   tarefaParaModelo,
   tarefaParaTela,
+  unicoComNome,
   trabalhoParaModelo,
   trabalhoParaTela,
   type Consulta,
@@ -405,9 +406,9 @@ function aplicar(a: Acao): void {
     case 'crmSalvar': {
       const q = consulta()
       const existente = banco.obter('conversa', a.conversa.id)
-      const pessoa = banco.ler('pessoa').find((p) => p.nome === a.conversa.pessoa.nome)
-      // O nome só serve à conversa nova: dois contatos podem ter o mesmo, e a de um passaria ao outro.
-      const linha = { ...conversaParaModelo(a.conversa, q, existente?.pessoa_id ?? pessoa?.id), ordem: existente?.ordem ?? menorOrdem('conversa') }
+      // O nome só serve à conversa nova, e se for de um só: dois contatos podem ter o mesmo, e a de um passaria ao outro.
+      const pessoaId = existente ? existente.pessoa_id : unicoComNome(banco.ler('pessoa'), a.conversa.pessoa.nome)?.id
+      const linha = { ...conversaParaModelo(a.conversa, q, pessoaId, existente), ordem: existente?.ordem ?? menorOrdem('conversa') }
       banco.transacao((tx) => {
         tx.gravar('conversa', existente ? { ...existente, ...linha, atualizado_em: agora() } : linhaNova('conversa', linha))
         a.conversa.itens.forEach((item, i) => {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { conversaParaTela } from '@/nucleo/mapeadores'
+import { conversaParaModelo, conversaParaTela, tarefaParaModelo, tarefaParaTela } from '@/nucleo/mapeadores'
+import { config } from '../src/config.ts'
 import { LIMITES } from '../src/limites.ts'
 import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, type Mundo } from './e2-ajuda.ts'
@@ -292,12 +293,46 @@ describe('a conversa do pedido', () => {
       expect(x.corpo.codigo, JSON.stringify(x.corpo)).toBe('IMUTAVEL')
       expect(await lerFio()).toEqual(antes)
     }
+    // Com a porta fechada, que é como ela fica fora da demonstração (`portaFechada`), não entra mensagem nenhuma:
+    // nem a cópia, nem a resposta. E com a demonstração desligada o login de demonstração nem chega lá.
+    const era = config.portaGenericaFechada
+    const recusas = async () => [await gravar({ ...base, id: `${cv}:${id}`, corpo: 'Uma só vez' }), await gravar(resposta)].map((x) => x.corpo.codigo)
+    try {
+      config.portaGenericaFechada = true
+      expect(await recusas()).toEqual(['USE_FERRAMENTA_TIPADA', 'USE_FERRAMENTA_TIPADA'])
+      config.portaGenericaFechada = era
+      config.demonstracao = false
+      expect(await recusas()).toEqual(['EXIGE_MFA', 'EXIGE_MFA'])
+    } finally {
+      config.portaGenericaFechada = era
+      config.demonstracao = true
+    }
+    expect(await lerFio()).toEqual(antes)
     expect((await gravar(resposta)).status).toBe(200)
     // Marcar a que já existe (movida para outra conversa) mexe na linha dela, e não no que ela diz.
     const [linha] = await banco()`select * from mensagem where escritorio_id = ${ESC} and id = ${id}`
     const marcada = await gravar({ ...JSON.parse(JSON.stringify(linha)), extras: { ...linha!.extras, item: { tipo: 'mensagem', id, movidaPara: 'outra' } } })
     expect(marcada.status, JSON.stringify(marcada.corpo)).toBe(200)
     expect((await lerFio()).map((x) => [x.id, x.corpo])).toEqual([...antes.map((x) => [x.id, x.corpo]), [`${cv}:e1`, 'Resposta']])
+  })
+
+  it('a tela não liga por nome: o que ela não mudou fica com o id que a linha já tinha, e nome de dois não liga a ninguém', () => {
+    const q = { clientes: [{ id: 'c1', nome: 'Padaria Sol' }, { id: 'c2', nome: 'Padaria Sol' }, { id: 'c3', nome: 'Mercado Lua' }], usuarios: [{ id: 'u1', nome: 'Ana Lima' }, { id: 'u2', nome: 'Ana Lima' }, { id: 'u3', nome: 'Bia Reis' }], integrantes: [{ id: 'i1', setor: 'fiscal' }, { id: 'i2', setor: 'fiscal' }] } as never
+    const tarefa = { id: 't', setor_id: 'fiscal', atividade_id: 'a', titulo: 'T', status: 'em_execucao', origem: 'pessoa', cliente_id: 'c2', responsavel_tipo: 'usuario', responsavel_id: 'u2', prazo_interno: '2027-01-10', prazo_legal: '2027-01-20', extras: { responsavel_nome: 'Ana Lima', responsavel_tipo_tela: 'pessoa' } } as never
+    const salvarTarefa = (base: never, patch: L) => tarefaParaModelo({ ...tarefaParaTela(base, q), ...patch }, q, base)
+    const igual = { cliente_id: 'c2', responsavel_tipo: 'usuario', responsavel_id: 'u2', prazo_interno: '2027-01-10', prazo_legal: '2027-01-20' }
+    expect(salvarTarefa(tarefa, { titulo: 'Outro' })).toMatchObject({ ...igual, titulo: 'Outro' })
+    // A que o servidor criou, sem o nome do responsável em `extras`, e a do segundo integrante do setor.
+    expect(salvarTarefa({ ...(tarefa as L), extras: null } as never, { titulo: 'Outro' })).toMatchObject(igual)
+    expect(salvarTarefa({ ...(tarefa as L), responsavel_tipo: 'integrante', responsavel_id: 'i2', extras: { responsavel_nome: 'Fiscal', responsavel_setor: 'fiscal', responsavel_tipo_tela: 'integrante' } } as never, { titulo: 'Outro' })).toMatchObject({ ...igual, responsavel_tipo: 'integrante', responsavel_id: 'i2' })
+    expect(salvarTarefa(tarefa, { cliente: 'Mercado Lua', responsavel: { tipo: 'pessoa', nome: 'Bia Reis' }, prazo: '15/12' })).toMatchObject({ cliente_id: 'c3', responsavel_id: 'u3', prazo_interno: '2026-12-15' })
+    expect(tarefaParaModelo({ ...tarefaParaTela(tarefa, q) }, q)).toMatchObject({ cliente_id: null, responsavel_id: null, extras: { cliente_nome: 'Padaria Sol', responsavel_nome: 'Ana Lima' } })
+
+    const conversa = { id: 'cv', cliente_id: 'c2', pessoa_id: 'p2', lead_id: 'l1', tarefa_id: 'tk', responsavel_id: 'u2', setor_id: 'fiscal', status: 'nova', canal_resposta_atual: 'chat_app', etiquetas: [], extras: { pessoa_nome: 'João' } } as never
+    const naTela = conversaParaTela(conversa, [], q)
+    expect(naTela).toMatchObject({ cliente: 'Padaria Sol', clienteId: 'c2', responsavel: 'Ana Lima' })
+    expect(conversaParaModelo({ ...naTela, status: 'em_atendimento' }, q, 'p2', conversa)).toMatchObject({ status: 'em_atendimento', cliente_id: 'c2', pessoa_id: 'p2', lead_id: 'l1', tarefa_id: 'tk', responsavel_id: 'u2' })
+    expect(conversaParaModelo({ ...naTela, responsavel: 'Bia Reis' }, q, 'p2', conversa)).toMatchObject({ responsavel_id: 'u3', tarefa_id: 'tk' })
   })
 
   it('a tela da equipe mostra a mensagem que o servidor gravou com quem a escreveu, e na ordem em que chegou', () => {
