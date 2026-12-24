@@ -682,7 +682,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 253 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 254 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.561 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
@@ -849,7 +849,12 @@ Um ponto fica para o encaixe com a BE-E6. A conversa que a equipe **transferiu**
 **A tela da equipe mostra quem escreveu.** Até aqui, toda mensagem gravada pelo servidor (app do cliente, WhatsApp, integrante, automática) aparecia à equipe como nota interna, sem autor, com o aviso "nunca sai para o cliente". E responder na conversa gravava de novo as que já estavam lá: 6 viravam 12. Consertado em `mensagemParaItem`, `conversaParaTela` e `emOrdem` (`app/src/nucleo/mapeadores`) e em `crmSalvar` e `crmItemPatch` (`app/src/ambiente/loja.tsx`):
 
 - o que o cliente escreveu leva o nome dele, e o da equipe, o da pessoa; a automática é do sistema; só a nota é nota interna;
-- a mensagem do servidor entra pela data, a conversa diz de que empresa é, e responder grava só a resposta.
+- a mensagem do servidor entra pela data, a conversa diz de que empresa é, e responder grava só a resposta;
+- a conversa fica com a pessoa que já tinha: antes, responder a religava pelo nome, e dois contatos podem ter o mesmo.
+
+As cópias iam mesmo para o banco, e mensagem gravada não se apaga. Só na demonstração: fora dela, a porta genérica já recusa `mensagem` (`regras-escrita.ts`). Agora o servidor também recusa lá, com `IMUTAVEL`, a linha nova que repete uma mensagem da mesma conversa, pelo id que a tela monta (`conversa:mensagem`) ou pelo item copiado (`conferirCopiaDeMensagem`, no executor). Texto igual não conta: duas pessoas podem dizer "ok".
+
+O nome vem primeiro do que o banco guarda na linha (`autor_nome` e `pessoa_nome`, do PR #91 da BE-E6), quando as colunas existirem; até lá, do que a E2 grava em `extras`.
 
 Quem confere é a seção 9 do roteiro `api-tela-ligada` (modo api) e um teste em `e2-tarefa`. Fica de fora, e é da tela: o prazo de resposta da conversa que nasce no servidor aparece como "pausado", porque a tela ainda não o calcula.
 

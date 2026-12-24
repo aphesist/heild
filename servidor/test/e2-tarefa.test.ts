@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { conversaParaTela } from '@/nucleo/mapeadores'
 import { LIMITES } from '../src/limites.ts'
-import { banco } from './ajuda.ts'
+import { banco, operacao } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, type Mundo } from './e2-ajuda.ts'
 
 /**
@@ -278,6 +278,28 @@ describe('a conversa do pedido', () => {
     }
   })
 
+  it('a tela não grava de novo a mensagem que já está no servidor: a cópia é recusada, e a resposta nova entra', async () => {
+    const r = certo(await chamar(logins.socio, 'conversa.escrever_no_app', { setor: 'fiscal', corpo: 'Uma só vez' }))
+    const [cv, id] = [r.conversa_id as string, r.mensagem_id as string]
+    const lerFio = async () => (await banco()`select id, corpo, extras, criado_em from mensagem where escritorio_id = ${ESC} and conversa_id = ${cv} order by criado_em, id`) as L[]
+    const antes = await lerFio()
+    const base = { conversa_id: cv, direcao: 'saida', canal: 'chat_app', autor_tipo: 'usuario', origem_externa: false }
+    const gravar = (...linhas: L[]) => operacao(m.app, adm, { tipo: 'linhas', gravar: linhas.map((linha) => ({ tabela: 'mensagem', linha })), remover: [] })
+    const resposta = { ...base, id: `${cv}:e1`, corpo: 'Resposta', extras: { item: { tipo: 'mensagem', id: 'e1' } } }
+    // Pelo id que a tela monta e pelo item que ela copia; junto com a resposta, nada entra.
+    for (const copia of [{ ...base, id: `${cv}:${id}`, corpo: 'Uma só vez' }, { ...base, id: 'outro-id', corpo: 'Uma só vez', extras: { item: { tipo: 'nota', id } } }]) {
+      const x = await gravar(resposta, copia)
+      expect(x.corpo.codigo, JSON.stringify(x.corpo)).toBe('IMUTAVEL')
+      expect(await lerFio()).toEqual(antes)
+    }
+    expect((await gravar(resposta)).status).toBe(200)
+    // Marcar a que já existe (movida para outra conversa) mexe na linha dela, e não no que ela diz.
+    const [linha] = await banco()`select * from mensagem where escritorio_id = ${ESC} and id = ${id}`
+    const marcada = await gravar({ ...JSON.parse(JSON.stringify(linha)), extras: { ...linha!.extras, item: { tipo: 'mensagem', id, movidaPara: 'outra' } } })
+    expect(marcada.status, JSON.stringify(marcada.corpo)).toBe(200)
+    expect((await lerFio()).map((x) => [x.id, x.corpo])).toEqual([...antes.map((x) => [x.id, x.corpo]), [`${cv}:e1`, 'Resposta']])
+  })
+
   it('a tela da equipe mostra a mensagem que o servidor gravou com quem a escreveu, e na ordem em que chegou', () => {
     const base = { conversa_id: 'cv', escritorio_id: ESC, atualizado_em: '2026-01-05T10:00:00.000Z', origem_externa: false, canal: 'whatsapp' }
     const em = (minuto: number) => `2026-01-05T10:0${minuto}:00.000Z`
@@ -304,6 +326,10 @@ describe('a conversa do pedido', () => {
       { tipo: 'mensagem', id: 'm5', de: 'auto', modelo: 'boas_vindas' },
       { tipo: 'nota', id: 'm6', autor: 'Íris', texto: 'Nota' },
     ])
+    // Com o nome que o banco passa a guardar (BE-E6), ele vale para quem o cadastro da tela não conhece.
+    const guardadas = [{ ...mensagens[2], autor_nome: 'Rita de Tal' }, { ...mensagens[4], autor_nome: '*Fiscal · Bia*' }]
+    expect(conversaParaTela({ ...c, extras: null } as never, guardadas as never).itens).toMatchObject([{ autor: 'Rita de Tal' }, { autor: 'Fiscal · Bia' }])
+    expect(conversaParaTela({ ...c, extras: null, pessoa_nome: 'Rita do Banco' } as never, [mensagens[2]] as never).itens).toMatchObject([{ autor: 'Rita do Banco' }])
   })
 
   it('a conversa de WhatsApp ou e-mail não recebe mensagem do app: a do pedido ganha outra, e o vínculo fica', async () => {

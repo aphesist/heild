@@ -375,6 +375,18 @@ function conferirTela(linha: Registro, ctx: Contexto) {
   if (!pode) throw new ErroApi('NEGADO', { campo: 'registro_tela', mensagem: 'Este estado de tela não é seu.' })
 }
 
+/**
+ * A tela dá à mensagem dela o id `conversa:item`. Se o item é uma mensagem que já está gravada, a linha nova é uma
+ * cópia, e cópia de mensagem não se apaga: recusa. Vale onde a porta genérica aceita mensagem (a demonstração).
+ */
+async function conferirCopiaDeMensagem(tx: Tx, linha: Registro) {
+  const m = linha as Registro & { conversa_id: string; extras?: { item?: { id?: unknown } } | null }
+  const deQual = [m.id.startsWith(`${m.conversa_id}:`) ? m.id.slice(m.conversa_id.length + 1) : null, m.extras?.item?.id].filter((x): x is string => typeof x === 'string' && x !== m.id)
+  if (!deQual.length) return
+  const [ja] = await tx`select id from mensagem where id = any(${deQual}) and conversa_id = ${m.conversa_id} limit 1`
+  if (ja) throw new ErroApi('IMUTAVEL', { campo: `mensagem.${m.id}`, mensagem: 'Essa mensagem já está gravada na conversa. Ela não se grava de novo.' })
+}
+
 type Escrita = { tabela: NomeTabela; id: string; linha: Registro | null }
 
 /** A última escrita de cada (tabela, id) vale; a ordem é a da primeira. */
@@ -406,6 +418,7 @@ async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInte
       else if (antes) throw new ErroApi('IMUTAVEL', { campo: `cartao_aprovacao.${id}`, mensagem: 'O cartão de aprovação não se apaga.' })
     }
     if (tabela === 'mensagem_integrante' && linha) await conferirMensagem(tx, antes, linha, ctx)
+    if (tabela === 'mensagem' && linha && !antes) await conferirCopiaDeMensagem(tx, linha)
     if (tabela === 'versao_perfil' && linha && !antes) await manterHonorario(tx, linha, ctx)
     if (tabela === 'participacao' && linha) await conferirParticipacao(tx, bs, antes, linha, ctx)
     if (tabela === 'conversa_interna' && linha) conferirConversaInterna(antes, linha, ctx)

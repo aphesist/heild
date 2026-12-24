@@ -185,6 +185,8 @@ export function itemParaMensagem(conversaId: Id, item: ItemConversa, ordem: numb
 /** Quem a tela sabe nomear: a mensagem que o servidor grava traz só o id de quem escreveu. */
 export type QuemFala = Partial<Consulta> & { /** A pessoa do outro lado da conversa. */ pessoa?: string }
 
+/** O nome de quem fala que o banco guarda na linha (BE-E6): `autor_nome` na mensagem, `pessoa_nome` na conversa. A que sai leva o prefixo entre asteriscos. */
+const doBanco = (x: object, campo: 'autor_nome' | 'pessoa_nome') => vazia((x as Record<string, unknown>)[campo])?.replaceAll('*', '')
 const vazia = (x: unknown) => (typeof x === 'string' && x ? x : undefined)
 
 /** A mensagem que o servidor gravou (app do cliente, WhatsApp, e-mail) não tem o item da tela: quem fala e por onde saem da linha. */
@@ -192,13 +194,13 @@ function itemDoServidor(m: Mensagem, quem: QuemFala): ItemConversa {
   const base = { id: m.id, hora: horaCurta(m.enviada_em ?? m.criado_em) }
   const texto = m.corpo ?? ''
   const integrante = m.autor_tipo === 'integrante' ? quem.integrantes?.find((i) => i.id === m.autor_id) : undefined
-  const autor = m.autor_tipo === 'integrante' ? (integrante?.nome_exibido ?? 'Integrante') : (quem.usuarios?.find((u) => u.id === m.autor_id)?.nome ?? 'equipe')
+  const autor = m.autor_tipo === 'integrante' ? (integrante?.nome_exibido ?? doBanco(m, 'autor_nome') ?? 'Integrante') : (quem.usuarios?.find((u) => u.id === m.autor_id)?.nome ?? doBanco(m, 'autor_nome') ?? 'equipe')
   if (m.direcao === 'nota_interna') return { ...base, tipo: 'nota', autor, texto }
   if (m.canal === 'sistema') return { ...base, tipo: 'marco', texto }
   const x = (m.extras ?? {}) as { autor_nome?: unknown; assunto?: unknown; modelo?: { nome?: unknown }; anexos?: { nome?: string; tipo?: string }[] }
   const anexos = (x.anexos ?? []).map((a) => ({ nome: a.nome ?? 'Anexo', tipo: a.tipo ?? a.nome?.split('.').pop() ?? 'arquivo' }))
   const mensagem = { ...base, tipo: 'mensagem' as const, canal: canalTela(m.canal), texto, ...(vazia(x.assunto) ? { assunto: String(x.assunto) } : {}), ...(anexos.length ? { anexos } : {}), ...(m.status_entrega ? { entrega: m.status_entrega } : {}) }
-  if (m.direcao === 'entrada' || m.autor_tipo === 'pessoa') return { ...mensagem, de: 'cliente', autor: vazia(x.autor_nome) ?? vazia(quem.pessoa) ?? 'cliente' }
+  if (m.direcao === 'entrada' || m.autor_tipo === 'pessoa') return { ...mensagem, de: 'cliente', autor: doBanco(m, 'autor_nome') ?? vazia(x.autor_nome) ?? vazia(quem.pessoa) ?? 'cliente' }
   if (m.autor_tipo === 'integrante') return { ...mensagem, de: 'integrante', autor, ...(integrante ? { setor: integrante.setor as SetorIntegrante } : {}) }
   if (m.autor_tipo === 'usuario') return { ...mensagem, de: 'atendente', autor }
   return { ...mensagem, de: 'auto', ...(vazia(x.modelo?.nome) ? { modelo: String(x.modelo!.nome) } : {}) }
@@ -237,7 +239,7 @@ export function conversaParaTela(c: Conversa, mensagens: Mensagem[], quem: QuemF
     canal: tela.canal ?? canalTela(c.canal_resposta_atual),
     etiquetas: c.etiquetas,
     resumo: c.resumo ?? tela.resumo,
-    itens: emOrdem(mensagens).map((m) => mensagemParaItem(m, { pessoa: String(c.extras?.pessoa_nome ?? ''), ...quem })),
+    itens: emOrdem(mensagens).map((m) => mensagemParaItem(m, { pessoa: doBanco(c, 'pessoa_nome') ?? vazia(c.extras?.pessoa_nome), ...quem })),
   }
 }
 
