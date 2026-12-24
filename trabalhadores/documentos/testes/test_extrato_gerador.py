@@ -243,7 +243,7 @@ def test_linha_enorme_nao_trava_e_e_contada():
     comeco = time.monotonic()
     e = ler_texto("02/10/2026 X 1,00 D\n" + "a" + " " * 200_000 + "b 5,00\n" + "a b " * 50_000 + "\n" + "1,1" * 60_000 + "\nc 9,00 " + "x " * 5_000 + "\n")
     assert time.monotonic() - comeco < 5
-    assert len(e["lancamentos"]) == 1 and [(x["motivo"], x["primeiras"]) for x in e["descartadas"]] == [("formato", [2, 5])]
+    assert len(e["lancamentos"]) == 1 and [(x["motivo"], x["primeiras"]) for x in e["descartadas"]] == [("formato", [2, 4, 5])]
 
 
 def test_o_que_so_parece_saldo_vai_para_conferencia():
@@ -800,7 +800,10 @@ def test_o_numero_do_documento_no_fim_da_descricao_nao_e_valor(onde):
         r = random.Random(f"documento-{semente}")
         inicial, ls = razao("positiva", semente, 30)
         ls = [(dia, d + (f" {r.randint(1000, 999999)}" if r.random() < 0.6 else ""), v, s) for dia, d, v, s in ls]
-        assert conferir(ler_texto(pdf(inicial, ls, "dc", "dc", onde, "antigo", "toda")), ls) == 0
+        e = ler_texto(pdf(inicial, ls, "dc", "dc", onde, "antigo", "toda"))
+        # Sem saldo nenhum, `16030 4,16` também pode ser 160.304,16 partido e sem os pontos, e nada diz qual: só essa forma sai marcada.
+        partido = sum(1 for _, d, v, _ in ls if onde == "nada" and re.search(r" \d{4,5}$", d) and abs(v) < 1000)
+        assert conferir(e, ls) == partido
 
 
 # ---- a regressão da leitura de 24/12/2026: o documento no fim da descrição, e o saldo só no fim do dia

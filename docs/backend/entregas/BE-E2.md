@@ -703,7 +703,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pendências | `pendencia.listar`, `.enviar`, `.nao_tenho`, `.ja_fiz`; a equipe confere com `pendencia.conferir` |
 | Pedidos | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito` |
 | Acesso de outra pessoa, pedido pelo cliente | `pedido.abrir` com `acesso_novo` (`nome`, `email`, `papel`) ou `acesso_retirar` (`nome`, `motivo`). Só o sócio pede, e só ele vê o pedido: o colega pode ser o assunto. O título não diz de quem é, o acesso só muda quando a equipe usa `conta_cliente.*`, e esse pedido não tem conversa |
-| Serviço avulso | `servico_avulso.autorizar {valor_centavos}` e `servico_avulso.recusar {motivo?}`: financeiro ou sócio. Recusado, encerra-se; o escritório propõe de novo |
+| Serviço avulso | `servico_avulso.autorizar {valor_centavos}` e `servico_avulso.recusar {motivo?}`: só o sócio, como na tela; o financeiro vê a proposta e não decide. Autorizado, o pedido ligado a ele (`tarefa_id`) começa no mesmo comando, se ninguém o começou (`pedido_iniciado`): a tela não chama `tarefa.iniciar`. Recusado, encerra-se; o escritório propõe de novo |
 | Conversa | `conversa.escrever_no_app {corpo, envios}` com **um** destino: `conversa_id` (continua essa), `pedido_id` (a do pedido) ou `setor` (abre uma nova nele). Sem destino, abre no Atendimento. Guarde o `conversa_id` da resposta: sem ele, a mensagem seguinte abre outra |
 | Conversa do pedido | `pedido.abrir` não abre conversa. A primeira mensagem com `pedido_id` a abre no setor do pedido e grava `conversa_id` na tarefa, que chega no `sincronizar`; as seguintes vão para ela |
 | Guia paga | `guia.informar_pagamento` |
