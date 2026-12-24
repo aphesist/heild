@@ -5,6 +5,7 @@ import { Orb } from '@/components/ui/orb'
 import { useAparencia } from '@/hooks/useAparencia'
 import { integrantes } from '@/dados/exemplo'
 import { temDado } from '@/components/compostos/texto-linha'
+import { SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/plural'
 import { porcento } from '@/lib/numeros'
@@ -72,7 +73,7 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
                   <span className="bg-foreground/20 size-1.5 rounded-full" />
                 )}
               </span>
-              {e}
+              <SemQuebra>{e}</SemQuebra>
             </li>
           ))}
         </ol>
@@ -88,10 +89,10 @@ function Troca({ ligado, antes, depois, linhas = 1, className }: { ligado: boole
   return (
     <div className={cn('grid', className)}>
       <span title={antes} aria-hidden={ligado || undefined} className={cn(corte, 'transition-[opacity,translate] duration-300 [grid-area:1/1]', ligado && '-translate-y-1 opacity-0')}>
-        {antes}
+        <SemQuebra>{antes}</SemQuebra>
       </span>
       <span title={depois} aria-hidden={!ligado || undefined} className={cn(corte, 'transition-[opacity,translate] delay-100 duration-400 [grid-area:1/1]', !ligado && 'translate-y-1 opacity-0')}>
-        {depois}
+        <SemQuebra>{depois}</SemQuebra>
       </span>
     </div>
   )
