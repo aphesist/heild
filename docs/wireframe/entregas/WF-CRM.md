@@ -82,6 +82,8 @@ Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação
 - **Uma fatura, um número:** o app do cliente e as fichas leem a cobrança do Financeiro (`telas/financeiro/faturas.ts`), e o "já paguei" e a contestação do app chegam nela. A prova é `scripts/fatura-unica.cjs`.
 - **Contestação:** para a cobrança inteira, e só a resposta da gestão encerra. As telas para responder esperam a BE-E7B.
 - **Só o que o escritório contratou:** no painel Demonstração, "Só BPO" e o Pacote BPO desligado trocam o Financeiro e o app na origem (`nucleo/semente/contratado.ts`). A mesma prova confere os três cenários.
+- **O resto das telas nos dois cenários:** a lista por módulo e a régua com os cenários estão em `docs/wireframe/cenarios-contratados/`; é a próxima trilha.
+- **`npm run suite`:** roda todas as provas com um comando.
 - **Registro:** a mensagem a quem não tem conversa no CRM fica no evento `mensagem.enviar`, com destinatário, texto e anexos.
 - **Também corrigido:** o assunto da cobrança preserva nomes próprios ("extrato Inter", e não "extrato inter"); a lista de Provedor e saúde mostra 8 números e o resto em "Ver todos"; `qa-desfazer` prova o aviso "O envio voltou ao cartão" ao mudar a última pergunta aprovada, o ponto que faltava.
 

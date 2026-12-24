@@ -1,0 +1,34 @@
+diff --git a/app/scripts/ui-lab-qa.cjs b/app/scripts/ui-lab-qa.cjs
+index 06b747c9..64e46ba5 100644
+--- a/app/scripts/ui-lab-qa.cjs
++++ b/app/scripts/ui-lab-qa.cjs
+@@ -411,6 +411,20 @@ async function frenteTelas(navegador) {
+         let contexto = null
+         try {
+           await entrar(p, base, tipo === 'cen' ? { escritorio: `esc-cenario:${cenario}`, pessoa: /Fernanda ?Lima/ } : variante === 'horizonte' ? { escritorio: 'esc-horizonte', pessoa: /Helena Duarte/ } : {})
++          if (tipo === 'so_bpo' || tipo === 'so_contabil') {
++            const v = p.viewportSize()
++            await p.setViewportSize({ width: 1440, height: 900 })
++            await p.goto(base + '#/inicio/visao'); await espera(p, 800)
++            await p.keyboard.press('Control+Shift+D')
++            await p.getByRole('button', { name: /Demonstração/ }).first().click()
++            const pac = p.getByRole('switch', { name: /Pacote BPO ligado/ }); await pac.waitFor()
++            if (tipo === 'so_bpo') await p.getByRole('radio', { name: 'Só BPO' }).click(); else await pac.click()
++            await espera(p, 600)
++            const c = await p.evaluate(() => JSON.parse(localStorage.getItem('heild:banco:esc-andrade:escritorio'))[0].configuracao.contratado)
++            if (c !== tipo) throw new Error('cenário não trocou: ' + c)
++            await p.keyboard.press('Escape'); await p.keyboard.press('Control+Shift+D')
++            await p.setViewportSize(v); await espera(p, 400)
++          }
+           if (variante === 'membro') {
+             await p.waitForFunction(() => window.__demonstracao && window.__demonstracao.verComo, null, { timeout: 15000 })
+             await p.evaluate(() => window.__demonstracao.verComo({ papel: 'colaborador', vinculos: [{ setor: 'fiscal', modo: 'execucao' }] }))
+@@ -423,7 +437,7 @@ async function frenteTelas(navegador) {
+         }
+         let entrouApp = false
+         for (const r of lista) {
+-          if (r.app && variante !== 'demo' && variante !== 'escuro' && tipo !== 'cen') continue
++          if (r.app && variante !== 'demo' && variante !== 'escuro' && tipo !== 'cen' && !tipo.startsWith('so_')) continue
+           if (r.app && !entrouApp) {
+             await entrarApp(p, base).catch(() => {})
+             entrouApp = true
