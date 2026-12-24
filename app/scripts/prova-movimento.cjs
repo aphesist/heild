@@ -83,10 +83,28 @@ function filmar() {
           await w.locator('[data-menu-widget]').click()
           await p.getByRole('menuitem', { name: item }).first().click()
         }
-        await cena('mover para depois', () => menu(0, 'Mover para depois'))
-        await cena('mover para antes', () => menu(2, 'Mover para antes'))
+        // Trocar dois pequenos de ordem pode dar no mesmo arranjo: tenta o seguinte até a grade mudar.
+        const mover = async (i, item) => {
+          for (let k = i; k < i + 4; k++) {
+            await menu(k, item)
+            await espera(300)
+            if (await p.evaluate(() => window.__filme.mudancas > 0)) return
+          }
+        }
+        await cena('mover para depois', () => mover(0, 'Mover para depois'))
+        await cena('mover para antes', () => mover(2, 'Mover para antes'))
         await cena('esconder', () => menu(1, 'Esconder'))
-        await cena('desfazer', () => p.getByRole('button', { name: 'Desfazer' }).last().click())
+        await cena('desfazer', async () => {
+          // O aviso de um integrante pode chegar na frente: como a pessoa, abre a pilha e clica no aviso certo. No celular só
+          // o mais novo aparece; se ele tomou o lugar, esconde outro e desfaz esse.
+          for (let i = 0; i < 3; i++) {
+            if (!celular) await p.locator('[data-aviso=inteiro]').last().hover({ timeout: 2500 }).catch(() => {})
+            const botao = p.locator('[data-aviso=inteiro]').filter({ hasText: /escondid[oa]\. Volta/ }).last().getByRole('button', { name: 'Desfazer' })
+            if (await botao.click({ timeout: 2500 }).then(() => true, () => false)) return
+            await menu(1, 'Esconder')
+          }
+          throw new Error('o aviso com "Desfazer" não ficou à mão em três tentativas')
+        })
         const comTamanho = await p.locator('[data-item-grade]').evaluateAll((xs) => xs.findIndex((x) => x.querySelector('[role=slider]')))
         if (comTamanho >= 0) {
           await cena('mudar o tamanho', async () => {

@@ -2047,4 +2047,4 @@ Formato de cada registro:
 - **Telas e ações:** toda grade de widgets.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `components/widgets/grade.tsx`.
-- **Situação:** o conserto é pedido da coordenação; trocar o deslizamento pelo esmaecido é proposta.
+- **Situação:** aceita pela coordenação como padrão; falta o dono ver na demonstração.

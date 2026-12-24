@@ -556,6 +556,17 @@ A `regra-numeros` recusa o `onMudar` que joga fora o "não vale" (`v !== null &&
 
 **Tempo de rolagem sem depender da carga.** No `s09d`, a gaveta com 200 linhas é rolada do topo ao fim três vezes, o tempo é contado dentro da página e vale a melhor passada. Com a máquina ocupada deu cerca de 190 ms; com a página travada de propósito (`TRAVAR=1200`), reprova nas três.
 
+**Roteiro não cai por carga.** Com a máquina ocupada, quatro roteiros caíram na primeira passada do `29fec98a`, todos por tempo fixo de espera ou por um aviso na frente do botão. Nenhum era defeito da tela.
+
+| Roteiro | O que caía | Agora |
+| --- | --- | --- |
+| `prova-movimento` | o aviso de um integrante entrava na frente do "Desfazer" | abre a pilha e clica no aviso certo; se mover não muda a grade, tenta o widget seguinte |
+| `qa-financeiro-bpo` | a borda da lista era lida 200 ms depois de rolar | espera o estado certo, até 8 s; sem rolar a lista, de propósito, reprova |
+| `prova-de-data` | a altura da lista ainda se acomodava | vale a leitura que se repete três vezes seguidas |
+| `kit-comum` | a tela de conectores ainda não tinha montado | espera o botão, até 10 s |
+
+**Sigla no cartão "está fazendo".** A régua achou "SEFAZ-SP" quebrada no hífen em `#/inicio/time`, a 768. O título e as etapas do cartão passam por `SemQuebra`. A `regra-siglas` não vê texto que chega por propriedade, lacuna já registrada.
+
 **O que as regras pegam, e o que passa.**
 
 | Forma | Quem pega |
@@ -709,6 +720,7 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `lib/{numeros,suposicoes,carteira}.ts`, `components/ui/formulario.tsx`, `lab/fichas.tsx`, `nucleo/mapeadores/index.ts`, `dados/{painel,crm}.ts`, `servicos/s03.ts` | gravar ao confirmar, `centavos`, extrator e situação do cliente numa fonte só (seção 17) |
 | `telas/crm/{ComunicadosTela,config/Atendimento}.tsx`, `telas/config/{assinatura-s09,escritorio-s09}.tsx`, `telas/bpo/{ConfigBpo,GestaoBpo,dados,operacao/dados}`, `telas/financeiro/{CaixaTela,CobrancaTela,ContratosTela,ResultadoTela,cartoes,dados}` | campo que trava, centavos, feriado repetido e lote sem encerrado (seção 17) |
 | `components/widgets/grade.tsx`, `scripts/prova-movimento.cjs` (novo) | ninguém desliza na grade (seção 17) |
+| `components/compostos/progresso-trabalho.tsx`; `scripts/{prova-de-data,kit-comum,s09d-volume-e-celular}.cjs` | sigla no cartão "está fazendo" e roteiros que não caem por carga (seção 17) |
 | `scripts/lib/medir-parado.cjs`, `scripts/prova-regua.cjs` (novos), `scripts/ui-lab-qa.cjs`, `scripts/lib/detector.cjs`, `scripts/regra-{numeros,resumo}.mjs` | medir com a tela parada e as formas novas das regras (seção 17) |
 | comentário `// numero:` em cerca de 15 arquivos, entre eles `telas/crm/{s05/ConfigS05.tsx,numero-unico/fluxo.ts}` | exceção com o motivo, para a regra (seção 15) |
 

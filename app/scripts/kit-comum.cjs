@@ -164,6 +164,7 @@ const ok = (certo, texto) => {
       await n.goto(base + rota)
       await espera(n, 1200)
       const botoes = n.getByRole('button', { name: nome })
+      await botoes.first().waitFor({ timeout: 10000 }).catch(() => {})
       const total = await botoes.count()
       if (!total) {
         ok(false, `menu no pé (${largura}×${altura}, ${rota}): não achei o botão`)

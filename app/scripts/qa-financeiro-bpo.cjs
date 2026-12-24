@@ -227,18 +227,17 @@ const lista = (modo) => async (p) => {
       ok(await ate(async () => (await p.getByText('Nada por aqui').count()) === 1), `lista ${modo}: sem itens, explica o vazio`)
       continue
     }
-    const m = await medir()
+    let m
     const cabe = n <= 8
-    ok(cabe ? m.rola === 0 && !m.topo && !m.fim && !m.conta : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara && m.cortada && m.conta === `8 de ${n}`, `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo, a 8ª linha aparece cortada e esmaecida, com o total'}`, JSON.stringify(m))
+    ok(await ate(async () => ((m = await medir()), cabe ? m.rola === 0 && !m.topo && !m.fim && !m.conta : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara && m.cortada && m.conta === `8 de ${n}`)), `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo, a 8ª linha aparece cortada e esmaecida, com o total'}`, JSON.stringify(m))
     if (cabe) continue
     await rolar(n === 9 ? 24 : 2000)
-    await espera(p, 200)
-    const meio = await medir()
-    ok(meio.topo > 0 && meio.fim > 0, `lista ${modo}: ${n} itens, no meio as duas bordas esmaecem`, JSON.stringify(meio))
-    await rolar(-1)
-    await espera(p, 200)
-    const fim = await medir()
-    ok(fim.topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`, `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
+    // A tela responde quando pode: espera o estado certo, e não um tempo fixo. O que não chega em 8 s é falha.
+    let meio
+    ok(await ate(async () => (meio = await medir()).topo > 0 && meio.fim > 0), `lista ${modo}: ${n} itens, no meio as duas bordas esmaecem`, JSON.stringify(meio))
+    // A lista cresce ao chegar perto do fim: rola de novo até não haver mais o que mostrar.
+    let fim
+    ok(await ate(async () => (await rolar(-1), (fim = await medir()).topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`)), `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
   }
 }
 

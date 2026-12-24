@@ -38,17 +38,24 @@ const lerNoDia = async (b, dia) => {
     if (filtro && !filtro.test(rota)) continue
     await p.goto(base + rota)
     await espera(p, 1200)
-    telas.set(
-      rota,
-      await p.evaluate(() => {
+    const ler = () =>
+      p.evaluate(() => {
         const raizes = [document.querySelector('main'), ...document.querySelectorAll('[role=dialog]')].filter(Boolean)
         return raizes.flatMap((m) => [
           ...m.innerText.split('\n').map((l) => l.trim()).filter(Boolean),
           ...[...m.querySelectorAll('input, select, textarea')].map((e) => `[campo ${e.value}]`),
           ...[...m.querySelectorAll('[style*="height"], [style*="width"]')].map((e) => `[barra ${e.getAttribute('style')}]`),
         ])
-      }),
-    )
+      })
+    // Com a máquina ocupada, a lista ainda se acomoda depois do tempo fixo: vale a leitura que se repete três vezes seguidas.
+    let linhas = await ler()
+    for (let iguais = 1, i = 0; iguais < 3 && i < 30; i++) {
+      await espera(p, 250)
+      const nova = await ler()
+      iguais = JSON.stringify(nova) === JSON.stringify(linhas) ? iguais + 1 : 1
+      linhas = nova
+    }
+    telas.set(rota, linhas)
   }
   for (const [rota, linhas] of telas) telas.set(rota, linhas.filter((l) => !registroDeAgora.test(l)))
   // O seletor de data: os atalhos (Hoje, Amanhã, Fim do mês) e o mês que ele abre.
