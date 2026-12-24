@@ -174,6 +174,8 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   /** Metadados fora do catálogo do wireframe (setor `alvo` por padrão). */
   meta?: Partial<Ferramenta> & Pick<Ferramenta, 'nivel'>
   mcp?: boolean
+  /** Ferramenta do app do cliente: só a conta de cliente a usa, sobre a própria empresa. As outras são só da equipe. */
+  do_cliente?: boolean
   recorte?: string
   /** Lê e trava o alvo. A autorização usa o que saiu daqui, na mesma transação do efeito. */
   carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<Carregado<S>>
@@ -252,7 +254,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
   const autorizar = (ctx: ContextoExec, e: z.output<E>, alvo: Alvo, s: S) => {
     // O catálogo expõe `conversa.responder` e `conversa.criar` ao cliente (o chat do app dele), sem olhar
     // de quem é a conversa. A caixa do CRM é só da equipe: a conta de cliente não entra por aqui.
-    if (ctx.ator.tipo === 'pessoa_cliente') throw new ErroPermissao(o.nome, 'O atendimento do escritório não está disponível na conta de cliente.')
+    if (o.do_cliente ? ctx.ator.tipo !== 'pessoa_cliente' || !ctx.ator.cliente_id : ctx.ator.tipo === 'pessoa_cliente')
+      throw new ErroPermissao(o.nome, o.do_cliente ? 'Isto é do app do cliente.' : 'O atendimento do escritório não está disponível na conta de cliente.')
     const dec = autorizarFerramenta(ctx, meta, alvo)
     if (!dec.permitido) throw new ErroPermissao(o.nome, dec.motivo)
     o.conferir?.(ctx, e, s)
@@ -369,23 +372,29 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
 
 /* ---------- Cartão ---------- */
 
-/** Quem pode decidir (04, A.10): quem atende a conversa; sem atendente, quem gere o setor; e o Administrador. */
-async function aprovadores(tx: Tx, a: { responsavel_id: string | null; setor_id: string | null; dono_id: string | null }): Promise<string[]> {
-  const l = await tx`
-    select u.id from usuario u where u.situacao = 'ativo' and u.arquivado_em is null and (
-      u.id = ${a.responsavel_id} or u.id = ${a.dono_id}
-      or (${a.responsavel_id}::text is null and (u.papel = 'administrador' or exists (
-        select 1 from vinculo_setor v where v.usuario_id = u.id and v.setor_id = ${a.setor_id} and v.modo = 'gestao' and v.arquivado_em is null and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date)))))
-    order by u.id limit 50`
-  return l.map((x) => String(x.id))
+/** Quem pode decidir (04, A.10): quem atende a conversa; sem atendente ativo, quem gere o setor e o Administrador. A regra mora no banco (`crm_quem_decide`), porque o gatilho do cartão também a usa. */
+async function quemDecide(tx: Tx, a: { responsavel_id: string | null; setor_id: string | null; dono_id: string | null }): Promise<string[]> {
+  const [l] = await tx`select crm_quem_decide(escritorio_atual(), ${a.responsavel_id}, ${a.setor_id}, ${a.dono_id}) as ids`
+  return l!.ids as string[]
+}
+
+/**
+ * De que setor é o cartão agora e quem o decide. A conversa pode ter mudado de setor depois do pedido, e a lista
+ * assinada é a do setor antigo. É a mesma conta do gatilho `cartao_segue_a_conversa`, que diz à tela quem o vê;
+ * aqui ela é refeita, porque a coluna do gatilho não é assinada.
+ */
+async function deAgora(tx: Tx, c: { pode_aprovar?: unknown; usuario_dono_id?: unknown }, args: { alvo: Alvo; entrada: Record<string, unknown> }): Promise<{ alvo: Alvo; pode_aprovar: string[] }> {
+  const [cv] = typeof args.entrada.conversa_id === 'string' ? await tx`select setor_id, cliente_id, responsavel_id from conversa where id = ${args.entrada.conversa_id}` : []
+  const alvo = cv ? { setor_id: cv.setor_id as string | null, cliente_id: cv.cliente_id as string | null } : args.alvo
+  if (!cv || (alvo.setor_id ?? null) === (args.alvo.setor_id ?? null)) return { alvo, pode_aprovar: c.pode_aprovar as string[] }
+  return { alvo, pode_aprovar: await quemDecide(tx, { responsavel_id: cv.responsavel_id as string | null, setor_id: alvo.setor_id ?? null, dono_id: (c.usuario_dono_id as string | null) ?? null }) }
 }
 
 const resumoDoSistema = (ctx: ContextoExec, resumo: string) => `Pedido pelo sistema, em nome de ${nomeDoAtor(ctx.ator)}. ${resumo}`
 
 async function pedirCartao(d: DepsCrm, tx: Tx, ctx: ContextoExec, p: { ferramenta: string; nivel: Ferramenta['nivel']; entrada: unknown; para: ParaQuem; resumo: string; pedido: string | null; alvo: Alvo; do_sistema: boolean; responsavel_id: string | null; setor_id: string | null }): Promise<Envelope> {
   const dono = ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
-  let pode = await aprovadores(tx, { ...p, dono_id: dono })
-  if (!pode.length) pode = await aprovadores(tx, { responsavel_id: null, setor_id: p.setor_id, dono_id: dono })
+  const pode = await quemDecide(tx, { ...p, dono_id: dono })
   if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Não há ninguém ativo para aprovar neste setor.')
   // Quem decide sabe que ninguém pediu isto agora: foi o sistema.
   const resumo = p.do_sistema ? resumoDoSistema(ctx, p.resumo) : p.resumo
@@ -444,7 +453,10 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
   return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const [c] = await tx`select * from cartao_aprovacao where id = ${p.cartao_id} for update`
     if (!c || !cartaoDoCrm(c)) throw new ErroRegra('CARTAO_INEXISTENTE', 'Cartão não encontrado.')
-    const motivo = motivoParaNaoDecidir({ ...ctx, origem: 'tela' }, c as CartaoADecidir)
+    const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem; em_nome_de?: string }
+    const agora = await deAgora(tx, c, { alvo: args.alvo ?? {}, entrada: args.entrada ?? {} })
+    // Lista vazia não abre o cartão a mais ninguém.
+    const motivo = agora.pode_aprovar?.length ? motivoParaNaoDecidir({ ...ctx, origem: 'tela' }, { ...(c as CartaoADecidir), decide_agora: null, pode_aprovar: agora.pode_aprovar }) : 'Não há ninguém ativo para decidir neste setor.'
     if (motivo) throw new ErroPermissao('aprovacao.decidir', motivo)
     if (c.status !== 'pendente') {
       // O segundo clique recebe a mesma resposta, sem executar de novo.
@@ -452,7 +464,6 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
       throw new ErroRegra('CARTAO_DECIDIDO', `Este cartão já está ${c.status}.`)
     }
     if (c.expira_em && new Date(c.expira_em) < d.agora()) throw new ErroRegra('CARTAO_EXPIRADO', 'Este cartão expirou.')
-    const args = c.argumentos as { crm: string; alvo: { setor_id: string | null; cliente_id: string | null }; entrada: Record<string, unknown>; para: ParaQuem; em_nome_de?: string }
     // O `Date` do banco vira texto com os milissegundos, como foi assinado.
     if (!d.assinatura.confere(ctx.escritorio_id, { ...c, expira_em: c.expira_em && new Date(c.expira_em).toISOString() })) {
       console.error(JSON.stringify({ nivel: 'seguranca', modulo: 'crm', codigo: 'CARTAO_SEM_ASSINATURA', escritorio_id: ctx.escritorio_id, cartao_id: c.id, quem: pessoa.usuario_id, decisao: p.decisao }))
@@ -472,6 +483,11 @@ export async function decidirCartaoDoCrm(d: DepsCrm, ferramentas: Map<string, Fe
     const status = p.decisao === 'recusar' ? 'recusado' : mudou ? 'editado_e_aprovado' : 'aprovado'
     let resposta: unknown = null
     const f = ferramentas.get(args.crm)
+    if (p.decisao === 'recusar' && f) {
+      // Recusar também é decidir: quem já não atende o setor, ou o cliente, não tira da fila o que é de outros.
+      const pode = autorizarFerramenta(ctx, f.meta, agora.alvo)
+      if (!pode.permitido) throw new ErroPermissao('aprovacao.decidir', pode.motivo)
+    }
     if (p.decisao !== 'recusar') {
       if (!f) throw new ErroRegra('FERRAMENTA_DESCONHECIDA', `A ferramenta ${args.crm} não existe mais.`)
       const como = c.pedido_por_tipo === 'sistema' ? await emNomeDe(tx, ctx.escritorio_id, args.em_nome_de, args.entrada.conversa_id, 'tela') : await contextoDeIntegrante(tx, ctx.escritorio_id, c.pedido_por_id, 'tela', c.usuario_dono_id)

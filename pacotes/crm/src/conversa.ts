@@ -1,6 +1,6 @@
 import { acharCnpjs, normalizarCnpj } from '@heild/dominio'
 import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
-import { comQuemFala, prefixoDeQuemFala, type QuemFala } from '@heild/integrantes'
+import { comQuemFala, prefixoDeQuemFala, semDisfarce, type QuemFala } from '@heild/integrantes'
 import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from './canal.ts'
 import { destinatarioDe } from './destino.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
@@ -61,10 +61,18 @@ export async function gravarMensagem(tx: Tx, escritorio_id: string, m: NovaMensa
     insert into mensagem (id, escritorio_id, criado_em, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, origem_externa, status_entrega, enviada_em, canal_id, id_externo, extras)
     select marca.id, ${escritorio_id}, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp()), ${m.conversa_id}, ${m.direcao}, ${m.canal}, ${m.autor_tipo}, ${m.autor_id}, ${m.corpo}, ${m.origem_externa ?? false},
       ${m.status_entrega ?? null}, ${m.status_entrega ? (m.em ?? null) : null}, ${m.canal_id ?? null}, ${m.id_externo ?? null}, ${m.extras ? tx.json(m.extras as never) : null}::jsonb from marca
-    returning id`
+    returning id, autor_nome`
   // Mensagem que chega atrasada não puxa a conversa para trás na lista.
   if (m.direcao !== 'nota_interna') await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp())) where id = ${m.conversa_id}`
+  // As conversas dos números e das caixas leem a última mensagem na própria lista (`conversa.listar`).
+  if (!m.canal_id && m.direcao !== 'nota_interna') await anotarNaTela(tx, m.conversa_id, r!.autor_nome as string | null, m.corpo)
   return String(r!.id)
+}
+
+/** A linha da conversa na lista da tela: quem falou por último, o começo do que disse e a hora, que são do servidor. */
+export async function anotarNaTela(tx: Tx, conversa_id: string, quem: string | null, texto: string) {
+  const previa = cortar(`${quem ? `${quem.split(' ')[0]}: ` : ''}${semDisfarce(texto).replace(/\s+/g, ' ').trim()}`, 200)
+  await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, now()), extras = coalesce(extras, '{}'::jsonb) || jsonb_build_object('tela', coalesce(extras->'tela', '{}'::jsonb) || ${tx.json({ previa })}::jsonb) where id = ${conversa_id}`
 }
 
 /** Toda saída diz se responde a quem escreveu ou se é iniciativa do escritório (opt-out, ritmo e teto valem). */

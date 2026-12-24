@@ -9,8 +9,8 @@ import { exemplosAprovados } from '../../integrantes/src/base-perguntas.ts'
 import { BASE_PADRAO } from '../../integrantes/src/setores/atendimento.ts'
 import { lerExecucao, pessoa } from '../../integrantes/testes/ambiente.ts'
 import type { Saida } from '../src/adaptadores/contrato.ts'
-import { avancarFluxo, iniciarFluxo, TIPOS_AUTOMATICOS, TIPOS_FIXOS } from '../src/atendimento.ts'
-import { lerCanal } from '../src/canal.ts'
+import { avancarFluxo, avisarForaDoHorario, iniciarFluxo, TIPOS_AUTOMATICOS, TIPOS_FIXOS } from '../src/atendimento.ts'
+import { lerCanal, lerEscritorio } from '../src/canal.ts'
 import { falar as dizer, lerConversa } from '../src/conversa.ts'
 import { processarEntradas } from '../src/entrada.ts'
 import { Bloco, DefinicaoFluxo, validarFluxo } from '../src/fluxo/definicao.ts'
@@ -339,7 +339,7 @@ describe('1. o endereço que um integrante cadastrou', () => {
     daGestora(k)
     await sql`update vinculo_setor set arquivado_em = now() where escritorio_id = ${c.esc} and usuario_id = 'u-gestora' and setor_id = 'fiscal'`
     await sql`update conversa set setor_id = 'fiscal' where id = ${outra.cv.id}`
-    await expect(como('u-gestora', k.id)).rejects.toThrow('não tem esse setor')
+    await expect(como('u-gestora', k.id)).rejects.toThrow('não é para você decidir')
     // Ela deixou de atender o setor.
     const mesma = await pedir(await conversa(c))
     daGestora(mesma)
@@ -599,14 +599,15 @@ describe('2. nada do cadastro de contato que um integrante escreveu chega ao cli
     await sql`insert into fluxo_versao (escritorio_id, fluxo_id, versao, estado, definicao, hash, publicado_em) values (${c.esc}, ${f!.id}, 1, 'publicado', ${sql.json(definicao as never)}, 'x', now())`
     await sql`update canal set fluxo_id = ${f!.id} where id = ${c.id}`
     /** Tudo o que o chatbot escreveu a este contato, em ordem, e se cada fala nasceu sem marca de cadastro. */
-    const percorrer = async (nome: string, cliente: string, caminho: EntradaFluxo[], de_integrante: boolean) => {
+    const percorrer = async (nome: string, cliente: string, caminho: EntradaFluxo[], de_integrante: boolean, fora_do_horario = false) => {
       const de = novoContato()
       const k = await contatoDoCliente(sql, c.esc, de, [cliente], nome)
       await sql`insert into lead (escritorio_id, pessoa_id, empresa_nome, etapa, origem) values (${c.esc}, ${k.pessoa_id}, ${`Empresa de ${nome}`}, 'lead', 'manual')`
       if (de_integrante) await registra(c, 'integrante', 'identidade.criar', k.identidade_id)
       const [cv] = await sql`insert into conversa (escritorio_id, cliente_id, pessoa_id, identidade_id, canal_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em) values (${c.esc}, ${cliente}, ${k.pessoa_id}, ${k.identidade_id}, ${c.id}, 'gestao_atendimento', 'nova', 'whatsapp', now()) returning id`
       const na = (g: (tx: any, cv: any, canal: any) => Promise<unknown>) => comEscritorio(m.sql, c.esc, async (tx) => g(tx, await lerConversa(tx, String(cv!.id)), await lerCanal(tx, c.id)))
-      await na((tx, x, canal) => iniciarFluxo(m.d, tx, x, canal))
+      if (fora_do_horario) expect(await na(async (tx, x, canal) => avisarForaDoHorario(m.d, tx, x, canal, { ...(await lerEscritorio(tx)), aberto: () => false }))).toBe(true)
+      else await na((tx, x, canal) => iniciarFluxo(m.d, tx, x, canal))
       for (const entrada of caminho) await na((tx, x, canal) => avancarFluxo(m.d, tx, x, canal, entrada))
       return sql`select corpo, extras ? 'com_cadastro' as com_cadastro from mensagem where conversa_id = ${cv!.id} and direcao = 'saida' order by criado_em, id`
     }
@@ -628,22 +629,29 @@ describe('2. nada do cadastro de contato que um integrante escreveu chega ao cli
       expect(JSON.stringify(a), nome).not.toMatch(/Marina|Bruno|Padaria|Mercado|Empresa de/)
     }
     expect(falas).toBeGreaterThan(caminhos.length * 2)
+    // A resposta de fora do horário não é do fluxo: tem o caminho dela.
+    const [p, q] = [await percorrer('Marina Souza', 'c-1', [], true, true), await percorrer('Bruno Lima', 'c-2', [], true, true)]
+    expect(p).toHaveLength(1)
+    expect(p).toEqual(q)
+    expect(JSON.stringify(p)).not.toMatch(/Marina|Bruno|com_cadastro":true/)
     // Com o endereço certo, o nome entra e a fala sai marcada: o fluxo do teste usa mesmo o cadastro.
     expect(await percorrer('Marina Souza', 'c-1', diz('3'), false)).toEqual(expect.arrayContaining([expect.objectContaining({ corpo: expect.stringContaining('Olá, Marina!'), com_cadastro: true })]))
     // Nenhuma fala do código ficou de fora: a que nascer amanhã sem caminho aqui derruba o teste.
     const { result } = await s.post('Profiler.takePreciseCoverage')
-    let vistas = 0
+    const vistas: Record<string, number> = {}
     for (const r of result.filter((x) => fontes.has(x.scriptId))) {
       const { scriptSource } = await s.post('Debugger.getScriptSource', { scriptId: r.scriptId })
-      for (const x of scriptSource.matchAll(/(?<![\w.])falar\)?\(/g)) {
+      for (const x of scriptSource.matchAll(/(?<!\w)falar\)?\(/g)) {
         const dentro = r.functions.flatMap((g) => g.ranges).filter((g) => g.startOffset <= x.index && x.index < g.endOffset).sort((p, q) => p.endOffset - p.startOffset - (q.endOffset - q.startOffset))
         const linha = scriptSource.slice(x.index - 40, x.index + 80)
-        if (/avisarForaDoHorario/.test(scriptSource.slice(0, x.index).match(/function (\w+)(?![\s\S]*function )/)?.[1] ?? '')) continue
-        vistas++
+        const arquivo = path.basename(fontes.get(r.scriptId)!)
+        vistas[arquivo] = (vistas[arquivo] ?? 0) + 1
         expect(dentro[0]?.count, linha).toBeGreaterThan(0)
       }
     }
-    expect(vistas).toBeGreaterThan(8)
+    // As duas de `atendimento.ts` (o que o fluxo manda e o fora do horário) se chamam por um nome importado: a conta exata diz que o teste as vê.
+    expect(vistas).toEqual({ 'motor.ts': expect.any(Number), 'atendimento.ts': 2 })
+    expect(vistas['motor.ts']).toBeGreaterThan(8)
     s.disconnect()
   }, 180_000)
   it.each(AUTOMATICAS)('a saudação com o nome, já na fila, não sai se o endereço deixou de ser confirmado: %s', async (_n, o, preparar) => {

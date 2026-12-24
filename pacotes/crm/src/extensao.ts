@@ -17,6 +17,7 @@ import { ferramentasDeConversa } from './ferramentas/conversas.ts'
 import { ferramentasDeFluxo } from './ferramentas/fluxos.ts'
 import { ferramentasDeLead } from './ferramentas/leads.ts'
 import { ferramentasDeMensagem } from './ferramentas/mensagens.ts'
+import { ferramentasDeServico } from './ferramentas/servicos.ts'
 import { CONFIG_PADRAO, decidirCartaoDoCrm, type ConfigCrm, type DepsCrm, type FerramentaCrm } from './nucleo.ts'
 import { processarSaidas } from './saida.ts'
 import { saidaDosIntegrantes } from './saida-integrantes.ts'
@@ -162,7 +163,7 @@ export function extensaoCrm(o: OpcoesCrm): ExtensaoCrm {
         segredos: o.segredos ?? segredosDoAmbiente(), armazem: o.armazem ?? armazemLocal(), buscar: o.buscar, hosts_internos: o.hosts_internos, resolver: o.resolver, transcrever: o.transcrever, agora: o.agora ?? (() => new Date()), config: { ...CONFIG_PADRAO, ...o.config },
       }
       ext.deps = d
-      const todas = [...ferramentasDeCanal(d), ...ferramentasDeFluxo(d), ...ferramentasDeConversa(d), ...ferramentasDeMensagem(d), ...ferramentasDeLead(d)]
+      const todas = [...ferramentasDeCanal(d), ...ferramentasDeFluxo(d), ...ferramentasDeConversa(d), ...ferramentasDeMensagem(d), ...ferramentasDeLead(d), ...ferramentasDeServico(d)]
       ferramentas = new Map(todas.map((f) => [f.meta.nome, f]))
       d.ferramentas = ferramentas
       return todas.map((f) => f.definicao)

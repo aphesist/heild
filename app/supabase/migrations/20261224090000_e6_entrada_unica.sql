@@ -1,0 +1,151 @@
+-- BE-E6, segunda parte do CRM: o nome da pessoa na conversa, a conversa religada, de quem é cada mensagem que
+-- chega, o cartão que segue a conversa e o interesse em serviço extra.
+
+-- 1. Conversa -----------------------------------------------------------------------------
+-- `pessoa_nome` é o nome de quem fala do outro lado: o cliente recebe a conversa sem `extras`, e é por esta
+-- coluna que o app diz de quem ela é. `religada` diz que a conversa já foi de outro cliente: o que se escreveu
+-- antes não é de quem está ligado a ela agora. As duas são do banco; quem grava a linha não as escolhe.
+alter table public.conversa
+  add column pessoa_nome text,
+  add column religada boolean not null default false;
+
+-- As religadas de antes se reconhecem pelo registro de eventos (`de` e `para`) e pela mensagem que guarda outro
+-- cliente. A troca feita por fora das ferramentas do CRM, antes desta migração, pode não ter deixado nenhum sinal.
+update public.conversa c set religada = true
+where exists (select 1 from public.evento v where v.escritorio_id = c.escritorio_id and v.nome = 'conversa.ligar_cliente' and v.resultado = 'ok' and v.resultado_ref = c.id
+    and v.argumentos_resumo->>'de' is not null and v.argumentos_resumo->>'de' is distinct from v.argumentos_resumo->>'para')
+  or exists (select 1 from public.mensagem m left join public.cliente a on a.escritorio_id = m.escritorio_id and a.id = m.extras->>'cliente_id'
+    where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id
+      and (m.extras ? 'cliente_anterior_id' or (m.extras->>'cliente_id' is distinct from c.cliente_id and m.extras->>'cliente_id' is not null and a.fundido_em is distinct from c.cliente_id)));
+
+create or replace function public.conversa_de_quem_e() returns trigger
+language plpgsql as $$
+begin
+  new.religada := coalesce(new.religada, false);
+  if tg_op = 'UPDATE' then
+    -- Fundir dois cadastros da mesma empresa leva a conversa junto, e não a religa: `cliente_saiu` roda depois de `fundido_em`.
+    new.religada := old.religada or (old.cliente_id is not null and new.cliente_id is distinct from old.cliente_id
+      and not exists (select 1 from public.cliente a where a.escritorio_id = old.escritorio_id and a.id = old.cliente_id and a.fundido_em = new.cliente_id));
+  end if;
+  -- Na restauração da demonstração, o que veio na cópia fica; o que ela não tinha se preenche.
+  new.pessoa_nome := coalesce(case when heild.em_restauracao() then new.pessoa_nome end, (select p.nome from public.pessoa p where p.escritorio_id = new.escritorio_id and p.id = new.pessoa_id),
+    nullif(new.extras->>'pessoa_nome', ''), nullif(new.extras->'tela'->'pessoa'->>'nome', ''));
+  return new;
+end $$;
+create trigger de_quem_e before insert or update on public.conversa for each row execute function public.conversa_de_quem_e();
+
+create or replace function public.pessoa_mudou_de_nome() returns trigger
+language plpgsql as $$
+begin
+  update public.conversa set pessoa_nome = new.nome where escritorio_id = new.escritorio_id and pessoa_id = new.id and pessoa_nome is distinct from new.nome;
+  return new;
+end $$;
+create trigger mudou_de_nome after update of nome on public.pessoa for each row when (new.nome is distinct from old.nome) execute function public.pessoa_mudou_de_nome();
+
+-- O gatilho preenche o nome das que já existem.
+update public.conversa set pessoa_nome = null;
+
+-- 2. Mensagem -----------------------------------------------------------------------------
+-- `autor_nome` é quem fala, como o cliente o lê, no dia em que falou. A mensagem que chega guarda de qual cliente
+-- a conversa era naquela hora (nulo: de nenhum), como a que sai já guarda. Os dois são do banco e não mudam depois.
+alter table public.mensagem add column autor_nome text;
+
+create or replace function public.mensagem_quem_fala(m public.mensagem) returns text
+language sql stable as $$
+  select coalesce(
+    case when m.direcao = 'saida' then nullif(m.extras->>'quem_fala', '') end,
+    case m.autor_tipo
+      when 'pessoa' then (select p.nome from public.pessoa p where p.escritorio_id = m.escritorio_id and p.id = m.autor_id)
+      when 'usuario' then (select u.nome from public.usuario u where u.escritorio_id = m.escritorio_id and u.id = m.autor_id)
+      when 'integrante' then (select i.nome_exibido from public.integrante i where i.escritorio_id = m.escritorio_id and i.id = m.autor_id)
+    end,
+    nullif(m.extras->>'autor_nome', ''), nullif(m.extras->'item'->>'autor', ''))
+$$;
+update public.mensagem m set autor_nome = public.mensagem_quem_fala(m) where m.direcao <> 'nota_interna';
+
+create or replace function public.mensagem_ao_nascer() returns trigger
+language plpgsql as $$
+declare c record;
+begin
+  if new.direcao = 'entrada' and not (heild.em_restauracao() and coalesce(new.extras ? 'cliente_id', false)) then
+    select cliente_id, cliente_inferido into c from public.conversa where escritorio_id = new.escritorio_id and id = new.conversa_id;
+    new.extras := coalesce(new.extras, '{}'::jsonb) || jsonb_build_object('cliente_id', c.cliente_id, 'cliente_certo', c.cliente_id is not null and not c.cliente_inferido);
+  end if;
+  new.autor_nome := coalesce(case when heild.em_restauracao() then new.autor_nome end, public.mensagem_quem_fala(new));
+  return new;
+end $$;
+create trigger ao_nascer before insert on public.mensagem for each row execute function public.mensagem_ao_nascer();
+
+create or replace function public.mensagem_guarda_quem_falou() returns trigger
+language plpgsql as $$
+begin
+  new.autor_nome := old.autor_nome;
+  return new;
+end $$;
+create trigger guarda_quem_falou before update on public.mensagem for each row when (new.autor_nome is distinct from old.autor_nome) execute function public.mensagem_guarda_quem_falou();
+
+-- 3. O cartão segue a conversa ------------------------------------------------------------
+-- A lista de quem aprova é assinada no dia do pedido. Se a conversa muda de setor com o cartão esperando, quem a
+-- atende agora precisa vê-lo e decidi-lo. As duas colunas dizem isso à tela e à leitura; não são assinadas, e
+-- quem decide no CRM refaz a conta com a mesma função. No cartão que não é do CRM elas não valem nada.
+alter table public.cartao_aprovacao
+  add column setor_agora text,
+  add column decide_agora text[];
+create index cartao_do_crm_pendente on public.cartao_aprovacao (escritorio_id, (argumentos->'entrada'->>'conversa_id')) where status = 'pendente' and argumentos ? 'crm';
+
+-- Quem decide um cartão do CRM (04, A.10): quem atende a conversa; sem atendente ativo, quem gere o setor e o
+-- Administrador. O dono do integrante que pediu, sempre.
+create or replace function public.crm_quem_decide(p_escritorio text, p_responsavel text, p_setor text, p_dono text) returns text[]
+language sql stable set search_path = '' as $$
+  with ativos as (select u.id, u.papel from public.usuario u where u.escritorio_id = p_escritorio and u.situacao = 'ativo' and u.arquivado_em is null),
+  diretos as (select a.id from ativos a where a.id in (p_responsavel, p_dono)),
+  do_setor as (
+    select a.id from ativos a where a.papel = 'administrador' or exists (
+      select 1 from public.vinculo_setor v where v.escritorio_id = p_escritorio and v.usuario_id = a.id and v.setor_id = p_setor and v.modo = 'gestao' and v.arquivado_em is null
+        and v.vigente_de <= current_date and (v.vigente_ate is null or v.vigente_ate >= current_date))),
+  todos as (select id from diretos union select id from do_setor where p_responsavel is null or not exists (select 1 from diretos))
+  select coalesce(array_agg(id order by id), '{}') from (select id from todos order by id limit 50) x
+$$;
+
+create or replace function public.cartao_segue_a_conversa() returns trigger
+language plpgsql as $$
+begin
+  update public.cartao_aprovacao k set
+    setor_agora = case when k.argumentos->'alvo'->>'setor_id' is distinct from new.setor_id then new.setor_id end,
+    decide_agora = case when k.argumentos->'alvo'->>'setor_id' is distinct from new.setor_id then public.crm_quem_decide(new.escritorio_id, new.responsavel_id, new.setor_id, k.usuario_dono_id) end
+  where k.escritorio_id = new.escritorio_id and k.status = 'pendente' and k.argumentos ? 'crm' and k.argumentos->'entrada'->>'conversa_id' = new.id
+    and (k.setor_agora is not null or k.argumentos->'alvo'->>'setor_id' is distinct from new.setor_id);
+  return new;
+end $$;
+create trigger cartao_segue after update of setor_id, responsavel_id on public.conversa for each row
+  when (new.setor_id is distinct from old.setor_id or new.responsavel_id is distinct from old.responsavel_id) execute function public.cartao_segue_a_conversa();
+
+-- 4. Interesse em serviço extra -----------------------------------------------------------
+-- O cliente disse no app que quer um serviço que não tem. Não é lead (já é cliente) nem contratação: um registro
+-- por serviço, aberto até alguém do escritório dizer no que deu.
+create table public.interesse_servico (
+  escritorio_id text not null references public.escritorio (id) on delete cascade,
+  id text not null default gen_random_uuid()::text,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  cliente_id text not null,
+  -- Da lista fechada do catálogo de serviços; o servidor confere.
+  servico_id text not null,
+  pessoa_id text,
+  pessoa_nome text not null,
+  desfecho text check (desfecho in ('contratado', 'sem_interesse')),
+  encerrado_em timestamptz,
+  encerrado_por text,
+  primary key (escritorio_id, id),
+  check ((desfecho is null) = (encerrado_em is null) and (desfecho is null) = (encerrado_por is null))
+);
+create unique index interesse_aberto on public.interesse_servico (escritorio_id, cliente_id, servico_id) where desfecho is null;
+
+alter table public.interesse_servico enable row level security;
+alter table public.interesse_servico force row level security;
+create policy interesse_servico_ler on public.interesse_servico for select using (escritorio_id = public.escritorio_atual());
+create policy interesse_servico_inserir on public.interesse_servico for insert with check (escritorio_id = public.escritorio_atual());
+create policy interesse_servico_atualizar on public.interesse_servico for update using (escritorio_id = public.escritorio_atual()) with check (escritorio_id = public.escritorio_atual());
+revoke all on public.interesse_servico from anon, authenticated;
+grant select, insert, update on public.interesse_servico to api_executor;
+create trigger tocar before update on public.interesse_servico for each row execute function public.tocar_atualizado_em();

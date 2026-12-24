@@ -1,5 +1,5 @@
 import { autorizar, type Alvo } from './autorizar'
-import { alvoDoCartao, estaNaLista, type CartaoADecidir } from './decisao'
+import { alvoDoCartao, estaNaLista, quemPodeAprovar, type CartaoADecidir } from './decisao'
 import { ferramentas } from './ferramentas'
 import type { Contexto, Perfil } from './perfil'
 import { FIN, FIN_QUALQUER_ABA, REGRAS_DE_LEITURA, type RegraDeLeitura } from './regras-leitura'
@@ -205,7 +205,7 @@ function podeLerDoIntegrante(e: EscopoLeitura, l: Linha, perfil: Perfil | undefi
 function ehDoCartao(ctx: Contexto, l: Linha, perfil: Perfil | undefined): boolean {
   if (ctx.ator.tipo === 'integrante' && l.pedido_por_id === ctx.ator.id) return true
   if (!perfil) return false
-  return [l.usuario_dono_id, l.pedido_por_id, l.decidido_por].includes(perfil.usuario_id) || (Array.isArray(l.pode_aprovar) && estaNaLista(perfil, l.pode_aprovar as string[]))
+  return [l.usuario_dono_id, l.pedido_por_id, l.decidido_por].includes(perfil.usuario_id) || estaNaLista(perfil, quemPodeAprovar(l as CartaoADecidir))
 }
 
 /**
@@ -301,7 +301,7 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
   documento: ['tipo', 'competencia', 'nome_arquivo', 'mime', 'tamanho_bytes', 'hash_sha256', 'origem', 'enviado_por_tipo', 'visivel_ao_cliente', 'versao', 'versao_de', 'tarefa_id'],
   nota_emitida: ['numero', 'situacao'],
   notificacao: ['destinatario_tipo', 'setor_id', 'categoria', 'prioridade', 'titulo', 'corpo', 'acao', 'publicada_por_tipo', 'quando'],
-  conversa: ['setor_id', 'pessoa_id', 'status', 'canal_resposta_atual', 'ultima_mensagem_em'],
+  conversa: ['setor_id', 'pessoa_id', 'pessoa_nome', 'status', 'canal_resposta_atual', 'ultima_mensagem_em'],
   contrato_honorarios: ['numero', 'versao', 'vigente_de', 'vigente_ate', 'situacao', 'dia_vencimento', 'meio_pagamento', 'indice', 'data_base', 'politica_13o', 'retencoes'],
   servico_avulso: ['atividade_id', 'descricao', 'valor', 'origem', 'tarefa_id', 'situacao', 'aceite_ref', 'cobranca_id'],
   despesa_adiantada: ['tipo', 'descricao', 'valor', 'pago_em', 'comprovante', 'situacao', 'cobranca_id'],

@@ -2,9 +2,9 @@ import { z } from 'zod'
 import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
-import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
+import { avancarFluxo, avisarForaDoHorario, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
-import { clienteEscreveu, voltarAoAtendimento } from './chegada.ts'
+import { avisarChegada, clienteEscreveu, voltarAoAtendimento } from './chegada.ts'
 import { falaPorVarios } from './registro.ts'
 import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
@@ -325,8 +325,9 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
     return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
   }
   if (m.responde_a) {
-    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or m.extras->>'cliente_id' is distinct from c.cliente_id as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
-    // Citar a que ninguém sabe de quem é não tira a dúvida, nem a escrita quando a conversa era de outro cliente.
+    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or (case when m.direcao = 'entrada' then c.cliente_id is not null else m.extras->>'cliente_id' is distinct from c.cliente_id end) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
+    // Citar a que ninguém sabe de quem é não tira a dúvida, nem a escrita quando a conversa era de outro cliente. A dele
+    // mesmo, também não: o cliente que ela guarda é o que a conversa tinha quando chegou, e podia ser palpite.
     if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: !c.citada_em_duvida }
   }
   const l = (await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and arquivado_em is null order by ultima_mensagem_em desc, id desc limit 10 for update`) as unknown as (Conversa & { resolvida_em: Date | null })[]
@@ -346,8 +347,6 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
 }
 
 const esperaTriagem = (canal: Canal, c: Conversa) => canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
-/** Ninguém automático leva a mensagem de cliente arquivado adiante: o dono da conversa, se ainda trabalha aqui, ou quem gere o setor. */
-export const avisarDeArquivado = async (tx: Tx, c: Conversa, texto?: string) => avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c.setor_id), 'Mensagem de cliente arquivado', texto)
 
 async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem): Promise<string | null> {
   const [ja] = await tx`select 1 from mensagem where canal_id = ${canal.id} and id_externo = ${m.id}`
@@ -406,11 +405,11 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     await interromperFluxo(tx, c.id)
     const contexto = !email && esperaTriagem(canal, c) && (await triagemDo(tx, canal)) !== 'manual' ? await setorPeloContexto(tx, contato, canal) : null
     if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
-    await avisarDeArquivado(tx, c, email ? m.email?.assunto : m.texto)
+    await avisarChegada(tx, c, { titulo: 'Mensagem nova na conversa', texto: email ? m.email?.assunto : m.texto })
     return null
   }
   if (email) {
-    await avisarResponsavel(tx, c, 'E-mail novo na conversa', m.email?.assunto)
+    await avisarChegada(tx, c, { titulo: 'E-mail novo na conversa', texto: m.email?.assunto })
     await enfileirar(d.boss, tx, FILA_EMAIL_TRIAR, { escritorio_id: canal.escritorio_id, mensagem_id: id }, { singleton: id, depois: m.midias.length ? 20 : 2 })
     return null
   }
@@ -434,6 +433,6 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     }
   }
   await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
-  await avisarResponsavel(tx, c, nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', m.texto)
+  await avisarChegada(tx, c, { titulo: nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', texto: m.texto })
   return null
 }

@@ -34,7 +34,7 @@ import {
 } from '@heild/dominio'
 import { carregarPerfis, type Sessao } from '../auth/sessao.ts'
 import { gravarNoEscritorio, noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
-import { clienteEscreveuPeloApp } from '@heild/crm'
+import { chegouPeloApp } from '@heild/crm'
 import { ErroDePrazo, passouDoTeto } from '@heild/processos'
 import { alvoDaAcao } from './alvo.ts'
 import { config } from '../config.ts'
@@ -414,20 +414,22 @@ async function exigirAdministrador(tx: Tx, escritorioId: string) {
 }
 
 /**
- * O status da conversa é efeito da mensagem que chega do cliente (BE-E6): vale para a que o app grava por aqui
- * como para a do WhatsApp e a do e-mail. A conversa que nasce ou que o próprio pedido encerra fica como veio.
+ * Toda mensagem do cliente gravada por aqui passa pela entrada única do CRM (BE-E6), que cuida do status, da prévia,
+ * da hora e do aviso a quem atende, como na do WhatsApp e na do e-mail: a operação ou a ferramenta só grava a mensagem.
+ * A conversa a que o próprio pedido dá outro status (o escritório que a encerra) fica como veio.
  */
 async function aoChegarDoCliente(tx: Tx, bs: BancoServidor, p: Pedido, finais: Escrita[], r: Aplicado, eventos: Registro[]) {
   type C = { status: string } | undefined
-  const chegaram = finais.map((e) => (e.tabela === 'mensagem' && !bs.antes('mensagem', e.id) ? (e.linha as unknown as { conversa_id: string; direcao: string; autor_tipo: string } | null) : null)).filter((m) => m?.direcao === 'entrada' && m.autor_tipo === 'pessoa')
-  for (const id of new Set(chegaram.map((m) => m!.conversa_id))) {
+  type M = { id: string; conversa_id: string; direcao: string; autor_tipo: string }
+  const chegaram = finais.flatMap((e) => (e.tabela === 'mensagem' && e.linha && !bs.antes('mensagem', e.id) ? [e.linha as unknown as M] : [])).filter((m) => m.direcao === 'entrada' && m.autor_tipo === 'pessoa')
+  for (const [id, m] of new Map(chegaram.map((m) => [m.conversa_id, m]))) {
     const escrita = finais.find((e) => e.tabela === 'conversa' && e.id === id)
     const antes = bs.antes('conversa', id) as unknown as C
-    if (escrita && !antes) continue
+    const nasceu = Boolean(escrita && !antes)
     const [era] = antes ? [antes] : await tx`select status from conversa where id = ${id}`
     const nova = (escrita?.linha as unknown as C)?.status
-    if (!era || (nova && nova !== era.status && nova !== 'nova' && nova !== 'em_atendimento')) continue
-    const x = await clienteEscreveuPeloApp(tx, id, era.status)
+    if (!era || (!nasceu && nova && nova !== era.status && nova !== 'nova' && nova !== 'em_atendimento')) continue
+    const x = await chegouPeloApp(tx, { conversa_id: id, mensagem_id: m.id, antes: nasceu ? null : era.status })
     if (!x) continue
     const l = paraJson(x.conversa)
     r.linhas.conversa = [...(r.linhas.conversa ?? []).filter((c) => c.id !== id), l]

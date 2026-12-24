@@ -367,6 +367,38 @@ describe('com a leva 3 da fundação', () => {
     expect(await linha(id)).toMatchObject({ status: 'em_atendimento', ...volta })
   })
 
+  it('a mensagem pelo app passa pela entrada única: prévia, hora e aviso são do servidor, e o cliente recebe quem fala', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    const [{ quem }] = (await adm`select v.usuario_id as quem from vinculo_setor v join usuario u on u.escritorio_id = v.escritorio_id and u.id = v.usuario_id where v.escritorio_id = ${ESC} and v.setor_id = 'contabil' and v.arquivado_em is null and u.situacao = 'ativo' order by 1 limit 1`) as unknown as [{ quem: string }]
+    await adm`insert into conversa (escritorio_id, id, setor_id, status, responsavel_id, cliente_id, canal_resposta_atual, resolvida_em, ultima_mensagem_em) values (${ESC}, 'zz-unica', 'contabil', 'resolvida', ${quem}, 'c1', 'chat_app', now(), '2020-01-01')`
+    const linha = { id: 'zz-unica-m1', conversa_id: 'zz-unica', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_nome: 'Quem eu quiser', corpo: 'Mandei agora.', origem_externa: false, extras: { cliente_id: 'c2', autor_nome: 'Marina' } }
+    const r = await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha }], remover: [] })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const [c] = await adm`select status, ultima_mensagem_em, extras->'tela'->>'previa' as previa from conversa where escritorio_id = ${ESC} and id = 'zz-unica'`
+    expect(c).toMatchObject({ status: 'em_atendimento', previa: expect.stringMatching(/: Mandei agora\.$/) })
+    expect(Date.now() - new Date(c!.ultima_mensagem_em as string).getTime()).toBeLessThan(60_000)
+    expect(await adm`select destinatario_ids from notificacao where escritorio_id = ${ESC} and titulo = 'O cliente voltou a escrever numa conversa encerrada' and acao->>'conversa_id' = 'zz-unica'`).toMatchObject([{ destinatario_ids: [quem] }])
+    const [m] = await adm`select autor_nome, extras->>'cliente_id' as cliente_id from mensagem where escritorio_id = ${ESC} and id = 'zz-unica-m1'`
+    expect(m!.cliente_id).toBe('c1')
+    expect(m!.autor_nome).not.toBe('Quem eu quiser')
+  })
+
+  it('o interesse em serviço extra, com o token do cliente: pede, lê de volta, repete e recebe o mesmo; o do escritório não pede', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    const pedir = (token: string) => ferramenta(app, token, 'servico_extra.registrar_interesse', { servico_id: 'licitacao' })
+    const [um, dois] = [await pedir(cliente), await pedir(cliente)]
+    expect(um.status, JSON.stringify(um.corpo)).toBe(200)
+    expect(um.corpo.dados).toMatchObject({ ja_aberto: false, interesse: { servico_id: 'licitacao' } })
+    expect(dois.corpo.dados).toMatchObject({ ja_aberto: true, interesse: { id: um.corpo.dados.interesse.id } })
+    const lidos = await ferramenta(app, cliente, 'servico_extra.meus_interesses', {}, { chave: null })
+    expect(lidos.corpo.dados.interesses).toMatchObject([{ servico_id: 'licitacao' }])
+    const outro = await entrar(app, { escritorio_id: ESC, cliente_id: 'c2' })
+    expect((await ferramenta(app, outro, 'servico_extra.meus_interesses', {}, { chave: null })).corpo.dados.interesses).toEqual([])
+    expect((await pedir(admin)).status).toBe(403)
+    expect((await ferramenta(app, cliente, 'servico_extra.interesses', {}, { chave: null })).status).toBe(403)
+    expect((await ferramenta(app, admin, 'servico_extra.interesses', {}, { chave: null })).corpo.dados.interesses).toMatchObject([{ cliente_id: 'c1', servico_id: 'licitacao' }])
+  })
+
   it('o cartão do CRM não se decide pelo caminho do executor: 4xx, e nada executa', async () => {
     const [cl] = await adm`select id from cliente where escritorio_id = ${ESC} and arquivado_em is null and fundido_em is null order by id limit 1`
     const cv = await cenario('104', String(cl!.id))

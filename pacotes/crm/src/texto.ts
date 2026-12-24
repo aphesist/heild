@@ -16,6 +16,17 @@ export function chaveTelefone(valor: string): string {
   return n
 }
 
+/** O número com o país, em dígitos: o cadastro antigo guarda "41 99277-4581", que sem o 55 se lê (e se disca) como da Suíça. */
+export function comPais(valor: string): string {
+  const n = valor.split('@')[0]!.replace(/\D/g, '')
+  // Com o "+", o cadastro já diz de que país é.
+  if (valor.trim().startsWith('+')) return n
+  return /^[1-9]\d(9\d{8}|[2-9]\d{7})$/.test(n) ? `55${n}` : n
+}
+const CELULAR = /^\+55[1-9]\d9?[6-9]\d{7}$/
+/** Os dois são o mesmo celular do Brasil, um com e outro sem o nono dígito? Telefone fixo não tem nono dígito. */
+export const soMudaONono = (a: string, b: string) => CELULAR.test(a) && CELULAR.test(b) && a.length !== b.length && chaveTelefone(a) === chaveTelefone(b)
+
 export const ehTelefone = (n: string) => /^\d{10,15}$/.test(n.replace(/[\s()+.-]/g, ''))
 
 /** O CNPJ normalizado, quando os dígitos conferem (a regra é a do domínio). */
@@ -29,7 +40,8 @@ export const pedeParaSair = (texto: string, email: boolean) => ehOptOut(email ? 
 const ENCURTADORES = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|cutt\.ly|encurtador\.com\.br|rebrand\.ly|shorturl\.at)$/i
 /** Links só HTTPS e sem encurtador (WHATSAPP.md, 3). Devolve o primeiro problema. */
 export function problemaDeLink(texto: string): string | null {
-  for (const [url] of texto.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi)) {
+  // O que não se vê no meio do endereço não o esconde da trava.
+  for (const [url] of texto.replace(/\p{Default_Ignorable_Code_Point}/gu, '').matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi)) {
     if (!/^https:\/\//i.test(url)) return `O link ${cortar(url, 80)} precisa começar com https://.`
     let host = ''
     try {

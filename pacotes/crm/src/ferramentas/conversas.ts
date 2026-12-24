@@ -5,7 +5,7 @@ import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, type Canal } from '../canal.ts'
 import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, nomeDeQuemFala, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
-import { aQuem, destinatarioDaConversa, mesmoDestinatario } from '../destino.ts'
+import { aQuem, destinatarioDaConversa, destinoMudou, mesmoDestinatario } from '../destino.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
 import { FILA_LEMBRETE } from '../tempos.ts'
 import { conferirTexto, cortar, nomeComoTexto, pedeParaSair, problemaDoAssunto, semRe } from '../texto.ts'
@@ -70,7 +70,11 @@ export const conversaPorNascer = (k: Omit<DeQuemE, 'id'>): DeQuemE => ({ id: '',
  */
 export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   if (!ids.length) return []
-  const docs = await tx`select id, cliente_id, nome_arquivo, hash_sha256, tipo, competencia, tamanho_bytes from documento where id = any(${ids}) and arquivado_em is null`
+  const docs = await tx`
+    select x.id, x.cliente_id, x.nome_arquivo, x.hash_sha256, x.tipo, x.competencia, x.tamanho_bytes, to_char(x.criado_em at time zone 'America/Sao_Paulo', 'DD/MM/YYYY "às" HH24:MI:SS') as registrado,
+      exists (select 1 from documento y where y.cliente_id = x.cliente_id and y.id <> x.id and y.arquivado_em is null and y.nome_arquivo = x.nome_arquivo and y.tipo = x.tipo
+        and y.competencia is not distinct from x.competencia and y.tamanho_bytes = x.tamanho_bytes) as tem_gemeo
+    from documento x where x.id = any(${ids}) and x.arquivado_em is null`
   if (docs.length !== new Set(ids).size) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'Um dos anexos não foi encontrado.', 'documento_ids')
   if (docs.some((x) => x.cliente_id !== null)) {
     if (c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Esta pessoa responde por mais de uma empresa. Confirme o cliente da conversa antes de anexar documento.', 'conversa_id')
@@ -81,7 +85,8 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
   return [...new Set(ids)].map((id) => {
     const x = docs.find((y) => y.id === id)!
     // Dois arquivos do mesmo cliente podem ter o mesmo nome: o tipo, a competência e o tamanho dizem qual deles vai.
-    const sobre = [String(x.tipo).replaceAll('_', ' '), String(x.competencia ?? '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'), `${Number(x.tamanho_bytes).toLocaleString('pt-BR')} bytes`].filter(Boolean).join(', ')
+    // Iguais também nisso, quem aprova só os separa pela hora em que cada um entrou (e abrindo o arquivo).
+    const sobre = [String(x.tipo).replaceAll('_', ' '), String(x.competencia ?? '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'), `${Number(x.tamanho_bytes).toLocaleString('pt-BR')} bytes`, x.tem_gemeo ? `registrado em ${x.registrado}` : ''].filter(Boolean).join(', ')
     return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256), sobre }
   })
 }
@@ -91,7 +96,7 @@ export const anexosNoCartao = async (tx: Tx, c: DeQuemE, ids: string[]) => JSON.
 /** Quem aprovou leu este assunto e estes arquivos? O que mudou desde então não sai com aquela aprovação. */
 export function conferirCongelado(congelado: Record<string, string> | null, agora: { assunto: string; anexos: Anexos; destino: Destinatario | null }) {
   if (!congelado) return
-  if (congelado.destino === undefined || !mesmoDestinatario(JSON.parse(congelado.destino) as Destinatario | null, agora.destino)) throw new ErroRegra('DESTINO_MUDOU', 'O contato, ou o endereço dele, não é mais o que este cartão mostra. Recuse e peça outro.', 'cartao_id')
+  if (congelado.destino === undefined || !mesmoDestinatario(JSON.parse(congelado.destino) as Destinatario | null, agora.destino)) throw destinoMudou(agora.destino)
   if (semRe(congelado.assunto) !== semRe(agora.assunto)) throw new ErroRegra('ASSUNTO_MUDOU', 'O assunto do e-mail mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
   if (congelado.anexos !== JSON.stringify(agora.anexos)) throw new ErroRegra('ANEXO_MUDOU', 'O arquivo, ou o nome dele, mudou depois que este cartão foi pedido. Recuse e peça outro.', 'cartao_id')
 }

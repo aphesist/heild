@@ -3,7 +3,7 @@ import { descreverDestinatario, DestinatarioZ, enderecoAConfirmar, nomeAConfirma
 import { ehEmail, lerCanal, type Canal } from './canal.ts'
 import { assuntoDaConversa, type Conversa } from './conversa.ts'
 import type { ParaQuem } from './nucleo.ts'
-import { chaveTelefone, semRe } from './texto.ts'
+import { chaveTelefone, comPais, semRe, soMudaONono } from './texto.ts'
 
 /** O id interno do WhatsApp e o da Meta não são telefone: comparam-se como vieram. */
 const semTelefone = (x: string) => /@lid$|^[A-Z]{2}\./.test(x)
@@ -25,7 +25,7 @@ export async function destinatarioDe(tx: Tx, p: { canal: Canal | null; identidad
   if (email) return { ...comum, canal: 'email', endereco: valor.toLowerCase(), chave: valor.toLowerCase() }
   // O telefone que o fornecedor revelou vale mais que o id interno: é ele que a pessoa reconhece.
   const numero = semTelefone(valor) ? ((k?.telefone as string | null | undefined) ?? null) : valor.split('@')[0]!
-  return { ...comum, canal: 'whatsapp', endereco: numero ? `+${numero.replace(/\D/g, '')}` : `sem número, id ${valor}`, chave: numero ? chaveTelefone(numero) : valor }
+  return { ...comum, canal: 'whatsapp', endereco: numero ? `+${comPais(numero)}` : `sem número, id ${valor}`, chave: numero ? chaveTelefone(numero) : valor }
 }
 
 /** O destinatário de uma conversa que já existe, com o assunto com que se responde nela. */
@@ -37,9 +37,12 @@ export async function destinatarioDaConversa(tx: Tx, c: Pick<Conversa, 'id' | 'c
 type Endereco = Pick<Destinatario, 'canal' | 'chave' | 'chat_id'>
 /** O endereço é o mesmo? O número com e sem o nono dígito é um só. */
 export const mesmoEndereco = (a: Endereco, b: Endereco) => a.canal === b.canal && (a.chave === b.chave || (a.chat_id !== null && a.chat_id === b.chat_id))
-/** Quem aprovou leu este contato, neste endereço, e os avisos de que ninguém os confirmou, se for o caso? */
+const AVISOS = ['a_confirmar', 'nome_a_confirmar'] as const
+/** Quem aprovou leu este contato, neste endereço, e os avisos de agora, com quem os escreveu? Só o aviso que alguém já confirmou pode ter saído. */
 export const mesmoDestinatario = (lido: Destinatario | null, agora: Destinatario | null) =>
-  lido === null || agora === null ? lido === agora : mesmoEndereco(lido, agora) && lido.nome === agora.nome && (!agora.a_confirmar || Boolean(lido.a_confirmar)) && (!agora.nome_a_confirmar || Boolean(lido.nome_a_confirmar))
+  lido === null || agora === null ? lido === agora : mesmoEndereco(lido, agora) && lido.nome === agora.nome && AVISOS.every((k) => agora[k] === null || lido[k] === agora[k])
+/** Por que o cartão não vale mais, com o que ele diria agora: quem o lê vê o aviso que apareceu depois do pedido. */
+export const destinoMudou = (agora: Destinatario | null) => new ErroRegra('DESTINO_MUDOU', `O contato, ou o endereço dele, não é mais o que este cartão mostra. Agora é ${aQuem(agora)}. Recuse e peça outro.`, 'cartao_id')
 export const DESTINO_MUDOU = 'O contato ou o endereço dele mudou depois que esta mensagem foi escrita. Confira para quem ela vai e mande de novo.'
 
 /** Para o resumo do cartão. */
@@ -51,7 +54,7 @@ export const aQuem = (d: Destinatario | null) => (d ? descreverDestinatario(d) :
  * existiu. Do que muda sozinho passam só o nono dígito (o número é o mesmo) e o aviso que alguém já confirmou.
  */
 async function conferirDestino(tx: Tx, guardado: string | undefined, vai: Destinatario | null): Promise<boolean> {
-  const mudou = () => new ErroRegra('DESTINO_MUDOU', 'O contato, ou o endereço dele, não é mais o que este cartão mostra. Recuse e peça outro.', 'cartao_id')
+  const mudou = () => destinoMudou(vai)
   let leu: Destinatario | null
   try {
     leu = DestinatarioZ.omit({ mensagem: true }).nullable().parse(JSON.parse(guardado ?? 'null'))
@@ -63,13 +66,12 @@ async function conferirDestino(tx: Tx, guardado: string | undefined, vai: Destin
   if (leu.endereco !== vai.endereco) {
     // O número que o fornecedor só revelou depois do pedido também muda o endereço.
     if (vai.canal !== 'whatsapp' || !/^(\+\d{10,15}|sem número, id \S+)$/.test(leu.endereco)) return true
-    if (!leu.endereco.startsWith('+') || chaveTelefone(leu.endereco.slice(1)) !== vai.chave) throw mudou()
+    // Sem o 55, "+41 99277-4581" se lê como da Suíça: não é o mesmo número escrito de outro jeito.
+    if (!soMudaONono(leu.endereco, vai.endereco)) throw mudou()
   }
-  const avisos = ['a_confirmar', 'nome_a_confirmar'] as const
-  if (avisos.some((k) => vai[k] !== null && leu[k] !== vai[k])) throw mudou()
   // Confirmado enquanto o cartão esperava, o aviso continua ali: precisa ser o que o registro deu, não um recado.
   const [q] = await tx`select ${enderecoAConfirmar(tx, tx`i.id`, true)} as a_confirmar, ${nomeAConfirmar(tx, tx`i.pessoa_id`, true)} as nome_a_confirmar from identidade i where i.id = ${vai.identidade_id}`
-  if (avisos.some((k) => leu[k] !== null && leu[k] !== q?.[k])) return true
+  if (AVISOS.some((k) => leu[k] !== null && leu[k] !== q?.[k])) return true
   return leu.identidade_id !== vai.identidade_id || leu.assunto_de_integrante !== vai.assunto_de_integrante
 }
 /**

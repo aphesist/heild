@@ -200,6 +200,11 @@ let pagina = null
   await visivel(naCentral(doApp))
   const lidoApp = await naCentral(doApp).innerText()
   ok(/Vai para\s+quem fala pelo app/.test(lidoApp) && lidoApp.includes(`Resposta no app (${vez}).`) && /Anexo\s+DAS\.pdf \(guia/.test(lidoApp), 'no chat do app, o cartão diz para quem vai, a mensagem e o anexo')
+  // A conversa muda de setor com o cartão esperando: ele muda com ela, sem recarregar.
+  const noGrupo = (setor) => central().locator(`section[aria-labelledby="grupo-aprovacao-${setor}"] [id="aprovacao-${doApp}"]`)
+  const eraDoFiscal = await noGrupo('fiscal').count()
+  await sql`update conversa set setor_id = 'fiscal' where escritorio_id = ${ESC} and id = ${noApp}`
+  ok(eraDoFiscal === 0 && (await visivel(noGrupo('fiscal'))), 'a conversa foi para o Fiscal: o cartão passa para o grupo dele')
 
   // O que nasce de um procedimento guarda o destinatário e a mensagem em `para`.
   const daGuia = `ca-guia-${vez}`
