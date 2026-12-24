@@ -403,13 +403,13 @@ function aplicar(a: Acao): void {
       const q = consulta()
       const tela = { ...tarefaParaTela(antes, q), ...a.patch }
       const depois = tarefaParaModelo(tela, q, antes)
-      if (depois.status !== antes.status) repos.tarefas.mudarStatus(a.id, depois.status, { motivo: 'cancelada pela tela' })
       const { status: _s, status_desde: _d, ...resto } = depois
       void _s
       void _d
-      const atual = banco.obter('tarefa', a.id)!
-      const mudou = Object.entries(resto).some(([k, v]) => JSON.stringify((atual as unknown as Record<string, unknown>)[k]) !== JSON.stringify(v))
+      // Os campos vão antes do status: a tarefa que o cliente respondeu, quando anda, já não é dele de mudar.
+      const mudou = Object.entries(resto).some(([k, v]) => JSON.stringify((antes as unknown as Record<string, unknown>)[k]) !== JSON.stringify(v))
       if (mudou) repos.tarefas.atualizar(a.id, resto)
+      if (depois.status !== antes.status) repos.tarefas.mudarStatus(a.id, depois.status, { motivo: 'cancelada pela tela' })
       return
     }
     case 'tarefaNova':

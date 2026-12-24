@@ -602,14 +602,14 @@ O app do cliente:
 | O que foi fechado | O app chama? | O que a pessoa via, e o escritório | Agora |
 |---|---|---|---|
 | `tarefa.iniciar` | Sim, ao responder a pendência e ao autorizar o avulso | "Recebido", e a tarefa parada em "aguardando o cliente" | Aberta de novo, com limite no servidor |
-| `tarefa.concluir`, só o que espera por ela | Sim ("já fiz" e a resposta ao simulado) | Nenhuma recusa no roteiro | Igual |
+| `tarefa.concluir`, só o que espera por ela | Sim ("já fiz" e a resposta ao simulado) | Nenhuma recusa na resposta ao simulado; o "já fiz" parte da tarefa que espera por ela, e não está no roteiro | Igual |
 | Campos da tarefa que são do escritório | Não os muda | Nada | Igual |
 | Tarefa que ela não lê | Sim: a resposta ia em duas chamadas, e na segunda a tarefa já tinha andado | Só com login próprio: "não é da sua empresa" depois de responder | Corrigido: os campos vão antes da mudança de status |
 | Mensagem ligada a conversa que não é dela | Sim: a conversa nova ia no mesmo pedido da primeira mensagem, e o servidor não a achava | Só com login próprio: a conversa nova não abria | Corrigido: vale a que nasce no mesmo pedido |
 | Estado de tela que não é `s10:` | Sim: contestar a cobrança grava `fin.faturas.*`, do Financeiro | Só com login próprio: a régua não pausaria | Fica fechado; precisa de ferramenta do Financeiro (#64) |
 | `pessoa.criar` | Não | Nada | Igual |
 
-**Para o login próprio do cliente (#68).** Estas escritas do app nunca foram abertas a ele, nem antes do #86, e serão recusadas quando ele entrar com a própria conta. Hoje passam porque o app usa o acesso do escritório: a mensagem com a atualização da conversa (`conversa.atualizar`), o registro de que viu ou baixou o documento (`documentos.atualizar`), a linha do tempo (`evento`), e o que a demonstração simula do lado do escritório (`mensagem_integrante`, `item_fila`). O limite de 60 chamadas por minuto do cliente também estourou no roteiro, que anda mais depressa do que uma pessoa.
+**Para o login próprio do cliente (#68).** Estas escritas do app nunca foram abertas a ele, nem antes do #86, e serão recusadas quando ele entrar com a própria conta. Hoje passam porque o app usa o acesso do escritório: a mensagem com a atualização da conversa (`conversa.atualizar`), o registro de que viu ou baixou o documento (`documentos.atualizar`), a linha do tempo (`evento`), e o que a demonstração simula do lado do escritório (`mensagem_integrante`, `item_fila`). A tarefa respondida também volta por um instante a "aguardando" na tela dele, até a leitura seguinte: a resposta da mudança de status não traz uma tarefa que ele já não vê. O limite de 60 chamadas por minuto do cliente também estourou no roteiro, que anda mais depressa do que uma pessoa.
 
 Testes: `servidor/test/fila-avisos.test.ts` (novo, o lote), `cliente-e-sigilo.test.ts` (o que ele faz andar), `s10-app-cliente.cjs` (a tarefa que anda, nos dois modos; só no modo api, a recusa lida e a prova pelo escritório depois do documento, do formulário e da ciência) e `fila-da-tela.cjs`. Neste, `mostra` só aceita aviso que aparece inteiro, os casos 9 a 12 ficaram mais exigentes (o 9 também com a trava presa por 100 ms, 500 ms e 1,8 s) e entraram os casos 14 a 19. Contra a tela do `26fe8eae`, falham o 9, o 14, o 15, o 17 e o 19; o 18 falha contra a do `2ec74f81`.
 
