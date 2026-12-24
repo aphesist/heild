@@ -78,12 +78,12 @@ describe('a decisão', () => {
     expect(await cartao(cartao_id)).toMatchObject({ status: 'pendente' })
     expect(await decidir(m, c.esc, 'u-gestora', { cartao_id, decisao: 'editar', argumentos_editados: { texto: 'Outro' } })).toMatchObject({ dados: { status: 'editado_e_aprovado' } })
   })
-  it('só quem está na lista decide, nem o Administrador por fora dela', async () => {
+  it('decidem quem atende e quem gere o setor; quem está fora da lista, não', async () => {
     const c = await cenario()
     await sql`update conversa set responsavel_id = 'u-ana' where id = ${c.cv.id}`
     const { cartao_id } = await pedir(c, 'conversa.responder', { conversa_id: c.cv.id, texto: 'Olá' })
-    expect((await cartao(cartao_id)).pode_aprovar).not.toContain('u-gestora')
-    await expect(decidir(m, c.esc, 'u-gestora', { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ message: expect.stringContaining('não é para você decidir') })
+    expect((await cartao(cartao_id)).pode_aprovar.toSorted()).toEqual(['u-admin', 'u-ana', 'u-gestora'])
+    await expect(decidir(m, c.esc, 'u-fiscal', { cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ message: expect.stringContaining('não é para você decidir') })
     expect(await decidir(m, c.esc, 'u-ana', { cartao_id, decisao: 'aprovar' })).toMatchObject({ resultado: 'ok' })
   })
 })

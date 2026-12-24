@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { comEscritorio, type ContextoExec } from '@heild/processos'
 import { atenderUso, ErroCofre, chamadorDoToken, CHAMADORES, KmsAws, KmsLocal, CofreRemoto, type PedidoUso } from '../src/index.ts'
 import { cifrar, decifrar } from '../src/envelope.ts'
-import { gerarA1, servidorHttps, type RespostaSimulada } from './a1.ts'
+import { gerarA1, servidorHttps, type A1DeTeste, type RespostaSimulada } from './a1.ts'
 import { conectarTeste, doCliente, montarCofre, pessoa, semear, type Semente } from './ambiente.ts'
 
 const sql = conectarTeste()
@@ -138,8 +138,27 @@ describe('receber o certificado', () => {
     expect(await enviar(outro.pfx, outro.senha)).toBe('TITULAR_NAO_CONFERE')
     const comum = gerarA1({ cnpj: s.cnpj, sem_icp: true })
     expect(await enviar(comum.pfx, comum.senha)).toBe('CERTIFICADO_NAO_E_ICP')
+    // Emitido por quem é confiável, com o CNPJ certo, mas que não é para se apresentar.
+    const recusa = (a: A1DeTeste) => m.cofre.depositar(doCliente(s), { tipo: 'a1_cliente', pfx: a.pfx, senha: a.senha }).then(() => 'passou', (e: ErroCofre) => `${e.codigo}: ${e.message}`)
+    for (const [como, porque] of [['autoridade', 'de uma autoridade'], ['marcado', 'de uma autoridade'], ['servidor', 'é de servidor'], ['email', 'só para outro uso']] as const) expect(await recusa(gerarA1({ cnpj: s.cnpj, como })), como).toMatch(new RegExp(`^PFX_INVALIDO: .*${porque}`))
+    // Assinatura que dá para imitar não prova quem emitiu.
+    for (const resumo of ['sha1', 'md5'] as const) expect(await recusa(gerarA1({ cnpj: s.cnpj, resumo })), resumo).toMatch(/^PFX_INVALIDO: .*método antigo/)
+    // Com mais de um da mesma chave e nenhum bom, a frase é a do melhor deles: o que está na validade.
+    expect(await recusa(gerarA1({ cnpj: '99999999000191', junto_de: { de: new Date('2024-01-01'), ate: new Date('2025-01-01') } }))).toMatch(/^TITULAR_NAO_CONFERE/)
     expect(m.guarda.objetos.size).toBe(0)
     expect(await comEscritorio(sql, s.esc, (tx) => tx`select 1 from credencial`)).toHaveLength(0)
+  })
+
+  it('de vários certificados da mesma chave, fica o que serve, e não o que dura mais', async () => {
+    const m = montar()
+    const ate = new Date(Date.now() + 900 * 86_400_000)
+    for (const junto_de of [{ ate, como: 'servidor' }, { ate, como: 'email' }, { ate, como: 'marcado' }, { ate, de_si: true }, { ate, cnpj: '99999999000191' }] as const) {
+      const a = gerarA1({ cnpj: s.cnpj, junto_de })
+      const c = await m.cofre.depositar(doCliente(s), { tipo: 'a1_cliente', pfx: a.pfx, senha: a.senha }).catch((e: Error) => e.message)
+      expect(c, JSON.stringify(junto_de)).toMatchObject({ situacao: 'a_vincular' })
+      // O que ficou é o de um ano, e não o de 900 dias.
+      expect(new Date((c as { valido_ate: string }).valido_ate).getTime()).toBeLessThan(ate.getTime() - 86_400_000)
+    }
   })
 
   it('aceita o certificado da matriz para a filial (mesma raiz de CNPJ)', async () => {

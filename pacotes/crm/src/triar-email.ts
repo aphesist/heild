@@ -3,7 +3,7 @@ import { formatarCnpj } from '@heild/dominio'
 import { comEscritorio, contextoDeIntegrante, definirContrato, definirProcedimento, definirValidador, ErroHeild, ErroRegra, integranteDoSetor, type Estado, type Ferramenta, type Procedimento } from '@heild/processos'
 import { NOME_DO_SETOR, resolverCom, SETORES_DE_DESTINO, setoresPorPalavras } from '@heild/integrantes'
 import { CLIENTE_ARQUIVADO, clienteArquivado, lerConversa, responsavelDaCarteira, semProva } from './conversa.ts'
-import { avisarDeArquivado } from './entrada.ts'
+import { avisarChegada } from './chegada.ts'
 import type { DepsCrm } from './nucleo.ts'
 import { cortar } from './texto.ts'
 
@@ -204,7 +204,7 @@ export async function triarEmail(d: DepsCrm, j: { escritorio_id: string; mensage
     const [m] = await tx`select m.extras ? 'triagem_email' as feita, m.conversa_id, m.extras->>'assunto' as assunto from mensagem m where m.id = ${j.mensagem_id}`
     // Arquivado enquanto o e-mail esperava a vez: não é triado, e quem cuida da conversa fica sabendo.
     const c = m && !m.feita ? await lerConversa(tx, String(m.conversa_id)) : null
-    if (c && (await clienteArquivado(tx, c))) return void (await avisarDeArquivado(tx, c, (m!.assunto as string | null) ?? undefined))
+    if (c && (await clienteArquivado(tx, c))) return void (await avisarChegada(tx, c, { titulo: 'E-mail novo na conversa', texto: (m!.assunto as string | null) ?? undefined }))
     const integrante = m && !m.feita ? await integranteDoSetor(tx, 'gestao_atendimento') : null
     return integrante ? contextoDeIntegrante(tx, j.escritorio_id, integrante, 'evento') : null
   })

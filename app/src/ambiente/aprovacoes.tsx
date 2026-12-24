@@ -23,6 +23,7 @@ import { definirPainelDaRota, hashParaDestino, useHash } from '@/nucleo/rotas'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { argumentosDaLinha, argumentosParaGuardar, clienteDaLinha, clienteDoTexto, decideOCliente, EVENTO_ABRIR_APROVACOES, expiraDaLinha, filtroDoParametro, parametroDoFiltro, podeAprovarCartao, setorDaLinha, type FiltroAprovacoes } from './cartoes-aprovacao'
 import { useMeusIntegrantes } from './contadores-s01'
+import { quemPodeAprovar } from '@/nucleo/permissoes/decisao'
 import { argumentosDoServidor, donoDoCartao, useAndamentos, type ResultadoDecisaoServidor } from './cartoes-servidor'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
@@ -100,7 +101,7 @@ export function useAprovacoesPendentes() {
       const servidor = donoDoCartao(l)
       const setor = setorDaLinha(l, cadastroIntegrantes.find((i) => i.id === l.pedido_por_id)?.setor)
       // Cartão do servidor: decide só quem está na lista dele (lista vazia não é "o Gestor do setor").
-      if (servidor ? !l.pode_aprovar.includes(usuario.id) : !pode(l.pode_aprovar, setor)) continue
+      if (servidor ? !quemPodeAprovar(l).includes(usuario.id) : !pode(l.pode_aprovar, setor)) continue
       const chat = doChat.get(l.id)?.cartao
       const temExibidos = Array.isArray(l.extras?.argumentos_exibidos) || Array.isArray(l.extras?.argumentos_tela)
       lista.push({

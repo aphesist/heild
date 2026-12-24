@@ -2,9 +2,9 @@ import { z } from 'zod'
 import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
-import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, avisarResponsavel, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
+import { avancarFluxo, avisarForaDoHorario, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
 import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
-import { clienteEscreveu, voltarAoAtendimento } from './chegada.ts'
+import { avisarChegada, clienteEscreveu, seguirTransferencia, voltarAoAtendimento } from './chegada.ts'
 import { falaPorVarios } from './registro.ts'
 import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
 import { conferirHmac, type PedidoWebhook } from './externo.ts'
@@ -213,9 +213,15 @@ export async function confirmarEntrega(d: DepsCrm, tx: Tx, e: { mensagem_id: str
   if (e.situacao !== 'enviada' && antes < 1) await d.eventos.gravar(tx, ctxSistema(String(m.escritorio_id), 'Canais'), { nome: 'mensagem.entregar', ferramenta: 'mensagem.entregar', nivel: 'executar', resultado: 'ok', texto: 'Mensagem entregue ao cliente', resultado_ref: String(m.id), argumentos_resumo: { conversa_id: m.conversa_id } })
 }
 
-/** A pessoa que escreveu e a que aprovou; sem pessoa por trás, o responsável da conversa. Quem já saiu não recebe: sem ninguém, vai a quem gere o setor. */
-export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; aprovada_por?: unknown; setor_id?: unknown }): Promise<string[]> {
-  return quemAvisar(tx, [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por], String(m.setor_id))
+/**
+ * A pessoa que escreveu e a que aprovou; sem pessoa por trás, o responsável da conversa. Quem não abre mais a conversa,
+ * nem o trabalho que a mandou (`execucao_id`: a guia aprovada no Fiscal sai pela conversa de outro setor), não recebe:
+ * sem ninguém, vai a quem gere o setor.
+ */
+export async function quemEscreveu(tx: Tx, m: { autor_tipo?: unknown; autor_id?: unknown; responsavel_id?: unknown; aprovada_por?: unknown; setor_id?: unknown; cliente_id?: unknown; execucao_id?: unknown }): Promise<string[]> {
+  const cliente_id = (m.cliente_id as string | null | undefined) ?? null
+  const [x] = m.execucao_id ? await tx`select setor, cliente_id from execucao where id = ${String(m.execucao_id)}` : []
+  return quemAvisar(tx, [m.autor_tipo === 'usuario' ? m.autor_id : m.responsavel_id, m.aprovada_por], { setor_id: String(m.setor_id), cliente_id }, x && { setor_id: String(x.setor), cliente_id: x.cliente_id as string | null })
 }
 export const PODE_CONFERIR = ' O documento já pode ser conferido de novo.'
 
@@ -314,7 +320,9 @@ const arquivoSemDono = async (tx: Tx, contato: Contato, m: Mensagem, e: { duvida
 async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Mensagem, semProva = false): Promise<{ conversa: Conversa | null; duvida: boolean; anterior: string | null; fio_alheio?: boolean; citada?: boolean }> {
   const nada = { conversa: null, duvida: false, anterior: null }
   if (m.email) {
-    const [c] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+    const [doFio] = await tx`select * from conversa where canal_id = ${canal.id} and fio_externo = ${m.email.fio} and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
+    // Transferida, também para outra caixa: a resposta no fio antigo é de quem atende o assunto agora.
+    const c = doFio && ((await seguirTransferencia(tx, doFio as unknown as Conversa)) as Conversa & { resolvida_em: Date | null })
     if (semProva && (!c || c.status === 'resolvida')) {
       const [s] = await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and extras->>'fio_sem_prova' = ${m.email.fio} and status <> 'resolvida' and arquivado_em is null order by ultima_mensagem_em desc limit 1 for update`
       if (s) return { conversa: s as unknown as Conversa, duvida: false, anterior: null }
@@ -322,11 +330,12 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
     }
     if (!c) return nada
     const viva = c.status !== 'resolvida' || new Date(c.resolvida_em ?? c.ultima_mensagem_em) > new Date(Date.now() - REABRIR_DIAS * 86_400_000)
-    return viva ? { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
+    return viva ? { conversa: c, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
   }
   if (m.responde_a) {
-    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or m.extras->>'cliente_id' is distinct from c.cliente_id as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
-    // Citar a que ninguém sabe de quem é não tira a dúvida, nem a escrita quando a conversa era de outro cliente.
+    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or (case when m.direcao = 'entrada' then c.cliente_id is not null else m.extras->>'cliente_id' is distinct from c.cliente_id end) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
+    // Citar a que ninguém sabe de quem é não tira a dúvida, nem a escrita quando a conversa era de outro cliente. A dele
+    // mesmo, também não: o cliente que ela guarda é o que a conversa tinha quando chegou, e podia ser palpite.
     if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: !c.citada_em_duvida }
   }
   const l = (await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and arquivado_em is null order by ultima_mensagem_em desc, id desc limit 10 for update`) as unknown as (Conversa & { resolvida_em: Date | null })[]
@@ -346,8 +355,6 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
 }
 
 const esperaTriagem = (canal: Canal, c: Conversa) => canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
-/** Ninguém automático leva a mensagem de cliente arquivado adiante: o dono da conversa, se ainda trabalha aqui, ou quem gere o setor. */
-export const avisarDeArquivado = async (tx: Tx, c: Conversa, texto?: string) => avisarDaConversa(tx, c, await quemAvisar(tx, [c.responsavel_id], c.setor_id), 'Mensagem de cliente arquivado', texto)
 
 async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem): Promise<string | null> {
   const [ja] = await tx`select 1 from mensagem where canal_id = ${canal.id} and id_externo = ${m.id}`
@@ -364,7 +371,9 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   const duvida = await arquivoSemDono(tx, contato, m, escolha)
   let c = escolha.conversa
   const nova = !c
-  if (c?.status === 'resolvida') c = await reabrir(d, tx, c)
+  const era_de = c?.responsavel_id
+  if (c?.status === 'resolvida' || c?.arquivado_em) c = await reabrir(d, tx, c)
+  const perdeu_o_dono = Boolean(era_de && !c?.responsavel_id)
   if (!c) {
     // Desconhecido em número de setor vai ao Gestão e Atendimento na hora (5.2).
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
@@ -392,7 +401,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
   // Só vale de quem provou ser o dono do endereço.
   const pediuParaSair = pedeParaSair(m.texto, email)
   if (pediuParaSair && semProva)
-    await avisar(tx, canal.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c.setor_id), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
+    await avisar(tx, canal.escritorio_id, await quemAvisar(tx, [c.responsavel_id], c), { categoria: 'conversa', prioridade: 'alta', titulo: 'Pedido para não receber avisos, sem prova do remetente', corpo: 'O e-mail pede para sair da lista, mas o provedor não confirmou quem mandou. Confira com o contato e, se for dele, registre em Consentimento.', cliente_id: c.cliente_id, setor_id: c.setor_id, acao: { tela: 'crm.conversa', conversa_id: c.id, mensagem_id: id } })
   else if (pediuParaSair) {
     await descadastrar(d, tx, c, canal, { identidade_id: contato.identidade_id, em: m.em, texto: m.texto, mensagem_id: id })
     if (!email) {
@@ -400,17 +409,19 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
       return null
     }
   }
+  // Reabriu e quem a atendia não atende mais o setor: ela volta à fila, e quem gere precisa saber, siga ela o caminho que seguir.
+  if (perdeu_o_dono && !(await clienteArquivado(tx, c))) await avisarChegada(tx, c, { titulo: 'O cliente voltou a escrever numa conversa encerrada', texto: email ? m.email?.assunto : m.texto, sem_dono_avisa: true })
   // Com o cliente arquivado, quem responde é gente, e alguém tem de saber: nem fluxo, nem triagem (que viraria
   // tarefa, ou arquivaria a mensagem calada), nem o aviso de fora do horário.
   if (await clienteArquivado(tx, c)) {
     await interromperFluxo(tx, c.id)
     const contexto = !email && esperaTriagem(canal, c) && (await triagemDo(tx, canal)) !== 'manual' ? await setorPeloContexto(tx, contato, canal) : null
     if (contexto) c = await rotear(d, tx, ctxSistema(canal.escritorio_id), c, { setor: contexto.setor, origem: 'regra' })
-    await avisarDeArquivado(tx, c, email ? m.email?.assunto : m.texto)
+    await avisarChegada(tx, c, { titulo: 'Mensagem nova na conversa', texto: email ? m.email?.assunto : m.texto })
     return null
   }
   if (email) {
-    await avisarResponsavel(tx, c, 'E-mail novo na conversa', m.email?.assunto)
+    await avisarChegada(tx, c, { titulo: 'E-mail novo na conversa', texto: m.email?.assunto })
     await enfileirar(d.boss, tx, FILA_EMAIL_TRIAR, { escritorio_id: canal.escritorio_id, mensagem_id: id }, { singleton: id, depois: m.midias.length ? 20 : 2 })
     return null
   }
@@ -434,6 +445,6 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     }
   }
   await avisarForaDoHorario(d, tx, await lerConversa(tx, c.id), canal, await lerEscritorio(tx))
-  await avisarResponsavel(tx, c, nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', m.texto)
+  await avisarChegada(tx, c, { titulo: nova ? 'Conversa nova para você' : 'Mensagem nova na conversa', texto: m.texto })
   return null
 }

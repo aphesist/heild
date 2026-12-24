@@ -34,8 +34,8 @@ const AVISO = 'Aviso do escritório'
 /** A conversa em que se fala agora: a mesma, a que nasceu dela por transferência, ou (só o aviso) outra. */
 async function ondeFalar(tx: Tx, id: string, aviso: boolean): Promise<{ conversa: Conversa; canal: Canal | null }> {
   let c = await lerConversa(tx, id)
-  for (let n = 0; aviso && n < 20 && c.status === 'resolvida' && c.motivo_resolucao === 'transferida'; n++) {
-    const [s] = await tx`select id from conversa where conversa_anterior_id = ${c.id} and arquivado_em is null order by criado_em desc limit 1`
+  for (let n = 0; aviso && n < 20 && c.status === 'resolvida'; n++) {
+    const [s] = await tx`select id from conversa where transferida_de = ${c.id} and arquivado_em is null order by criado_em desc limit 1`
     if (!s) break
     c = await lerConversa(tx, String(s.id))
   }
@@ -82,7 +82,7 @@ export const saidaDosIntegrantes = (d: DepsCrm): SaidaAoCliente => async (tx, f)
   } catch (e) {
     if (!(e instanceof ErroRegra)) throw e
     const [c] = await tx`select setor_id, cliente_id, responsavel_id from conversa where id = ${f.conversa_id}`
-    if (c) await avisar(tx, f.escritorio_id, await quemEscreveu(tx, { ...c, aprovada_por: (f.extras?.aprovada_por as { usuario_id?: string } | undefined)?.usuario_id }), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: `${e.message}${f.extras?.conferencia ? PODE_CONFERIR : ''}`, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
+    if (c) await avisar(tx, f.escritorio_id, await quemEscreveu(tx, { ...c, execucao_id: f.extras?.execucao_id, aprovada_por: (f.extras?.aprovada_por as { usuario_id?: string } | undefined)?.usuario_id }), { categoria: 'conversa', prioridade: 'normal', titulo: 'O integrante não pôde escrever ao cliente', corpo: `${e.message}${f.extras?.conferencia ? PODE_CONFERIR : ''}`, cliente_id: c.cliente_id as string | null, setor_id: String(c.setor_id), acao: { tela: 'crm.conversa', conversa_id: f.conversa_id } })
     return { enviada: false, motivo: e.message }
   }
 }

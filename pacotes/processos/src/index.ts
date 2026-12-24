@@ -175,4 +175,4 @@ export async function criarProcessos(o: OpcoesProcessos) {
 
 export type Processos = Awaited<ReturnType<typeof criarProcessos>>
 export { FILAS }
-export { modoDaCategoria, modoDeEnvioPara, pilotosDe, temBasePropria, type ModoDaCategoria } from './motor/envio.ts'
+export { hashDaResposta, modoDaCategoria, modoDeEnvioPara, pilotosDe, temBasePropria, type ModoDaCategoria } from './motor/envio.ts'
