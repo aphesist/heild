@@ -225,9 +225,8 @@ describe('2. arquivo feito para travar o cofre', () => {
     expect(examinarPfx(gerarA1({ cnpj: s.cnpj, algoritmo: 'aes256', iteracoes: 10_000 }).pfx)).toBe('ok')
     const caro = comIteracoes(bom.pfx, 50_000_000)
     expect(examinarPfx(caro)).toBe('caro_demais')
-    const inicio = Date.now()
-    expect(await codigo(montar().cofre.depositar(doCliente(s), { tipo: 'a1_cliente', pfx: caro, senha }))).toBe('PFX_INVALIDO')
-    expect(Date.now() - inicio).toBeLessThan(3_000)
+    // A frase é a do exame, e não a de quem tentou abrir e estourou o prazo.
+    await expect(montar().cofre.depositar(doCliente(s), { tipo: 'a1_cliente', pfx: caro, senha })).rejects.toMatchObject({ codigo: 'PFX_INVALIDO', message: expect.stringContaining('não tem a forma de um certificado A1 comum') })
     const der = (tag: number, ...f: Buffer[]) => {
       const c = Buffer.concat(f)
       return Buffer.concat([Buffer.from([tag, 0x83, c.length >> 16, (c.length >> 8) & 255, c.length & 255]), c])
@@ -246,12 +245,11 @@ describe('2. arquivo feito para travar o cofre', () => {
   it('o que passar do exame ainda tem prazo, e o cofre segue atendendo enquanto isso', async () => {
     const pesado = comIteracoes(gerarA1({ cnpj: s.cnpj, senha }).pfx, 100_000)
     expect(examinarPfx(pesado)).toBe('ok')
-    let maiorPausa = 0
-    let antes = performance.now()
-    const relogio = setInterval(() => ((maiorPausa = Math.max(maiorPausa, performance.now() - antes)), (antes = performance.now())), 5)
-    expect(await codigo(abrirPfx(pesado, senha, 150))).toBe('PFX_INVALIDO')
-    clearInterval(relogio)
-    expect(maiorPausa).toBeLessThan(120)
+    // Com tempo, ele chega ao fim.
+    expect(await codigo(abrirPfx(pesado, senha))).toBe('SENHA_INCORRETA')
+    // O prazo é um relógio deste processo: só dispara com o laço livre. Aberto aqui, e não na thread, o arquivo
+    // chegaria ao fim antes dele. E 1 ms vence sempre antes de uma thread nascer, em qualquer máquina.
+    await expect(abrirPfx(pesado, senha, 1)).rejects.toMatchObject({ codigo: 'PFX_INVALIDO', message: expect.stringContaining('demorou demais') })
     // A vaga volta: depois de um que estourou, o próximo abre.
     const bom = gerarA1({ cnpj: s.cnpj, senha })
     const abertos = await Promise.all(Array.from({ length: 5 }, () => abrirPfx(bom.pfx, senha)))

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, createPrivateKey, X509Certificate } from 'node:crypto'
 import forge from 'node-forge'
 import { examinarPfx } from './pfx-exame.ts'
 
@@ -61,11 +61,17 @@ function documentoDoTitular(cert: forge.pki.Certificate): string | null {
   return m ? m[1]! : null
 }
 
+interface ConteudoDoPfx {
+  chave: forge.pki.rsa.PrivateKey
+  titular: forge.pki.Certificate
+  cadeia: forge.pki.Certificate[]
+}
+
 /**
  * Abre o arquivo .pfx ou .p12 em memória. Usa o node-forge, e não o OpenSSL do Node, porque boa
  * parte dos A1 da ICP-Brasil vem com RC2 ou 3DES, que o OpenSSL 3 recusa.
  */
-export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; dados: DadosDoCertificado } {
+function desembrulhar(pfx: Buffer, senha: string | null): ConteudoDoPfx {
   if (pfx.length === 0 || pfx.length > 100_000) throw new RecusaPfx('PFX_INVALIDO', 'O arquivo não parece um certificado A1 (.pfx ou .p12).')
   const exame = examinarPfx(pfx)
   if (exame === 'caro_demais') throw new RecusaPfx('PFX_INVALIDO', 'Este arquivo não tem a forma de um certificado A1 comum. Exporte o A1 de novo e envie.')
@@ -78,7 +84,7 @@ export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; 
   }
   let p12: forge.pkcs12.Pkcs12Pfx
   try {
-    p12 = forge.pkcs12.pkcs12FromAsn1(asn1, senha)
+    p12 = forge.pkcs12.pkcs12FromAsn1(asn1, true, senha as string)
   } catch (e) {
     const texto = String((e as Error)?.message ?? '')
     if (/mac|password|decrypt/i.test(texto)) throw new RecusaPfx('SENHA_INCORRETA', 'A senha não abre este certificado.')
@@ -90,11 +96,20 @@ export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; 
   // O titular é o certificado cuja chave pública casa com a privada; os outros são a cadeia.
   const titular = chave && certs.find((c) => (c.publicKey as forge.pki.rsa.PublicKey).n.equals(chave.n))
   if (!chave || !titular) throw new RecusaPfx('PFX_INVALIDO', 'O arquivo não traz a chave privada. Exporte o A1 de novo marcando "exportar a chave privada".')
+  return { chave, titular, cadeia: certs.filter((c) => c !== titular) }
+}
+
+const paraPem = ({ chave, titular, cadeia }: ConteudoDoPfx): CertificadoAberto => ({ chave_pem: forge.pki.privateKeyToPem(chave), certificados_pem: [titular, ...cadeia].map((c) => forge.pki.certificateToPem(c)) })
+
+/** O A1 da ICP-Brasil, com o CNPJ ou o CPF do titular. */
+export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; dados: DadosDoCertificado } {
+  const conteudo = desembrulhar(pfx, senha)
+  const { titular } = conteudo
   const documento = documentoDoTitular(titular)
   if (!documento) throw new RecusaPfx('CERTIFICADO_NAO_E_ICP', 'O certificado não identifica um CNPJ ou CPF como a ICP-Brasil exige.')
   const der = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(titular)).getBytes(), 'binary')
   return {
-    aberto: { chave_pem: forge.pki.privateKeyToPem(chave), certificados_pem: [titular, ...certs.filter((c) => c !== titular)].map((c) => forge.pki.certificateToPem(c)) },
+    aberto: paraPem(conteudo),
     dados: {
       titular_nome: String(titular.subject.getField('CN')?.value ?? '').replace(/:[0-9A-Z]{11,14}$/, ''),
       titular_documento: documento,
@@ -104,4 +119,61 @@ export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; 
       impressao: createHash('sha256').update(der).digest('hex'),
     },
   }
+}
+
+/** O certificado que um fornecedor emite para a conta: o .p12 da Efí (sem senha) ou o par .crt e .key do Inter. */
+export type ArquivoDoFornecedor = { pfx: Uint8Array; senha: string } | { certificado: Uint8Array; chave: Uint8Array }
+export type DadosDoFornecedor = Pick<DadosDoCertificado, 'emissor' | 'valido_de' | 'valido_ate' | 'impressao'>
+
+const BLOCO = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g
+/** O começo de todo código de titular da ICP-Brasil (2.16.76.1.3.x), como ele aparece dentro do certificado. */
+const TITULAR_ICP = Buffer.from([0x06, 0x05, 0x60, 0x4c, 0x01, 0x03])
+const MAX_PEM = 40_000
+
+function doPar(certificado: Uint8Array, chave: Uint8Array): CertificadoAberto {
+  const torto = new RecusaPfx('PFX_INVALIDO', 'O certificado e a chave vão nos arquivos de texto que o fornecedor entregou (.crt e .key), sem senha.')
+  if (certificado.length > MAX_PEM || chave.length > MAX_PEM) throw torto
+  try {
+    const privada = createPrivateKey(Buffer.from(chave))
+    const certs = [...Buffer.from(certificado).toString('latin1').matchAll(BLOCO)].slice(0, 10).map((m) => new X509Certificate(m[0]))
+    const titular = certs.find((c) => c.checkPrivateKey(privada))
+    if (!certs.length) throw torto
+    if (!titular) throw new RecusaPfx('PFX_INVALIDO', 'A chave não é a deste certificado. Envie o par que o fornecedor gerou junto.')
+    return { chave_pem: privada.export({ type: 'pkcs8', format: 'pem' }) as string, certificados_pem: [titular, ...certs.filter((c) => c !== titular)].map((c) => c.toString()) }
+  } catch (e) {
+    throw e instanceof RecusaPfx ? e : torto
+  }
+}
+
+const NAO_ABRIU = 'Não deu para ler o arquivo. Baixe de novo, no painel do fornecedor, o certificado com a chave (.p12 ou .pfx) e envie.'
+/** Sem senha há dois jeitos de lacrar o arquivo (senha vazia e senha nenhuma), e só dá para saber tentando. */
+function doPfx(pfx: Buffer, senha: string): CertificadoAberto {
+  try {
+    return paraPem(desembrulhar(pfx, senha))
+  } catch (e) {
+    // As frases de lá mandam exportar o A1 de novo, e este arquivo não é um A1.
+    if (!(e instanceof RecusaPfx) || e.codigo !== 'SENHA_INCORRETA') throw new RecusaPfx('PFX_INVALIDO', NAO_ABRIU)
+    if (senha) throw e
+    try {
+      return paraPem(desembrulhar(pfx, null))
+    } catch {
+      throw e
+    }
+  }
+}
+
+/**
+ * Abre o certificado do fornecedor. Quem o confere é ele mesmo, na conexão: aqui se exige que a chave seja a
+ * dele, que o tamanho não prenda o processo, e que não seja um da ICP-Brasil, que tem titular, termo e
+ * revogação próprios e entra como A1.
+ */
+export function abrirDoFornecedor(a: ArquivoDoFornecedor): { aberto: CertificadoAberto; dados: DadosDoFornecedor } {
+  const aberto = 'pfx' in a ? doPfx(Buffer.from(a.pfx), a.senha) : doPar(a.certificado, a.chave)
+  const c = new X509Certificate(aberto.certificados_pem[0]!)
+  const { asymmetricKeyType: tipo, asymmetricKeyDetails: detalhes } = c.publicKey
+  const bits = detalhes?.modulusLength ?? 0
+  if (tipo !== 'rsa' || bits < 2048 || bits > 4096) throw new RecusaPfx('PFX_INVALIDO', 'A chave deste certificado não é de um tipo aceito (RSA de 2048 a 4096 bits).')
+  if (c.raw.includes(TITULAR_ICP)) throw new RecusaPfx('PFX_INVALIDO', 'Este é um certificado da ICP-Brasil. Aqui vai o que o próprio fornecedor emitiu para a sua conta.')
+  const emissor = new Map(c.issuer.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)] as const))
+  return { aberto, dados: { emissor: (emissor.get('CN') ?? emissor.get('O') ?? '').slice(0, 200), valido_de: new Date(c.validFrom), valido_ate: new Date(c.validTo), impressao: createHash('sha256').update(c.raw).digest('hex') } }
 }

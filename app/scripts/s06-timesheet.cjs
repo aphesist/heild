@@ -205,12 +205,17 @@ const { chromium } = require('playwright')
   await naoEra(daTarefa.last())
   // Com o servidor, a sessão que a captura acabou de abrir só existe na tela: o pedido sobre ela é
   // recusado com o porquê, não vira item, e vale sobre a sessão que o servidor conhece.
-  if (process.env.URL_API && (await p.getByText(/ainda está sendo medida/).count())) {
-    await p.keyboard.press('Escape')
+  // Conforme a hora, o servidor já a conhece, e o pedido entra: a conferência é uma só nos dois casos.
+  if (process.env.URL_API) {
+    const recusado = (await p.getByText(/ainda está sendo medida/).count()) > 0
+    if (recusado) await p.keyboard.press('Escape')
     await ir('timesheet/confirmacoes')
-    ok(!(await p.getByText('não era esta', { exact: true }).count()), '"não era esta" da sessão que só existe na tela é recusado com o porquê, sem virar item')
-    await ir('timesheet/meu')
-    await naoEra(daTarefa.nth((await daTarefa.count()) - 2))
+    const virouItem = (await p.getByText('não era esta', { exact: true }).count()) > 0
+    ok(virouItem !== recusado, '"não era esta" logo depois da captura: ou vira item, ou é recusado com o porquê, sem virar')
+    if (recusado) {
+      await ir('timesheet/meu')
+      await naoEra(daTarefa.nth((await daTarefa.count()) - 2))
+    }
   }
   await ir('timesheet/confirmacoes')
   ok(await p.getByText('não era esta').count(), 'S06-A22 "não era esta" vira item de correção em Confirmações')

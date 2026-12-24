@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ferramentasTipadas, TABELAS_DO_SERVIDOR } from '@heild/dominio'
+import { conversaParaTela } from '@/nucleo/mapeadores'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -53,11 +54,35 @@ describe('a pessoa do cliente', () => {
       await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't10' }), // pedido dele, nas mãos do escritório
     ])
       expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
-    expect((await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: 't24' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
+    expect((await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: 't24' })).corpo.codigo).toBe('NEGADO')
+    expect((await ferramenta(app, c1, 'tarefa.cancelar', { tarefa_id: 't10', motivo: 'Não quero mais' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
     expect(await linhaDe('tarefa', 't24')).toEqual(interna)
     expect((await linhaDe('tarefa', 't10')).status).toBe('em_andamento')
     const r = await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: 't17' }) // aguardando o cliente
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+  })
+
+  it('faz andar só o que esperava por ela, e nunca a arquivada', async () => {
+    // Cópias de um pedido do c1, cada uma num ponto do caminho.
+    const nova = (id: string, status: string, origem: string, arquivado_em: string | null) =>
+      banco()`insert into tarefa select (jsonb_populate_record(t, ${banco().json({ id, status, origem, titulo: id, arquivado_em })})).* from tarefa t where escritorio_id = ${ESC} and id = 't10'`
+    const casos = [
+      ['tk-espera', 'aguardando_cliente', 'obrigacao', 200],
+      ['tk-arquivada', 'aguardando_cliente', 'obrigacao', 403],
+      // Quem começa o pedido é o escritório: qualquer contato da empresa começaria o do colega.
+      ['tk-pedido', 'a_fazer', 'pedido_cliente', 403],
+      ['tk-revisao', 'em_revisao', 'pedido_cliente', 403],
+      ['tk-feita', 'concluida', 'pedido_cliente', 403],
+    ] as const
+    for (const [id, status, origem, esperado] of casos)
+      for (const porta of ['ferramenta', 'operacao']) {
+        const alvo = `${id}-${porta}`
+        await nova(alvo, status, origem, id === 'tk-arquivada' ? '2026-11-01T12:00:00Z' : null)
+        const r = porta === 'ferramenta' ? await ferramenta(app, c1, 'tarefa.iniciar', { tarefa_id: alvo }) : await op(c1, 'tarefas.mudarStatus', alvo, 'em_andamento')
+        expect(r.status, `${alvo}: ${JSON.stringify(r.corpo)}`).toBe(esperado)
+        expect((await linhaDe('tarefa', alvo)).status, alvo).toBe(esperado === 200 ? 'em_andamento' : status)
+        if (id === 'tk-arquivada') expect((await ferramenta(app, c1, 'tarefa.concluir', { tarefa_id: alvo })).corpo.codigo).toBe('NEGADO')
+      }
   })
 
   it('não liga uma tarefa à de outro cliente, não grava registro sem empresa, e `validar_apenas` já avisa', async () => {
@@ -103,6 +128,29 @@ describe('a pessoa do cliente', () => {
     expect(ok.corpo.linhas).toEqual({})
     expect([ok.corpo.eventos, ok.corpo.evento_id]).toEqual([[], null])
     expect(await linhaDe('mensagem', 'm-teste-minha')).toBeDefined()
+  })
+
+  it('abre conversa nova com a primeira mensagem no mesmo pedido, e só na empresa dela', async () => {
+    const pedido = (id: string, cliente_id: string, conversaDaMensagem = id) =>
+      linhas(c1, [
+        { tabela: 'conversa', linha: { id, cliente_id, setor_id: 'fiscal', status: 'nova', canal_resposta_atual: 'whatsapp', etiquetas: [], ultima_mensagem_em: '2026-11-18T12:00:00.000Z', ordem: -1 } },
+        { tabela: 'mensagem', linha: { id: `${id}-m1`, conversa_id: conversaDaMensagem, ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false } },
+      ])
+    const [dela] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c2' limit 1`
+    for (const r of [await pedido('cv-teste-c2', 'c2'), await pedido('cv-teste-mista', 'c1', dela.id), await pedido('cv-teste-solta', 'c1', 'cv-que-nao-existe')]) expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
+    for (const id of ['cv-teste-c2', 'cv-teste-mista', 'cv-teste-solta']) expect(await linhaDe('conversa', id)).toBeUndefined()
+    const r = await pedido('cv-teste-minha', 'c1')
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect((await linhaDe('mensagem', 'cv-teste-minha-m1')).conversa_id).toBe('cv-teste-minha')
+  })
+
+  it('recebe a conversa sem a ficha do escritório, e a tela a monta mesmo assim', async () => {
+    const minhas = await recebe(c1, 'conversa')
+    expect(minhas.length).toBeGreaterThan(0)
+    for (const c of minhas) {
+      expect(c.extras).toBeNull()
+      expect(conversaParaTela(c as never, [])).toMatchObject({ id: c.id, status: c.status, pessoa: { nome: '', papel: '', contato: '' }, etiquetas: [], previa: '', itens: [] })
+    }
   })
 
   it('só aprova o lote da empresa dela, em nome próprio e se o cartão a nomeia', async () => {

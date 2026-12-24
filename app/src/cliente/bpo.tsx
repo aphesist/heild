@@ -48,14 +48,13 @@ export function useLotesAbertos(ctx: Ctx): LoteApp[] {
 const ctxCliente = (ctx: Ctx): Contexto => ({ ator: { tipo: 'pessoa_cliente', nome: ctx.contato.nome, cliente_id: ctx.clienteId }, origem: 'tela' })
 
 function useNoApp(ctx: Ctx) {
-  const loja = useLoja()
   return <R,>(fazer: () => R, aviso?: string): R | undefined => {
     try {
       const r = comoAtor(ctxCliente(ctx), fazer)
       if (aviso) ctx.avisarApp(aviso)
       return r
     } catch (e) {
-      loja.toastErro(e instanceof Error ? e.message : String(e))
+      ctx.avisarErro(e instanceof Error ? e.message : String(e))
       return undefined
     }
   }

@@ -25,6 +25,8 @@ export interface Traducao {
   entrada: Record<string, unknown>
   /** Frase do evento que a tela escolheu (vai no envelope, não na entrada). */
   texto?: string
+  /** O que esta chamada leva, para o aviso, quando o nome da primeira linha mudada não serve ("um lote de 50 itens"). */
+  oque?: string
   /** O que a tela criou e o servidor não devolveu sai do cache (os ids dele podem ser outros). */
   provisorias?: boolean
   /** Sinal automático: a recusa não vira aviso na tela (vai ao console). */

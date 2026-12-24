@@ -18,6 +18,9 @@ const { chromium } = require('playwright');
   const lab = async () => { await p.getByRole('button', { name: /Demonstração/ }).click(); await espera(300); };
   const dlg = () => p.getByRole('dialog');
 
+  // O roteiro irmão (app-conta-do-cliente.cjs) roda este com as escritas na conta do cliente.
+  const conta = process.env.CONTA_DO_CLIENTE ? require('./app-conta-do-cliente.cjs') : null;
+  await conta?.comContaDoCliente(p);
   await p.goto((process.env.URL_APP || 'http://localhost:6100/') + '#/app'); await espera(1200);
 
   // S10-T01: entrada por código, código errado, contato fora da ficha
@@ -39,8 +42,12 @@ const { chromium } = require('playwright');
   ok(await tem(/Recebido. Protocolo/), 'A20 envio gera protocolo');
   ok(await ate(/precisamos de 10\/2026/, 1600), 'A26 integrante devolve o arquivo errado com o motivo'); await shot('devolvido');
   await p.locator('section', { hasText: 'Extrato bancário de outubro' }).getByRole('button', { name: /Enviar de novo/ }).click(); await espera(300);
+  // Conferida antes: sem isso, um seletor que nunca casa passaria por tarefa que andou.
+  const esperaPeloExtrato = p.locator('section', { hasText: 'Extrato bancário de outubro' }).filter({ hasText: 'prazo 22/11' });
+  const esperava = await esperaPeloExtrato.count();
   await p.getByRole('button', { name: 'extrato-itau-outubro.pdf' }).click(); await p.getByRole('button', { name: /Enviar 1 arquivo/ }).click();
   ok(await ate(/Enviados por você/, 1600), 'A20 reenvio conferido vai para "Enviados por você"');
+  ok(esperava === 1 && (await esperaPeloExtrato.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)), `A20 a tarefa anda: o que foi recebido não espera mais pelo cliente (antes, ${esperava})`);
   await p.getByRole('button', { name: 'Recibo' }).first().click(); await espera(300);
   ok(await tem(/Impressão digital/), 'A25 recibo com protocolo e hash'); await shot('recibo');
   await p.keyboard.press('Escape'); await espera(200);
@@ -140,6 +147,45 @@ const { chromium } = require('playwright');
   ok(await ate(/Vai seguir com a rescisão/, 0), 'C2-02 simulado aprovado aparece no app com "vai seguir?"');
   if (await p.getByRole('button', { name: 'Sim, seguir' }).count()) { await p.getByRole('button', { name: 'Sim, seguir' }).click(); await espera(400); ok(await tem(/Rescisão: Carla/), 'C2-02 "seguir" abre a rescisão (C2-01)'); }
 
+  // Modo api, pelo lado do escritório: o que o cliente mandou, preencheu ou deu ciência deixa de esperar por ele (BE-SYNC).
+  if (process.env.URL_API) {
+    const pedir = (rota, corpo, token) => fetch(process.env.URL_API + rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}`, 'idempotency-key': crypto.randomUUID() } : {}) }, body: JSON.stringify(corpo) }).then((r) => r.json());
+    const { token } = await pedir('/v1/auth/demonstracao', { escritorio_id: 'esc-andrade', usuario_id: 'u1' });
+    const statusNoEscritorio = async (tarefa_id) => { const r = await pedir('/v1/ferramentas/tarefa.obter', { tarefa_id }, token); return JSON.stringify(r).match(/"status":"(\w+)"/)?.[1] ?? JSON.stringify(r); };
+    const chega = async (id) => { let st; for (let i = 0; i < 20; i++) { st = await statusNoEscritorio(id); if (st !== 'aguardando_cliente') break; await espera(300); } return st; };
+    ok((await chega('t16')) === 'em_andamento', 'documento recebido: a tarefa anda no escritório');
+    const nova = async (id, atividade_id, setor_id, titulo) => { await pedir('/v1/ferramentas/tarefa.criar', { id, atividade_id, setor_id, titulo, cliente_id: 'c2', status: 'aguardando_cliente' }, token); return statusNoEscritorio(id); };
+    ok((await nova('tk-s10-form', 'DP-009', 'dp', 'Variáveis da folha de novembro')) === 'aguardando_cliente' && (await nova('tk-s10-ciencia', 'CTB-030', 'contabil', 'Ciência do balancete de setembro')) === 'aguardando_cliente', 'o escritório pede um formulário e uma ciência');
+    await ir('pendencias');
+    await p.getByRole('button', { name: 'Preencher', exact: true }).click({ timeout: 20000 });
+    await p.getByLabel(/Horas extras no mês/).fill('12'); await p.getByLabel(/Houve adiantamento/).selectOption('Não');
+    await dlg().getByRole('button', { name: /Enviar/ }).click();
+    ok((await chega('tk-s10-form')) === 'em_andamento', 'formulário preenchido: a tarefa anda no escritório');
+    await p.getByRole('button', { name: 'Ler e dar ciência' }).click(); await p.getByRole('button', { name: 'Li e estou ciente' }).click();
+    ok((await chega('tk-s10-ciencia')) === 'em_andamento', 'ciência dada: a tarefa anda no escritório');
+    ok((await p.getByRole('alert').count()) === 0, 'e nenhum aviso de recusa aparece para quem respondeu');
+  }
+
+  // Modo api: o servidor recusa o que a pessoa escreveu, e ela fica sabendo (BE-SYNC).
+  if (process.env.URL_API) {
+    const recusada = 'Mensagem que o servidor recusa ' + Date.now().toString(36);
+    const barrar = (rota) => (rota.request().headers()['idempotency-key'] && (rota.request().postData() ?? '').includes(recusada)
+      ? rota.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ codigo: 'SEM_PERMISSAO', mensagem: 'O escritório não recebe mais mensagens por aqui.' }) }) : rota.fallback());
+    await p.route(/\/v1\/(ferramentas|operacoes)/, barrar);
+    await ir('conversa/gestao_atendimento');
+    await p.getByLabel('Mensagem', { exact: true }).fill(recusada); await p.getByRole('button', { name: 'Enviar', exact: true }).click();
+    const alerta = p.getByRole('alert').filter({ hasText: 'Não foi gravado: O escritório não recebe mais mensagens por aqui.' });
+    const leu = await alerta.waitFor({ timeout: 15000 }).then(() => true, () => false); await shot('recusa');
+    ok(leu && (await alerta.count()) === 1 && (await alerta.evaluate((e) => { const m = e.closest('[class*=overflow-hidden]').getBoundingClientRect(); const r = e.getBoundingClientRect(); return e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1 && r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom })), 'a escrita recusada vira aviso no app, inteiro e dentro da moldura');
+    await espera(7000);
+    ok((await alerta.count()) === 1, 'o aviso fica até a pessoa fechar');
+    await p.getByRole('button', { name: 'Fechar aviso' }).click(); await espera(5000);
+    ok((await p.getByRole('alert').count()) === 0 && !(await p.getByRole('main').getByText(recusada).count()), 'lido uma vez, não volta, e a mensagem recusada saiu da conversa');
+    await p.reload(); await espera(6000);
+    ok((await p.getByRole('alert').count()) === 0, 'nem depois de recarregar');
+    await p.unroute(/\/v1\/(ferramentas|operacoes)/, barrar);
+  }
+
   // Modo leitura e convite
   await p.getByRole('button', { name: /Escritório sai da plataforma/ }).click(); await ir('inicio');
   ok(await tem(/App em modo leitura/), 'A65 modo leitura com data de encerramento');
@@ -161,6 +207,7 @@ const { chromium } = require('playwright');
   await p.getByRole('button', { name: 'Computador' }).click(); await espera(400); await shot('computador');
   ok(await p.getByRole('navigation', { name: 'Menu do app' }).count() > 0, 'app no computador com menu lateral');
 
+  await conta?.conferirContaDoCliente(p, ok);
   console.log('erros', JSON.stringify(errs.slice(0, 6)));
   console.log(falhas ? `${falhas} FALHA(S)` : 'tudo ok');
   await b.close(); process.exit(falhas ? 1 : 0);

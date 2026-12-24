@@ -5,6 +5,7 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { diaDe, duracaoMin, fmtH, HOJE_TS, hm, rotuloDia, somarDias } from '@/dados/timesheet-tempo'
+import { banco } from '@/nucleo/banco'
 import type { ItemConfirmacao } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
@@ -40,6 +41,12 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   }
   const pendentes = pendentesDe(ts.itens, u).filter(doCliente)
   const marcados = pendentes.filter((i) => i.situacao === 'marcado' && (i.sugestao?.cliente_id || i.sugestao?.atividade_id))
+  // Com o servidor, quem diz quantos entraram é ele, e pode pular algum: aqui só se sabe quantos foram.
+  const confirmarMarcados = () => {
+    const n = marcados.length
+    const sucesso = banco.adaptador.nome === 'api' ? `Enviando ${n} ${n === 1 ? 'item' : 'itens'} para confirmar` : `${n} ${n === 1 ? 'confirmado' : 'confirmados'}`
+    executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso })
+  }
   const gestor = papel !== 'colaborador'
   const setores = papel === 'admin' ? null : (ts.permissoes.gere as string[])
   const doMeuSetor = (s?: string | null) => !setores || (!!s && setores.includes(s))
@@ -128,7 +135,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
             {marcados.length > 0 && (
               <div className="bg-surface shadow-painel sticky bottom-3 flex items-center gap-3 rounded-full py-2 pr-2 pl-4 text-sm">
                 <span className="flex-1">{marcados.length} marcados com a sugestão</span>
-                <Button size="sm" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso: `${marcados.length} confirmados` })}>
+                <Button size="sm" className="rounded-full" onClick={confirmarMarcados}>
                   <CheckIcon /> Confirmar tudo marcado
                 </Button>
               </div>

@@ -544,7 +544,11 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const recusados: { item_id: string; motivo: string; encerrado?: boolean }[] = []
       for (const id of a.item_ids) {
         const item = repos.itensConfirmacao.obter(id)
-        if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) continue
+        if (!item || !(item.sugestao?.cliente_id || item.sugestao?.atividade_id)) {
+          // O que não existe e o de outra pessoa têm a mesma frase: a resposta não conta qual dos dois é.
+          recusados.push({ item_id: id, motivo: item ? 'Este item não tem sugestão de cliente nem de atividade: confirme-o sozinho, escolhendo.' : 'Este item não está mais à espera de confirmação: confira no dia.' })
+          continue
+        }
         // Um item de mês fechado não derruba os outros.
         if (x.e.fechadas.has(item.dia.slice(0, 7))) {
           recusados.push({ item_id: id, motivo: 'O mês deste item já está fechado: o que foi fechado não muda.' })
