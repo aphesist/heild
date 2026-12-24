@@ -7,7 +7,7 @@ import type { Cobranca } from '@/nucleo/modelo/financeiro'
 import { comoAtor, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { plural } from '@/telas/financeiro/comum'
-import { dataCurta, HOJE, mesesExtenso, rotuloCompetencia, rotuloContrato, rotuloSituacao } from '@/telas/financeiro/dominio'
+import { centavos, dataCurta, HOJE, mesesExtenso, rotuloCompetencia, rotuloContrato, rotuloSituacao } from '@/telas/financeiro/dominio'
 import { contestarFatura } from '@/telas/financeiro/dados'
 import { depoisDeUteis, faturaAberta, segundaVia, useFaturas, visivelNoApp, type FaturaDoCliente } from '@/telas/financeiro/faturas'
 import { ator, ctxCliente, type Ctx } from './contexto'
@@ -231,7 +231,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
       {pixAuto && (
         <FolhaPixAutomatico
           acao={pixAuto}
-          limite={Math.ceil((mensal || 1500) * 1.2)}
+          limite={centavos((mensal || 1500) * 1.2)}
           onFechar={() => setPixAuto(null)}
           onFeito={(r) => {
             if (pixAuto === 'autorizar') setEstado((e) => ({ ...e, pixAutomatico: { situacao: 'ativo', desde: agoraTexto(), limite: r?.limite ?? mensal, banco: r?.banco ?? 'Itaú' } }))
