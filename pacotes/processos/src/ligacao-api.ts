@@ -125,7 +125,7 @@ export function envelopeParaHttp(env: Envelope): { status: number; corpo: Envelo
   if (env.resultado === 'negado') return { status: 403, corpo: env }
   if (env.codigo === 'ENTRADA_INVALIDA' || env.codigo === 'CURSOR_INVALIDO') return { status: 400, corpo: env }
   if (env.codigo === 'LIMITE_TAXA') return { status: 429, corpo: env }
-  if (env.codigo === 'ORIGEM_INDISPONIVEL') return { status: 503, corpo: env }
+  if (env.codigo === 'ORIGEM_INDISPONIVEL' || env.codigo === 'SERVICO_INDISPONIVEL') return { status: 503, corpo: env }
   if (env.codigo === 'NAO_ENCONTRADO' || env.codigo === 'EXECUCAO_INEXISTENTE' || env.codigo === 'CARTAO_INEXISTENTE' || env.codigo === 'FERRAMENTA_DESCONHECIDA') return { status: 404, corpo: env }
   return { status: 422, corpo: env }
 }

@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { verificarCadeia, bytesToHex } from '@heild/dominio'
+import { ctbEcd, ctbEcdV2 } from '../src/procedimentos/contabil/ecd.ts'
 import { comEscritorio, hashDe, naDecisaoDoCartao, type Envelope } from '../src/index.ts'
 import { contar, documentoEcd, esperar, integrante, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
@@ -194,6 +195,73 @@ describe('CTB-ECD-TRANSMITIR', () => {
       expect(fim.saida.recibo).toBe(ef!.resultado.recibo)
       expect(await contar(admin, 'entrega_obrigacao', { execucao_id })).toBe(1)
     }
+  })
+
+  describe('órgão fora do ar', () => {
+    const transmitir = [ctbEcd, ctbEcdV2].map((p) => p.passos.find((x) => x.nome === 'transmitir') as { esperar_ate?: () => Date })
+    const prazo = (d: Date | null) => transmitir.forEach((p) => (d ? (p.esperar_ate = () => d) : delete p.esperar_ate))
+    const parado = async (ate: Date | null) => {
+      prazo(ate)
+      h.sped.foraDoAr = true
+      const s = await semear(admin)
+      const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+      const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+      await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'aprovar' })
+      return { s, execucao_id }
+    }
+    afterEach(() => {
+      prazo(null)
+      h.sped.foraDoAr = false
+    })
+    const marcada = async (execucao_id: string) => (await admin`select id, start_after from pgboss.job where name = 'procedimento.passo' and state = 'created' and data->>'execucao_id' = ${execucao_id}`)[0]
+    const minutosAte = (d: string | Date) => Math.round((new Date(d).getTime() - Date.now()) / 60_000)
+
+    it('volta em 5, 15 e 60 minutos, depois de hora em hora, e transmite uma vez quando ele volta', async () => {
+      const envios = h.sped.envios
+      const { s, execucao_id } = await parado(new Date(Date.now() + 30 * 24 * 3_600_000))
+      for (const [i, min] of [5, 15, 60, 60].entries()) {
+        const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.erro?.esperas === i + 1)
+        expect([ex.estado, ex.erro.codigo, minutosAte(ex.erro.volta_em)]).toEqual(['aguardando_externo', 'INDISPONIVEL', min])
+        const job = await marcada(execucao_id)
+        expect(minutosAte(job!.start_after)).toBe(min)
+        if (i === 3) h.sped.foraDoAr = false
+        await admin`update pgboss.job set start_after = now() where id = ${job!.id}`
+      }
+      const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'concluida')
+      expect([fim.erro, h.sped.envios]).toEqual([null, envios + 1])
+      expect(await contar(admin, 'entrega_obrigacao', { execucao_id })).toBe(1)
+    })
+
+    it('a última volta é antes do prazo; passado ele, falha e a pessoa fica sabendo', async () => {
+      const ate = new Date(Date.now() + 8 * 60_000)
+      const { s, execucao_id } = await parado(ate)
+      const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.erro?.esperas === 1)
+      expect(new Date(ex.erro.volta_em).getTime()).toBe(ate.getTime() - 5 * 60_000)
+      prazo(new Date())
+      await admin`update pgboss.job set start_after = now() where id = ${(await marcada(execucao_id))!.id}`
+      await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou', 90_000)
+      // Dois avisos da mesma execução: o do cartão que ela pediu e o da falha.
+      const avisos = await admin`select resumo->>'estado' as estado from item_fila where execucao_id = ${execucao_id}`
+      expect(avisos.map((a) => a.estado)).toContain('falhou')
+    }, 120_000)
+
+    it('o órgão voltou, mas o prazo passou enquanto o passo esperava: o ato não sai', async () => {
+      const envios = h.sped.envios
+      const { s, execucao_id } = await parado(new Date(Date.now() + 30 * 24 * 3_600_000))
+      await esperar(() => estado(s.esc, execucao_id), (e) => e.erro?.esperas === 1)
+      h.sped.foraDoAr = false
+      prazo(new Date())
+      await admin`update pgboss.job set start_after = now() where id = ${(await marcada(execucao_id))!.id}`
+      const fim = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'falhou')
+      expect([fim.erro.codigo, h.sped.envios]).toEqual(['PRAZO_ENCERRADO', envios])
+    })
+
+    it('sem prazo informado, segue como antes: repete pela fila', async () => {
+      const { s, execucao_id } = await parado(null)
+      await esperar(() => estado(s.esc, execucao_id), (e) => e.erro?.codigo === 'EXTERNO')
+      h.sped.foraDoAr = false
+      await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'concluida')
+    })
   })
 
   it('recusa definitiva do órgão para a execução; retomar depois de corrigir transmite uma vez', async () => {

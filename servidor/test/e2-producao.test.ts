@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { tokenDe } from '@heild/arquivos'
+import { prazoDoPedido } from '@heild/processos'
 import { authAdminMemoria, definirAuthAdmin } from '../src/auth/contas.ts'
 import { abrirSessao, esquecerTokens } from '../src/auth/sessao.ts'
 import { sqlApi } from '../src/banco/pg.ts'
@@ -118,8 +119,25 @@ describe('app do cliente em produção', () => {
     expect((await aceitar()).json().codigo).toBe('CODIGO_INVALIDO')
   })
 
+  it('o tempo do pedido acabou no meio: o convite volta a valer, e o mesmo link termina', async () => {
+    config.demonstracao = true
+    const c = await convidar('c3', 'demorou@exemplo.test')
+    config.demonstracao = false
+    const aceitar = () => post('/v1/app-cliente/convite/aceitar', { token: c.token, senha: 'senha-de-teste-1' })
+    const definir = auth.definirSenha
+    auth.definirSenha = async (id, senha) => {
+      await definir(id, senha)
+      prazoDoPedido()!.ate = 0
+    }
+    const r = await aceitar()
+    auth.definirSenha = definir
+    expect(r.statusCode).toBe(503)
+    expect(r.json()).toMatchObject({ codigo: 'SERVICO_INDISPONIVEL', mensagem: 'O acesso não terminou de ser criado: tente de novo com o mesmo link.' })
+    expect((await aceitar()).statusCode).toBe(200)
+  })
+
   it('e-mail com login de outro escritório: a resposta não conta', async () => {
-    await auth.criar('alheio@exemplo.test')
+    await auth.criar('alheio@exemplo.test', randomUUID())
     config.demonstracao = true
     const c = await convidar('c3', 'alheio@exemplo.test')
     config.demonstracao = false
@@ -131,7 +149,7 @@ describe('app do cliente em produção', () => {
   })
 
   it('acesso de antes do app, sem login: convidada e ligada à mão, a pessoa aceita com o login que já tinha', async () => {
-    const auth_id = await auth.criar('antiga@exemplo.test')
+    const auth_id = await auth.criar('antiga@exemplo.test', randomUUID())
     await banco()`insert into conta_auth (auth_id, escritorio_id, tipo, cliente_id) values (${auth_id}, 'esc-andrade', 'cliente', 'c3')`
     expect((await sessao((await entrarNoSupabase(auth_id)).jwt)).statusCode).toBeGreaterThanOrEqual(401)
     config.demonstracao = true

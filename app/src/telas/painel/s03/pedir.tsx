@@ -32,6 +32,7 @@ export function PedirAoIntegrante({ setor, cliente, sugestoes, compacto }: { set
   const sup = useSuposicoes(texto, { clienteId: loja.clientes.find((c) => c.nome === cliente)?.id, setor }, aberto)
   const [abrir, setAbrir] = useState<{ campo: CampoSuposicao; vez: number }>()
   const pedir = (s: SugestaoPedido | string) => {
+    if (!loja.podeSimular()) return
     const escrito = typeof s === 'string'
     const supostoId = escrito ? sup.suposicoes.find((x) => x.campo === 'cliente')?.valor : undefined
     const clienteDoPedido = (supostoId && loja.clientes.find((c) => c.id === supostoId)?.nome) || cliente

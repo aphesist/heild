@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { config } from '../src/config.ts'
-import { limparCachePerfil } from '../src/auth/cache-perfil.ts'
+import { limparCachePerfil, viradaDoDia } from '../src/auth/cache-perfil.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
 import { marcaDaLinha } from '../src/executor/sincronizar.ts'
 import { verificarLeituras } from '../src/leituras.ts'
@@ -152,6 +152,19 @@ describe('SSE de mudanças, filtrado pela regra de leitura', () => {
       a.fechar()
       config.fluxoPorConta = antes
     }
+  })
+
+  it('quando o dia vira, cada conexão confere o acesso de novo: o que só venceu não avisa sozinho', async () => {
+    const r = await abrir(rafael)
+    await app.heild.fluxo.passo()
+    const avisosDeAcesso = () => r.avisos.filter((a) => a.evento === 'acesso').length
+    const antes = avisosDeAcesso()
+    await app.heild.fluxo.passo(viradaDoDia() - 1000)
+    await new Promise((ok) => setTimeout(ok, 50))
+    expect(avisosDeAcesso()).toBe(antes)
+    await app.heild.fluxo.passo(viradaDoDia())
+    await expect.poll(avisosDeAcesso).toBe(antes + 1)
+    r.fechar()
   })
 
   it('a conta desativada tem o fluxo desligado na volta seguinte', async () => {

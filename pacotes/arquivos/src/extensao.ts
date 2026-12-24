@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { autorizarFerramenta, comEscritorio, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
+import { autorizarFerramenta, comEscritorioNoPrazo, definirFerramenta, ErroHeild, ErroPermissao, estaNoCatalogo, metadadosDoCatalogo, type Alvo, type BaseExtensao, type ContextoExec, type DefinicaoFerramenta, type Envelope, type ExtensaoProcessos, type Ferramenta, type Tx } from '@heild/processos'
 import { NAO_LIDO, naoLido, nomeNaTrilha, podeLerDocumento, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, setorDoDocumento, tipoIncerto } from '@heild/dominio'
 import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
@@ -88,14 +88,14 @@ export function extensaoArquivos(recursos: Recursos, o: { relogio?: boolean; esp
   const montar = (b: BaseExtensao): Base => ({ ...recursos, sql: b.sql, boss: b.boss, eventos: b.eventos })
   return {
     nome: 'arquivos',
-    ferramentas: (b) => ferramentasDeArquivos(montar(b), o.espera_ms ?? 8_000),
+    ferramentas: (b) => ferramentasDeArquivos(montar(b), o.espera_ms ?? 6_000),
     criarFilas,
     iniciarWorkers: (b, intervalo) => iniciarWorkers(montar(b), intervalo, { relogio: o.relogio }),
   }
 }
 
 export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerramenta[] {
-  const em = <T>(ctx: ContextoExec, fn: (tx: Tx) => Promise<T>) => comEscritorio(b.sql, ctx.escritorio_id, fn)
+  const em = <T>(ctx: ContextoExec, fn: (tx: Tx) => Promise<T>) => comEscritorioNoPrazo(b.sql, ctx.escritorio_id, fn)
   const defs: DefinicaoFerramenta[] = []
   const def = <E extends z.ZodObject>(d: { nome: string; descricao: string; entrada: E; meta?: Partial<Ferramenta>; so?: 'cliente' | 'equipe'; areas?: Area[]; mcp?: boolean; executar: (e: z.output<E>, ctx: ContextoExec, a: AtorCliente | null) => Promise<Envelope> }) => {
     const meta: Ferramenta = metadadosDoCatalogo(d.nome) ?? { nome: d.nome, modulo: 'arquivos', nivel: 'ler', setor: 'geral', ...(d.so !== 'equipe' ? { exposta_ao_cliente: true } : {}), ...d.meta }

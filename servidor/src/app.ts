@@ -15,8 +15,8 @@ import {
 } from '@heild/dominio'
 import { abrirSessao, emitirToken, verificarToken, type Sessao } from './auth/sessao.ts'
 import { config, exigirSegredos } from './config.ts'
-import { noEscritorio, sqlApi, type Sql } from './banco/pg.ts'
-import { semearEscritorio } from './banco/semear.ts'
+import { comPrazoDoPedido, desfeitaPeloBanco, noEscritorio, repetirNoImpasse, sqlApi, type Sql } from './banco/pg.ts'
+import { REPETIR_A_SEMENTE, semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
@@ -109,6 +109,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     rep.header('X-Request-Id', req.id)
   })
 
+  // A transação desiste antes de o servidor cortar o pedido (`banco/pg.ts`). Depois do corpo lido, que é quando o
+  // contexto do pedido vale para tudo o que vem.
+  app.addHook('preHandler', (req, rep, feito) => comPrazoDoPedido({ inicio: Date.now(), livre: () => rep.raw.headersSent || req.raw.socket?.timeout === 0 }, feito))
+
   // A tela junta `heild_tela` ao corpo de toda ferramenta. Sai aqui, para toda rota de ferramenta, a
   // genérica e a do módulo: nenhum esquema precisa saber dele.
   app.addHook('preHandler', async (req) => {
@@ -136,7 +140,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
 
   // O corpo é o padrão do Fastify; o padrão também escreveria no log o endereço inteiro, com a chave do webhook.
   app.setNotFoundHandler((req, rep) => rep.code(404).send({ message: `Route ${req.method}:${semChave(req.url)} not found`, error: 'Not Found', statusCode: 404 }))
-  app.setErrorHandler((e: Error & { validation?: unknown; statusCode?: number }, req, rep) => {
+  app.setErrorHandler((bruto: Error & { validation?: unknown; statusCode?: number }, req, rep) => {
+    // O erro do banco numa rota sem tradução própria (trava, prazo, restrição) sai com o código dele.
+    const traduzido = bruto instanceof ErroApi || bruto.statusCode ? null : traduzir(bruto)
+    const e = traduzido && traduzido.codigo !== 'ERRO_INTERNO' ? (traduzido as typeof bruto) : bruto
     if (e instanceof ErroApi) {
       // A recusa de entrada (antes do executor) também vai para o log: código e campo, sem o corpo.
       if (e.status !== 401) app.log.warn({ recusa: e.codigo, campo: e.campo, mensagem: e.message, rota: req.routeOptions.url, ferramenta: (req.params as { nome?: string } | undefined)?.nome }, 'entrada recusada')
@@ -193,6 +200,10 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     const q = z
       .object({
         desde: z.coerce.number().int().min(0).optional(),
+        /** O resumo do acesso que veio na resposta anterior. */
+        acesso: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+        /** O que a leitura anterior enxergava, como veio nela. */
+        foto: z.string().max(4000).regex(/^\d{1,20}:\d{1,20}:(\d{1,20}(,\d{1,20})*)?$/).optional(),
         // `classes=1,2` (padrão). A classe 3 não existe aqui: é por consulta paginada (useConsulta).
         classes: z
           .string()
@@ -203,7 +214,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
       .strict()
       .safeParse(req.query)
     if (!q.success) throw erroDeEntrada(q.error.issues)
-    const foto = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => sincronizar(tx, s, { desde: q.data.desde, classes: q.data.classes }))
+    const foto = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => sincronizar(tx, s, { desde: q.data.desde, classes: q.data.classes, acesso: q.data.acesso, foto: q.data.foto }))
     const quantidade = Object.values(foto.tabelas).reduce((n, ls) => n + (ls?.length ?? 0), 0)
     leituras.registrar(s, { ferramenta: 'sincronizar', quantidade, filtros: { desde: q.data.desde ?? null, classes: foto.classes } })
     return foto
@@ -446,9 +457,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
   app.post('/v1/demonstracao/restaurar', async (req) => {
     if (!config.demonstracao) throw new ErroApi('DEMONSTRACAO_DESLIGADA')
     const s = await sessao(req)
-    return noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
-      const r = await semearEscritorio(tx, s.claims.escritorio_id)
-      return { ...r, ...(await sincronizar(tx, s)) }
+    if (s.claims.tipo !== 'equipe') throw new ErroApi('FORA_DO_APP_CLIENTE', { mensagem: 'Só a equipe do escritório restaura a demonstração.' })
+    const restaurar = () =>
+      noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, async (tx) => {
+        const r = await semearEscritorio(tx, s.claims.escritorio_id)
+        return { ...r, ...(await sincronizar(tx, s)) }
+      })
+    return repetirNoImpasse(restaurar, REPETIR_A_SEMENTE).catch((e: { code?: string }) => {
+      // Já insistiu: alguém segura uma das tabelas o tempo todo.
+      if (e.code === '55P03' || desfeitaPeloBanco(e)) throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'A demonstração está em uso neste instante, e nada mudou: tente restaurar de novo.' })
+      throw e
     })
   })
 

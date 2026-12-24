@@ -332,7 +332,7 @@ export function contaParaTela(u: Usuario, vinculos: VinculoSetor[], excecoes: Ex
     email: u.email_login,
     papel: u.papel,
     situacao: u.situacao,
-    vinculos: vinculos.filter((v) => v.usuario_id === u.id && !v.vigente_ate && !v.arquivado_em).map((v) => ({ setor: v.setor_id as SetorIntegrante, modo: v.modo })),
+    vinculos: vinculos.filter((v) => v.usuario_id === u.id && !v.arquivado_em && (!v.vigente_ate || v.vigente_ate >= new Date().toISOString().slice(0, 10))).map((v) => ({ setor: v.setor_id as SetorIntegrante, modo: v.modo })),
     excecoes: excecoes
       .filter((x) => x.usuario_id === u.id && !x.arquivado_em)
       .map((x) => ({ id: x.id, tela: x.tela_ou_ferramenta, efeito: x.efeito, ...(x.nivel_max ? { nivel: x.nivel_max } : {}), motivo: x.motivo, ...(x.vigente_ate ? { ate: diaMesDeData(x.vigente_ate) } : {}) })),

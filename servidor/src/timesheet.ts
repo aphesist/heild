@@ -31,7 +31,7 @@ import {
 } from '@heild/timesheet'
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
 import { config } from './config.ts'
-import { noEscritorio, type Sql, type Tx } from './banco/pg.ts'
+import { gravarNoEscritorio, noEscritorio, type Sql, type Tx } from './banco/pg.ts'
 import { ligarDispositivos } from './dispositivo.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { gravarEventos } from './executor/cadeia.ts'
@@ -295,7 +295,7 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
     if (!entrada.success) throw erroDeEntrada(entrada.error.issues)
     if (validar === true && f.tipo === 'escrita') return rep.send({ resultado: 'validado', erros: [], previa: {} })
     try {
-      const dados = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => f.executar(tx, { ctx: s.ctx, dispositivo }, entrada.data as never))
+      const dados = await gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: s.claims.escritorio_id }, (tx) => f.executar(tx, { ctx: s.ctx, dispositivo }, entrada.data as never))
       if (f.tipo === 'leitura' && f.tabela) {
         // Quem leu o quê: os ids da página e os filtros.
         const linhas = (dados as { linhas?: { id?: string; usuario_id?: string; integrante_id?: string }[] }).linhas ?? []
@@ -377,6 +377,8 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
       const argumentos = { codigo_hash: codigoHash, dispositivo_id: dispositivo.dispositivo_id, refresh_hash: hashDoSegredo(renovacao), nome: b.data.nome, versao_extensao: b.data.versao_extensao }
       const comando: ComandoValidado = { tipo: 'operacao', operacao: 'ts.vincular_dispositivo', argumentos: [argumentos], ids: [] }
       const r = await executar(sql, { sessao: s, comando, chave: `vinculo:${codigoHash.slice(0, 40)}`, validarApenas: false, rotulo: 'extensao.vincular', confiavel: true, entradaOriginal: { codigo_hash: codigoHash } })
+      // O código ainda pode valer: a primeira troca não terminou, ou o servidor não conseguiu agora.
+      if (r.status >= 500 || (r.corpo as { codigo?: string }).codigo === 'PEDIDO_EM_ANDAMENTO') return rep.code(r.status).send(r.corpo)
       // Repetição não devolve token: o segredo de renovação só existe na primeira resposta.
       if (r.status !== 200 || r.repetida) throw invalido()
       const acesso = await assinarAcesso(dispositivo, segredo)

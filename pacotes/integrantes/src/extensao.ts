@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { comEscritorio, contextoDeIntegrante, definirFerramenta, ErroHeild, integranteDoSetor, type BaseExtensao, type DefinicaoFerramenta, type ExtensaoProcessos } from '@heild/processos'
+import { comEscritorio, comEscritorioNoPrazo, contextoDeIntegrante, definirFerramenta, ErroHeild, integranteDoSetor, type BaseExtensao, type DefinicaoFerramenta, type ExtensaoProcessos } from '@heild/processos'
 import { Assistente, FILA_ROTEAR } from './assistente.ts'
 import { Anexos, type Integrante } from './contrato.ts'
 import { aprenderComCartao } from './execucao.ts'
@@ -141,7 +141,7 @@ export function extensaoIntegrantes(o: OpcoesExtensao = {}): ExtensaoIntegrantes
           recorte: 'geral',
           executar: async (e, ctx) => {
             const texto = `Envio ao cliente: categoria ${CATEGORIAS_DE_ENVIO[e.categoria].nome} em ${e.modo === 'cartao' ? 'aprovação no cartão' : e.modo === 'automatico' ? 'envio automático' : 'desligado'}`
-            const modos = await comEscritorio(b.sql, ctx.escritorio_id, async (tx) => {
+            const modos = await comEscritorioNoPrazo(b.sql, ctx.escritorio_id, async (tx) => {
               const m = await configurarEnvio(tx, e.categoria, e.modo)
               await b.eventos.gravar(tx, ctx, { nome: 'envio_cliente.configurar', ferramenta: 'envio_cliente.configurar', nivel: 'executar', resultado: 'ok', texto, argumentos_resumo: { categoria: e.categoria, modo: e.modo } })
               return m

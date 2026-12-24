@@ -1,6 +1,7 @@
 import type { Suposicao } from '@/lib/suposicoes'
 import { useState } from 'react'
 import { anexosDasSuposicoes, assistenteNoServidor, pedirAoAssistente } from '@/ambiente/assistente-servidor'
+import { simulacaoLigada } from '@/ambiente/cartoes-servidor'
 import { useLoja } from '@/ambiente/loja'
 import { fluxos, respostasProntas } from '@/dados/simulacao'
 import type { Anexo, Integrante } from '@/dados/tipos'
@@ -19,10 +20,10 @@ export function useEnviarAoIntegrante(integrante: Integrante, nomeUsuario: strin
   const enviar = (texto: string, anexos: Anexo[], suposicoes?: Suposicao[]) => {
     loja.mensagemTimeComId(integrante.id, { id: crypto.randomUUID(), autor: { tipo: 'usuario', nome: nomeUsuario }, hora: agora(), texto, anexos })
     const fluxo = Object.values(fluxos).find((f) => f.integrante === integrante.id && f.gatilho?.test(texto))
-    if (fluxo && !anexos.length) return loja.iniciarTrabalho(fluxo)
+    if (fluxo && !anexos.length && simulacaoLigada()) return loja.iniciarTrabalho(fluxo)
     const pronta = respostasProntas.find((r) => r.re.test(texto))
     const roteiro = respostaDoIntegrante(integrante, texto, anexos)
-    const aoServidor = assistenteNoServidor() && !!texto.trim() && (anexos.length > 0 || (!roteiro && !pronta))
+    const aoServidor = assistenteNoServidor() && !!texto.trim() && (anexos.length > 0 || !simulacaoLigada() || (!roteiro && !pronta))
     const id = crypto.randomUUID()
     loja.mensagemTimeComId(integrante.id, { id, autor: { tipo: 'integrante', setor: integrante.setor, nome: integrante.nome, cor: integrante.cor }, hora: agora(), pendente: true })
     setPensando(true)

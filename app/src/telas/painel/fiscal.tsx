@@ -424,6 +424,7 @@ function ApuracoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
   const [gerando, setGerando] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const conferir = (grupo: string) => {
+    if (!loja.podeSimular()) return
     const difs = f.federais.filter((x) => x.grupo === grupo && Math.abs(x.apurado - x.declarado) > 0.5)
     loja.iniciarTrabalho({
       id: `s03-conf-${grupo}-${Date.now()}`,

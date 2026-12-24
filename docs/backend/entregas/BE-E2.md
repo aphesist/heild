@@ -481,7 +481,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
 | B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
 
-A migração desta entrega passou a se chamar `20261223140000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. O número muda de novo na junção final, para ficar depois da última que estiver no `backend`.
+A migração desta entrega passou a se chamar `20261223220000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. O número muda de novo na junção final, para ficar depois da última que estiver no `backend`.
 
 **A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
 
@@ -553,7 +553,7 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 ## 3. Como rodar
 
 ```bash
-npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261223140000_e2_arquivos.sql) e semente
+npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261223220000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
 npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
 HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes       # inclui o worker de arquivos

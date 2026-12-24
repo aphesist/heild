@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Contexto, NomeTabela, Repositorio } from '@heild/dominio'
-import type { BaseExtensao, Processos } from '@heild/processos'
+import { comEscritorio, passouDoTeto, type BaseExtensao, type Processos } from '@heild/processos'
 import { abrirLink, extensaoArquivos, hashDoToken, recursosSeConfigurados, registrarFerramentasDeArquivos, tokenDe, urlDoApp, type Base, type Recursos } from '@heild/arquivos'
-import { authAdmin, EntradaPrimeiroAcesso, evento } from './auth/contas.ts'
+import { authAdmin, EntradaPrimeiroAcesso, evento, idDoLogin } from './auth/contas.ts'
 import { emitirToken, type Sessao } from './auth/sessao.ts'
 import { noEscritorio, type Sql, type Tx } from './banco/pg.ts'
 import { config } from './config.ts'
@@ -24,7 +24,8 @@ export interface OpcoesArquivos {
   /** Quanto a API espera o original chegar antes de responder 202. */
   espera_ms?: number
 }
-const ESPERA_MS = 8_000
+// Com o prazo do pedido em 9 s (`prazo.ts`), sobra tempo para as leituras de antes e de depois da espera.
+const ESPERA_MS = 6_000
 const bases = new WeakMap<Processos, { base: Base; espera_ms: number }>()
 
 export function ligarArquivos(o: OpcoesArquivos = {}) {
@@ -105,7 +106,9 @@ async function aceitarConvite(sql: Sql, e: z.output<typeof EntradaAceite>) {
     await authAdmin().definirSenha(authId, e.senha)
     return await ativarPeloConvite(sql, claims, c)
   } catch (x) {
-    await noEscritorio(sql, claims, (tx) => tx`update convite_cliente set usado_em = null where id = ${id} and usado_em = ${usado_em}::timestamptz and revogado_em is null`)
+    // Fora do prazo do pedido: se o tempo acabou, é justamente aqui que o convite não pode ficar gasto.
+    await comEscritorio(sql as never, escritorio_id, (tx) => tx`update convite_cliente set usado_em = null where id = ${id} and usado_em = ${usado_em}::timestamptz and revogado_em is null`)
+    if (passouDoTeto(x)) throw new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'O acesso não terminou de ser criado: tente de novo com o mesmo link.' })
     throw x
   }
 }
@@ -113,10 +116,8 @@ async function aceitarConvite(sql: Sql, e: z.output<typeof EntradaAceite>) {
 /** Cria o login no Supabase e o liga à conta. Retoma o que ficou pela metade; o de outra conta, nunca. */
 async function loginDoConvite(sql: Sql, claims: { sub: string; escritorio_id: string }, c: Record<string, unknown>): Promise<string> {
   const email = String(c.email)
-  const marca = `${claims.escritorio_id}/${String(c.login_id)}`
-  const authId = await authAdmin().criar(email, marca).catch(async (x: unknown) => {
-    const nosso = x instanceof ErroApi && x.codigo === 'ID_EM_USO' ? await authAdmin().acharMarcado(email, marca) : null
-    if (nosso) return nosso
+  // O id é sempre o mesmo para a mesma conta: a tentativa que parou no meio acha o login que ela criou.
+  const authId = await authAdmin().criar(email, idDoLogin(claims.escritorio_id, `cliente:${String(c.login_id)}`)).catch((x: unknown) => {
     // Não diz que o e-mail já tem login: seria contar que a pessoa é cliente de outro escritório.
     if (x instanceof ErroApi && x.codigo === 'ID_EM_USO') throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Não foi possível criar o acesso com este e-mail. Fale com o escritório.' })
     throw x
