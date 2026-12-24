@@ -86,7 +86,7 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 
 | Suíte | Resultado |
 | --- | --- |
-| CRM (`test:e6`) | 521 de 521, em três rodadas completas seguidas, e em mais uma depois de juntar o #88 |
+| CRM (`test:e6`) | 528 de 528, em três rodadas completas seguidas |
 | API (`npm test`) | 659 de 659, com 2 pulados, em três rodadas completas seguidas |
 | Motor (`test:b2`) | 59 de 59 |
 | Integrantes (`test:b3`) | 214 de 214 |
@@ -94,11 +94,13 @@ npm run typecheck && npm run lint && npm run contratos:conferir
 | Conectores abertos (`test:abertos`) | 80 de 80 |
 | Agente local (`test:e4b`) | 22 de 22, com 1 pulado, que já era (espera o gancho de `armazenamento.configurar`) |
 | Acesso de assistentes externos (`test:mcp`) | 170 de 170 |
-| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 22 de 22 roteiros, 1.151 checagens certas |
+| Tela no modo `api` (`cd app && npm run suite -- --modo=api`) | 21 de 22 roteiros na bateria: o `s06-timesheet` parou por defeito que já está no `backend` (abaixo). Sozinho, passou inteiro |
 | Tela no modo `local` (`--modo=local`) | 17 de 17 roteiros, 817 checagens certas |
 | Typecheck, lint e contratos | sem aviso |
 
-**Sobre o `backend` em `29cab568`.** O #87 e o #88 entraram sem conflito de texto. API, CRM e tela rodaram de novo depois do #88; motor, integrantes, cofre, conectores, notas, conectores abertos, agente e acesso de assistentes rodaram antes dele, que não os toca. Na bateria da tela, o `s10-app-cliente` e o `app-conta-do-cliente` não abriram: a junção deixou no primeiro duas variáveis de mesmo nome, a minha e a do #88. Renomeei a minha e rodei os dois de novo, certos.
+**Sobre o `backend` em `29cab568`.** O #87 e o #88 entraram sem conflito de texto. Todas as suítes da tabela rodaram com os dois juntos. Na primeira bateria da tela, o `s10-app-cliente` e o `app-conta-do-cliente` não abriram: a junção deixou no primeiro duas variáveis de mesmo nome, a minha e a do #88. Renomeei a minha e rodei os dois de novo, certos.
+
+**O `s06-timesheet` cai às vezes no modo `api`, e não é deste branch.** O servidor trata o dia da demonstração (18/11) como passado e transforma as lacunas em itens "sem registro" (`pacotes/timesheet/src/derivar.ts`, BE-E7A). Se isso acontece durante o roteiro, o botão "Classificar" que ele ia apertar vira "Corrigir". Só esse trecho, em 100 repetições com seis de cada vez: 3 quedas neste branch e 1 no `backend` em `29cab568`, sem nada meu. Nas mesmas 100, o contador de pendências faltou 2 vezes em cada um. Não mexi no roteiro nem no pacote, que são da BE-E7A.
 
 Os 2 testes pulados da API são os que exigem o projeto na nuvem; já eram pulados antes.
 
