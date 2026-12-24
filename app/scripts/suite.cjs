@@ -21,6 +21,8 @@ const MEDIDORES = ['ui-lab-qa', 'qa-interface', 'varrer']
 const LONGOS = ['qa-desfazer', 'qa-edicao']
 /** Importa arquivos de src pelo navegador: só o servidor de desenvolvimento entrega. */
 const NO_DEV = ['s09c-equipe-contas']
+/** O primeiro argumento deles não é a pasta das capturas (na prova-de-data, é filtro: a pasta faria passar sem conferir nada). */
+const SEM_PASTA = [...LONGOS, 'prova-de-data']
 const MINUTOS = { 'qa-desfazer': 180, 'qa-edicao': 90 }
 
 const so = new RegExp(opcao('so') ?? '.')
@@ -95,17 +97,19 @@ async function suite() {
     mkdirSync(capturas, { recursive: true })
     const registro = join(pasta, `${r}.log`)
     const inicio = Date.now()
-    const p = rodar([join(__dirname, `${r}.cjs`), ...(LONGOS.includes(r) ? [] : [capturas])], registro, { URL_APP: endereco(NO_DEV.includes(r) ? portaDev : porta), URL_DEV: endereco(portaDev) })
+    const p = rodar([join(__dirname, `${r}.cjs`), ...(SEM_PASTA.includes(r) ? [] : [capturas])], registro, { URL_APP: endereco(NO_DEV.includes(r) ? portaDev : porta), URL_DEV: endereco(portaDev) })
     let passou = false
     const teto = setTimeout(() => ((passou = true), encerrar(p)), (MINUTOS[r] ?? 30) * 60_000)
     const codigo = await p.fim
     clearTimeout(teto)
     const linhas = readFileSync(registro, 'utf8').split('\n')
     const acusadas = linhas.filter((l) => /^\s*(FALHA|FALHOU|✗)/.test(l))
-    const certas = linhas.filter((l) => /^\s*(ok|✓)\s/.test(l)).length
-    const certo = !codigo && !acusadas.length && !passou
+    const certas = linhas.filter((l) => /^\s*(ok|✓)[\s:]/.test(l)).length
+    // Passar sem dizer o que conferiu não é prova. (O qa-edicao conta casos, e não linha por linha.)
+    const vazio = !certas && r !== 'qa-edicao'
+    const certo = !codigo && !acusadas.length && !passou && !vazio
     if (!certo) falhas.push(r)
-    console.log(`${certo ? 'passou' : 'FALHOU'}  ${String(i + 1).padStart(2)}/${roteiros.length}  ${r} · ${tempo(Date.now() - inicio)}${certas ? ` · conferências certas: ${certas}` : ''}${passou ? ' · passou do tempo' : ''}`)
+    console.log(`${certo ? 'passou' : 'FALHOU'}  ${String(i + 1).padStart(2)}/${roteiros.length}  ${r} · ${tempo(Date.now() - inicio)}${certas ? ` · conferências certas: ${certas}` : ''}${passou ? ' · passou do tempo' : ''}${vazio && !codigo ? ' · não conferiu nada' : ''}`)
     if (!certo) for (const l of (acusadas.length ? acusadas : linhas.filter(Boolean).slice(-5)).slice(0, 8)) console.log(`          ${l.trim().slice(0, 300)}`)
   }
   console.log(`\nPassaram ${roteiros.length - falhas.length} de ${roteiros.length}.${falhas.length ? ` Falharam: ${falhas.join(', ')}.` : ''}`)
