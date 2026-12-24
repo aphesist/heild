@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { varrer, type Base } from '@heild/arquivos'
 import { comEscritorio, contextoDePessoa } from '@heild/processos'
 import { banco } from './ajuda.ts'
-import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, sha, unico, type Mundo } from './e2-ajuda.ts'
 
 /** O anexo de um e-mail sem remetente confirmado não volta ao cliente como arquivo solto (remetente.ts). */
 const ESC = 'esc-andrade'
@@ -16,7 +16,7 @@ const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq 
 const conferido = (id: string) => esperar(() => doc(id), (d) => d.arq.estado !== 'aguardando_conferencia')
 const obter = async (t: string, id: string) => (await ferramenta(m.app, t, 'documento.obter', { documento_id: id }, { chave: null })).corpo.dados
 const trilha = async (id: string) => (await banco()`select nome, texto, argumentos_resumo from evento where escritorio_id = ${ESC} and resultado_ref = ${id} order by criado_em, id`) as unknown as { nome: string; texto: string; argumentos_resumo: Record<string, any> }[]
-const csv = () => Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`)
+const csv = () => Buffer.from(`data;historico;valor\n01/10/2026;${unico()};-10,00\n`)
 const RECUSA = { codigo: 'REGRA_DE_NEGOCIO', mensagem: expect.stringContaining('remetente não confirmado') }
 const AVISO = (conversa_id: string) => ({ codigo: 'IGUAL_A_EMAIL_NAO_CONFIRMADO', conversa_id, mensagem: expect.any(String) })
 

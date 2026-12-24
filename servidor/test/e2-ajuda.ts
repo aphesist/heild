@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -110,6 +110,8 @@ const PAPEIS: Record<string, string[]> = {
   guia: ['DOCUMENTO DE ARRECADACAO DE RECEITAS FEDERAIS', 'DARF', 'Data de vencimento 20/11/2026', 'Valor total 100,00'],
   contrato: ['CONTRATO SOCIAL', 'Clausula primeira: a sociedade tem sede em Sao Paulo'],
 }
+/** Um texto que não se repete, só de letras que ninguém lê como algarismo: um em cada 1.400 uuids tem onze algarismos que passam por CPF, e o leitor manda o papel para a triagem. */
+export const unico = () => Array.from({ length: 16 }, () => 'hjkvwxy'[randomInt(7)]).join('')
 /** Um papel que o leitor reconhece como o tipo dito, único a cada chamada. Dos outros tipos, `undefined`. */
-export const papelDe = (tipo: unknown): Buffer | undefined => (PAPEIS[String(tipo)] ? pdfCom([...PAPEIS[String(tipo)]!, `Ref ${randomUUID()}`]) : undefined)
+export const papelDe = (tipo: unknown): Buffer | undefined => (PAPEIS[String(tipo)] ? pdfCom([...PAPEIS[String(tipo)]!, `Ref ${unico()}`]) : undefined)
 export { entrar, ferramenta }

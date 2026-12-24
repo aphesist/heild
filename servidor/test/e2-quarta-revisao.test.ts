@@ -7,7 +7,7 @@ import { comEscritorio, contextoDePessoa } from '@heild/processos'
 import { executar } from '../src/executor/executor.ts'
 import { sqlApi } from '../src/banco/pg.ts'
 import { banco, operacao } from './ajuda.ts'
-import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, sha, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, sha, unico, type Mundo } from './e2-ajuda.ts'
 
 /** Os achados da quarta e da quinta leituras da E2 (docs/backend/entregas/BE-E2.md, seções 2.5 e 2.6), e da sexta (2.7). */
 const ESC = 'esc-andrade'
@@ -17,7 +17,7 @@ let base: Base
 let adm: string
 const doc = async (id: string) => (await banco()`select d.*, to_jsonb(a) as arq from documento d left join documento_arquivo a on a.escritorio_id = d.escritorio_id and a.id = d.id where d.escritorio_id = ${ESC} and d.id = ${id}`)[0] as Record<string, any>
 const pronto = (id: string) => esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado !== 'aguardando_conferencia')
-const csv = () => Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`)
+const csv = () => Buffer.from(`data;historico;valor\n01/10/2026;${unico()};-10,00\n`)
 const ok = (r: { status: number; corpo: any }) => {
   expect(r.status, JSON.stringify(r.corpo)).toBe(200)
   return r.corpo.dados

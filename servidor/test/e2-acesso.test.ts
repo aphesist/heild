@@ -11,7 +11,7 @@ import { executar } from '../src/executor/executor.ts'
 import { LIMITES } from '../src/limites.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
 import { banco, operacao } from './ajuda.ts'
-import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, type Mundo } from './e2-ajuda.ts'
+import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, unico, type Mundo } from './e2-ajuda.ts'
 
 /**
  * Quem vê um documento só muda pela mão de uma pessoa (`pacotes/arquivos/src/acesso.ts`). Este teste enumera
@@ -48,7 +48,7 @@ async function acesso(id: string) {
 
 async function subir(e: L = {}, cliente_id: string | null = 'c2') {
   const papel = papelDe(e.tipo)
-  const x = await enviar(m, adm, papel ? 'papel.pdf' : 'extrato.csv', { ...(cliente_id ? { cliente_id } : {}), bytes: papel ?? Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
+  const x = await enviar(m, adm, papel ? 'papel.pdf' : 'extrato.csv', { ...(cliente_id ? { cliente_id } : {}), bytes: papel ?? Buffer.from(`data;historico;valor\n01/10/2026;${unico()};-10,00\n`) })
   const r = await ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, ...e })
   expect(r.status, JSON.stringify(r.corpo)).toBe(200)
   await esperar(() => doc(r.corpo.dados.documento_id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado !== 'aguardando_conferencia')
@@ -123,7 +123,7 @@ const CASOS: Record<string, typeof SEM_DOCUMENTO | Caso[]> = {
 const sessaoDe = async (t: string) => abrirSessao(sqlApi(), await verificarToken(`Bearer ${t}`))
 const cada = (f: (id: string) => L) => ({ cada: todos().map(f) })
 async function novaVersao(versao_de: string, mais: L = {}) {
-  const x = await enviar(m, adm, 'extrato.csv', { cliente_id: 'c2', ...INTEGRANTE, bytes: Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
+  const x = await enviar(m, adm, 'extrato.csv', { cliente_id: 'c2', ...INTEGRANTE, bytes: Buffer.from(`data;historico;valor\n01/10/2026;${unico()};-10,00\n`) })
   return { envio_id: x.envio_id, versao_de, ...mais }
 }
 
@@ -375,7 +375,7 @@ describe('integrante suspeita que o documento é de outro cliente', () => {
   })
 
   it('o que esperava alguém mostrar continua esperando: dizer de quem é não mostra', async () => {
-    const x = await enviar(m, adm, 'extrato.csv', { cliente_id: 'c2', ...INTEGRANTE, bytes: Buffer.from(`data;historico;valor\n01/10/2026;${randomUUID()};-10,00\n`) })
+    const x = await enviar(m, adm, 'extrato.csv', { cliente_id: 'c2', ...INTEGRANTE, bytes: Buffer.from(`data;historico;valor\n01/10/2026;${unico()};-10,00\n`) })
     const r = await ferramenta(m.app, adm, 'documento.registrar', { envio_id: x.envio_id, tipo: 'guia' }, INTEGRANTE)
     const id = String(r.corpo.dados?.documento_id)
     const era = await esperar(() => doc(id), (d) => d.arq.leitura_estado !== 'pendente' && d.arq.estado === 'disponivel')
