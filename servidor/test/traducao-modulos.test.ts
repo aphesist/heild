@@ -110,7 +110,31 @@ describe('a bancada das telas: como o adaptador manda, fora da demonstração', 
 describe('a recusa, para quem usa a tela', () => {
   it('regra de negócio vai como o servidor escreveu; o que é de sistema vira frase comum', () => {
     expect(avisoDeRecusa([recusaParaPessoa({ codigo: 'REGRA_DE_NEGOCIO', mensagem: 'Este horário já tem hora confirmada.' })])).toBe('Não foi gravado: Este horário já tem hora confirmada.')
-    for (const codigo of ['USE_FERRAMENTA_TIPADA', 'ENTRADA_INVALIDA', 'ERRO_INTERNO']) expect(recusaParaPessoa({ codigo, mensagem: 'sessao_trabalho.inicio não se grava pela porta genérica' })).not.toMatch(/sessao_trabalho|porta/)
-    expect(avisoDeRecusa(['Um.', 'Um.', 'Dois.', 'Três.'])).toBe('Não foi gravado: Um. E mais 2 motivos.')
+    for (const codigo of ['USE_FERRAMENTA_TIPADA', 'ENTRADA_INVALIDA', 'ERRO_INTERNO']) expect(recusaParaPessoa({ codigo, mensagem: 'sessao_trabalho.inicio não se grava pela porta genérica' }).pessoa).not.toMatch(/sessao_trabalho|porta/)
+    expect(avisoDeRecusa(['Um.', 'Um.', 'Dois.', 'Três.'].map((pessoa) => ({ pessoa })))).toBe('Não foi gravado: Um. Foram 2. Dois. Três.')
+  })
+
+  it('diz qual era a escrita: a pessoa pode ter feito outra depois, que gravou', () => {
+    expect(avisoDeRecusa([{ pessoa: 'Sua conta não tem esse setor.', oque: 'a tarefa Fechar a folha' }])).toBe('Não foi gravado: Sua conta não tem esse setor. Era a tarefa Fechar a folha.')
+    const [a, b, c, d] = ['a tarefa A', 'a tarefa B', 'a tarefa C', 'a tarefa D'].map((oque) => ({ pessoa: 'Sem acesso.', oque }))
+    expect(avisoDeRecusa([a, b])).toBe('Não foi gravado: Sem acesso. Eram a tarefa A e a tarefa B.')
+    expect(avisoDeRecusa([a, b, c, d])).toBe('Não foi gravado: Sem acesso. Eram a tarefa A, a tarefa B, a tarefa C e mais 1.')
+    // Nome igual é contado, o que não tem nome entra no total, e nenhum motivo esconde as escritas dele.
+    const ok = { pessoa: 'Sem acesso.', oque: 'a mensagem ok' }
+    expect(avisoDeRecusa([ok, ok])).toBe('Não foi gravado: Sem acesso. Eram a mensagem ok (2 vezes).')
+    expect(avisoDeRecusa([ok, { pessoa: 'Sem acesso.' }])).toBe('Não foi gravado: Sem acesso. Eram a mensagem ok e mais 1.')
+    expect(avisoDeRecusa([a, { pessoa: 'Mês fechado', oque: 'a tarefa B' }, { ...c, talvez: true }])).toBe('Não foi gravado: Sem acesso. Era a tarefa A. Mês fechado. Era a tarefa B. Pode ter sido gravado ou não: Sem acesso. Era a tarefa C.')
+    expect(avisoDeRecusa([{ pessoa: 'Sem ponto', oque: 'a tarefa X' }])).toBe('Não foi gravado: Sem ponto. Era a tarefa X.')
+    expect(avisoDeRecusa([{ pessoa: 'a tarefa X já foi concluída.', oque: 'a tarefa X' }])).toBe('Não foi gravado: a tarefa X já foi concluída.')
+  })
+
+  it('sessão que caiu com o pedido já mandado: não afirma que não gravou', () => {
+    for (const codigo of ['CONTA_INATIVA', 'SESSAO_INVALIDA']) {
+      const aviso = avisoDeRecusa([recusaParaPessoa({ codigo, mensagem: 'x' }, 'a tarefa X', true)])
+      expect(aviso).toMatch(/^Pode ter sido gravado ou não: .*a tarefa X.*confira antes de refazer/)
+      expect(aviso).not.toContain('Não foi gravado')
+    }
+    expect(avisoDeRecusa([recusaParaPessoa({ codigo: 'SESSAO_INVALIDA' }, 'a tarefa X')])).toMatch(/^Não foi gravado: /)
+    expect(avisoDeRecusa([{ pessoa: 'Um.' }, { pessoa: 'Dois.', talvez: true }])).toBe('Não foi gravado: Um. Pode ter sido gravado ou não: Dois.')
   })
 })
