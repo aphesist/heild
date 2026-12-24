@@ -8,7 +8,7 @@ import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
 import { CARTOES_DO_LOTE, loteDoChat, parcelasDoAcordo } from './envios'
-import { centavos, dataCurta, faltaNaContestacao, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos } from './dominio'
+import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos } from './dominio'
 import { plural } from '@/lib/plural'
 
 /*
@@ -283,13 +283,6 @@ export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: L
     const acima = acao.ids.map((id) => repos.contasPagar.obter(id)).filter((c) => c && c.valor > (pol?.limite_gestor ?? 5000))
     if (acima.length) {
       loja.toastErro(`Acima da sua alçada (${brl(pol?.limite_gestor ?? 5000)}): ${acima.map((c) => c!.fornecedor).join(', ')}. O cartão fica para o Administrador.`)
-      return true
-    }
-  }
-  if (decisao !== 'recusar' && (acao?.tipo === 'regua_firme' || acao?.tipo === 'aviso_formal' || acao?.tipo === 'pausa_parcial')) {
-    const cb = repos.cobrancas.obter(acao.cobranca_id)
-    if (cb && faltaNaContestacao(cb) === 'resposta') {
-      loja.toastErro('O cliente contestou esta fatura: a cobrança dela fica parada até a gestão responder. Nada foi enviado.')
       return true
     }
   }

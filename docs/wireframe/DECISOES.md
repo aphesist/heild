@@ -1884,7 +1884,7 @@ Formato de cada registro:
   - só a resposta da gestão encerra: nem o pagamento integral nem o tempo. Sem resposta, a gestão é lembrada em 3, 7 e 15 dias, e depois a cada 15;
   - o que o cliente escreveu é dado próprio (`cobranca.contestacao`, com data e motivo); a pausa diz só "contestada pelo cliente";
   - aceita numa cobrança já paga, fica pendente até alguém registrar o desfecho: devolvido, abatido na próxima ou mantido.
-- **Na tela:** a Visão geral do Financeiro lista as contestações em "Precisa de você", com há quantos dias e o próximo lembrete. A fatura mostra o que o cliente escreveu. Enquanto falta a resposta, "Retomar a régua", a cobrança firme, o aviso formal e a pausa parcial ficam desligados, e o cartão de cobrança já preparado não envia. O painel Demonstração tem "Passam 3 dias sem resposta à contestação".
+- **Na tela:** a Visão geral do Financeiro lista as contestações em "Precisa de você", com há quantos dias e o próximo lembrete. A fatura mostra o que o cliente escreveu. Enquanto falta a resposta, "Retomar a régua", a cobrança firme, o aviso formal e a pausa parcial ficam desligados, e o cartão de cobrança já preparado diz o que espera, sem o botão de aprovar. O painel Demonstração tem "Passam 3 dias sem resposta à contestação".
 - **Fatura em acordo:** saiu da conta de "vencido" em Cobranças, que somava 2 faturas onde a Visão geral dizia 1. Quem está em acordo deve as parcelas.
 - **Fica em aberto:** as telas da gestão para responder e registrar o desfecho, e os nomes dos estados, esperam a BE-E7B. Até lá, nenhuma tela encerra uma contestação; os campos `aceita_em` e `desfecho` são provisórios.
 - **Prova:** `scripts/fatura-unica.cjs`.
