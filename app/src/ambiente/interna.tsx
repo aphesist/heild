@@ -435,7 +435,7 @@ export function useAcoesInternas() {
             const doSetor = ref.current.contas.filter((u) => u.situacao === 'ativo' && u.id !== usuario.id && (u.papel === 'administrador' || u.vinculos.some((v) => v.setor === men.id))).map((u) => u.id)
             if (doSetor.length) loja.avisar({ para: doSetor, titulo: `${usuario.nome} chamou @${men.rotulo}`, detalhe: corpo.slice(0, 120), tipo: 'conversa', destino, setor: men.id as SetorIntegrante })
           }
-          if (men.tipo === 'integrante') integranteResponde(conversaId, men.id, () => ({ corpo: respostaDoIntegrante(men.id, corpo) }), raiz)
+          if (men.tipo === 'integrante' && loja.podeSimular()) integranteResponde(conversaId, men.id, () => ({ corpo: respostaDoIntegrante(men.id, corpo) }), raiz)
         }
 
         // Proposta de tarefa (prepara; a pessoa confirma). Integrante não lê conversa pessoal (11, 4).

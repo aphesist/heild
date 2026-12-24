@@ -1,6 +1,6 @@
 import { carteiraDe, exigirPessoa } from '@heild/cofre'
 import { autorizarPerfil, ErroHeild, ErroPermissao, ErroRegra, nomeDoAtor, type ContextoExec } from '@heild/processos'
-import { acharCapacidade, comEscritorio, FILAS_CONECTORES, type Dependencias } from './base.ts'
+import { acharCapacidade, comEscritorio, comEscritorioNoPrazo, FILAS_CONECTORES, type Dependencias } from './base.ts'
 
 const LIMITE = 100
 
@@ -57,7 +57,7 @@ export async function reprocessar(d: Dependencias, ctx: ContextoExec, e: { id: s
   const [tipo, ...resto] = e.id.split(':')
   if (e.saiu && (tipo !== 'envio' || e.confirmo_que_nao_saiu)) throw new ErroHeild('ENTRADA_INVALIDA', 'Ou o envio saiu, com o protocolo, ou não saiu. E isto só vale para envio.', 'saiu')
   const naoAchou = () => new ErroHeild('NAO_ENCONTRADO', 'Isto não está parado. Atualize a lista.', 'id')
-  return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
+  return comEscritorioNoPrazo(d.sql, ctx.escritorio_id, async (tx) => {
     const agora = d.agora()
     let conexao_id: string
     let texto: string

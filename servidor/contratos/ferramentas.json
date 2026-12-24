@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "a458a438c0a9e9d8",
+  "catalogo_hash": "fa4c46f73ea92c46",
   "ferramentas": [
     {
       "name": "acordo_quebrar",
@@ -2383,6 +2383,7 @@
       "x-heild-erros": [
         "NAO_ENCONTRADO",
         "CAMPO_OBRIGATORIO",
+        "DOCUMENTO_REPETIDO",
         "RESTRICAO_DO_BANCO"
       ],
       "x-heild-origem": "catalogo"
@@ -2521,6 +2522,7 @@
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [
         "CAMPO_OBRIGATORIO",
+        "DOCUMENTO_REPETIDO",
         "RESTRICAO_DO_BANCO"
       ],
       "x-heild-origem": "catalogo"

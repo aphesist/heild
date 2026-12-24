@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useLoja } from '@/ambiente/loja'
+import { terminouAqui, useLoja } from '@/ambiente/loja'
 import type { FimFluxo } from '@/dados/simulacao'
 import { banco } from '@/nucleo/banco'
 import type { BpoItemFila } from '@/nucleo/modelo/entidades'
@@ -97,7 +97,7 @@ export function useEfeitosS08d() {
     const p = pendentes()
     const ids = Object.keys(p)
     if (!ids.length) return
-    const feitos = ids.filter((id) => loja.estado.trabalhos.some((t) => t.id === id && t.situacao === 'concluido'))
+    const feitos = ids.filter((id) => terminouAqui(loja.estado.trabalhos, id))
     if (!feitos.length) return
     const resto = { ...p }
     for (const id of feitos) {
@@ -116,6 +116,7 @@ export function useEfeitosS08d() {
 export function usePedirS08d() {
   const loja = useLoja()
   return (p: { integrante: IntegranteS08d; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoS08d }) => {
+    if (!loja.podeSimular()) return
     const id = `s08d-${p.efeito.tipo}-${Date.now().toString(36)}`
     repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.4, fim: p.fim })

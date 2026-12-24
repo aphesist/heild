@@ -242,6 +242,7 @@ export function useIntegranteFin() {
       return id
     },
     trabalhar(t: { id: string; titulo: string; inicio: string; etapas: string[]; fim: string; aviso?: string; seg?: number; cartao?: PedidoCartao; cliente?: string; aoTerminar?: () => void }) {
+      if (!loja.podeSimular()) return
       const seg = t.seg ?? 1.6
       const espera = 1500 + duracaoEscrita(t.inicio) + 300 + t.etapas.length * seg * 1000 + 1800 + duracaoEscrita(t.fim) + 300
       const cartoes: Cartao[] = []

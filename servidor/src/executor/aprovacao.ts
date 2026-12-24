@@ -1,9 +1,9 @@
-import { campoNaoEditavel, canonizar, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
-import { selarCartao } from '@heild/processos'
+import { campoNaoEditavel, canonizar, codigoDaNegacao, ErroAprovacao, ErroPermissao, ferramentaDoCatalogo, ferramentaTipada, idDoAtor, mesmoValor, motivoParaNaoDecidir, nomeDoAtor, podeAprovar, type Alcada, type Alvo, type ComandoValidado, type Registro } from '@heild/dominio'
+import { passouDoTeto, selarCartao } from '@heild/processos'
 import { config } from '../config.ts'
 import { carregarPerfis, contextoDoIntegrante, type Sessao } from '../auth/sessao.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
-import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
+import { desfeitaPeloBanco, gravarNoEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { alvoDaAcao } from './alvo.ts'
 import { BancoServidor } from './banco-servidor.ts'
 import { assinaturaConfere } from './assinatura.ts'
@@ -67,7 +67,7 @@ export async function decidirCartaoDoExecutor(sql: Sql, s: Sessao, d: DecisaoExe
   const esc = s.claims.escritorio_id
   try {
     if (!chave) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA', { campo: 'Idempotency-Key' })
-    const r = await noEscritorio(sql, { sub: s.claims.sub, escritorio_id: esc }, (tx) => decidir(tx, s, d))
+    const r = await gravarNoEscritorio(sql, { sub: s.claims.sub, escritorio_id: esc }, (tx) => decidir(tx, s, d))
     const linhas = (r.corpo as { linhas?: Record<string, unknown> } | null)?.linhas
     if (linhas && Object.keys(linhas).some((t) => TABELAS_DO_PERFIL.has(t))) invalidarEscritorio(esc)
     return r
@@ -113,8 +113,10 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     return responder(tx, s, c, { status: 'recusado', aplicados: [await gravarDecisao(tx, s, c, 'recusado', d, null)] })
   }
 
-  // O papel, o setor ou a exceção de quem decide pode ter mudado desde o cartão.
-  if (a.alcada) await exigirAlcada(tx, eu, String(c.ferramenta), a.alvo ?? {}, a.alcada)
+  // O papel, o setor ou a exceção de quem decide pode ter mudado desde o cartão: aí é de outra pessoa da lista.
+  // Se ninguém dela tem mais a alçada, quem está nela ainda recusa: senão o cartão ficava parado até vencer.
+  if (a.alcada && !(await temAlcada(tx, [eu], c, a)) && (aprovar || (await temAlcada(tx, c.pode_aprovar as string[], c, a))))
+    throw new ErroApi('NEGADO', { ferramenta: String(c.ferramenta), mensagem: 'A sua alçada não alcança este cartão: o seu papel, setor ou acesso mudou desde o pedido, ou a aprovação é de outra pessoa.' })
 
   // Quem pediu: o integrante, com o dono de agora (as permissões são conferidas de novo ao executar).
   const dono = c.usuario_dono_id ? await pessoaAtiva(tx, String(c.usuario_dono_id)) : null
@@ -220,6 +222,8 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
       const retorno = await rodar(tx, bs, p)
       executado = { aplicado: await aplicar(tx, bs, p), retorno }
     } catch (e) {
+      // O comando roda como quem pediu: a recusa do repositório fala dessa conta, não da de quem lê.
+      if (e instanceof ErroPermissao && !porAlcada) throw new ErroApi(codigoDaNegacao(e.message), { ferramenta: e.ferramenta, mensagem: 'Quem pediu não tem mais acesso a isto: o cartão não executa. Recuse e peça de novo.' })
       if (!(e instanceof ErroAprovacao)) throw e
       // Outra ferramenta do mesmo comando pede aprovação própria: não é o que este cartão liberou.
       if (!deFora) throw new ErroApi('EXIGE_APROVACAO', { mensagem: `O comando também usa ${e.ferramenta}, que pede outra aprovação.` })
@@ -329,10 +333,15 @@ export const SISTEMA = { tipo: 'sistema', nome: 'Sistema' } as const
 export const recusarPorSeguranca = (tx: Tx, escritorio_id: string, conexao_id: string, comentario: string): Promise<number> =>
   recusarPropostas(tx, { claims: { sub: 'sistema', escritorio_id, tipo: 'equipe', aal: 'aal1', sid: `mcp:${conexao_id}` }, perfil: null, ctx: { ator: SISTEMA, origem: 'api_externa' } }, conexao_id, comentario)
 
-async function exigirAlcada(tx: Tx, usuario_id: string, ferramenta: string, alvo: Alvo, alcada: Alcada) {
-  const [perfil] = await carregarPerfis(tx, { usuario_id, cliente_id: alvo.cliente_id })
-  if (!perfil || !podeAprovar(perfil, ferramentaDoCatalogo(ferramenta), alvo, alcada))
-    throw new ErroApi('NEGADO', { ferramenta, mensagem: 'A sua alçada não alcança este cartão: o seu papel, setor ou acesso mudou desde o pedido, ou a aprovação é de outra pessoa.' })
+/** Alguma dessas pessoas pode aprovar agora, pelo papel, setor e exceções de hoje? */
+async function temAlcada(tx: Tx, pessoas: string[], c: Registro, a: ArgumentosDoCartao): Promise<boolean> {
+  const alvo = a.alvo ?? {}
+  const f = ferramentaDoCatalogo(String((c as unknown as { ferramenta: string }).ferramenta))
+  for (const usuario_id of pessoas) {
+    const [perfil] = await carregarPerfis(tx, { usuario_id, cliente_id: alvo.cliente_id })
+    if (perfil && podeAprovar(perfil, f, alvo, a.alcada!)) return true
+  }
+  return false
 }
 
 /**
@@ -344,6 +353,7 @@ async function exigirPoderDeQuemDecide(tx: Tx, s: Sessao, p: Pedido): Promise<vo
   try {
     await rodar(tx, new BancoServidor(s.claims.escritorio_id), { ...p, sessao: s, validarApenas: true })
   } catch (e) {
+    if (desfeitaPeloBanco(e) || passouDoTeto(e)) throw e
     if (e instanceof ErroPermissao || (e instanceof ErroApi && e.negado)) throw new ErroApi('NEGADO', { mensagem: `Você não pode aprovar isto: ${(e as Error).message}` })
   }
 }
@@ -372,8 +382,10 @@ async function linhasQueMudaram(tx: Tx, versoes: Record<string, Record<string, n
 async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; cartao: CartaoDeFora }): Promise<Resultado> {
   const bs = new BancoServidor(p.sessao.claims.escritorio_id)
   try {
-    await (deFora ? conferir : rodar)(tx, bs, p)
+    // Com ponto de retorno: o erro do banco não leva junto o cancelamento do cartão antigo.
+    await tx.savepoint((sp) => (deFora ? conferir : rodar)(sp as Tx, bs, p))
   } catch (e) {
+    if (desfeitaPeloBanco(e) || passouDoTeto(e)) throw e
     if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))
     // Ninguém mais pode aprovar: o cartão antigo fica cancelado e a recusa diz o que fazer.
     return pedirAprovacao(tx, p, e, bs).catch((x: unknown) => {

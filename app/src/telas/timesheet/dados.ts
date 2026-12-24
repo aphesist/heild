@@ -112,6 +112,8 @@ export interface LinhaRent {
   honorario?: number | null
   variaveis: number
   custo: number
+  /** O custo-hora que entrou em `custo`; ausente quando há um por pacote e a linha junta os dois. */
+  custoHora?: number
   margem?: number
   pct?: number
   porSetor: { nome: string; h: number }[]
@@ -231,7 +233,9 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       const temHon = fs.some((f) => f.honorario != null)
       const honorario = temHon ? fs.reduce((t, f) => t + (f.honorario ?? 0), 0) : null
       const variaveis = fs.reduce((t, f) => t + f.variaveis, 0)
-      const custo = fs.reduce((t, f) => t + (f.horas - (soMedidas ? f.horas_estimadas : 0)) * (f.pacote === 'bpo' ? custoBpo : custoHora), 0) + variaveis
+      // Mês fechado não muda: vale o custo-hora fotografado, não o definido depois.
+      const custo = fs.reduce((t, f) => t + (f.horas - (soMedidas ? f.horas_estimadas : 0)) * f.custo_hora, 0) + variaveis
+      const fotografados = [...new Set(fs.map((f) => f.custo_hora))]
       const margem = honorario != null ? honorario - custo : undefined
       return {
         cliente_id: cid,
@@ -241,6 +245,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
         honorario,
         variaveis,
         custo,
+        custoHora: fotografados.length === 1 ? fotografados[0] : undefined,
         margem,
         pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
         porSetor: fs.map((f) => ({ nome: f.pacote === 'bpo' ? 'BPO' : 'Contábil', h: f.horas })),
@@ -276,6 +281,7 @@ export function rentabilidadeDe(ts: Ts, competencia: string, pacote: PacoteFiltr
       honorario,
       variaveis,
       custo,
+      custoHora: custoBpo === custoHora || !minBpo ? custoHora : minBpo === min ? custoBpo : undefined,
       margem,
       pct: honorario ? ((margem ?? 0) / honorario) * 100 : undefined,
       porSetor: agrupar(doCli, (s) => nomeSetor(s.setor_id), duracaoMin).map((x) => ({ nome: x.nome, h: Math.round((x.v / 60) * 10) / 10 })),

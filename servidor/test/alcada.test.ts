@@ -202,12 +202,42 @@ describe('decidir', () => {
     }
   })
 
+  it('ninguém da lista tem mais a alçada: não aprova, mas recusa, e o cartão não fica parado', async () => {
+    const c = await pedir('u3', contabil, { titulo: 'Sem aprovador' })
+    await com(
+      () => banco()`update vinculo_setor set arquivado_em = now() where escritorio_id = ${E} and usuario_id = 'u2' and setor_id = 'contabil'`,
+      () => banco()`update vinculo_setor set arquivado_em = null where escritorio_id = ${E} and usuario_id = 'u2' and setor_id = 'contabil'`,
+      async () => {
+        const r = await decidir('u2', String(c.id))
+        expect([r.status, r.corpo.codigo]).toEqual([403, 'NEGADO'])
+        // O Administrador ainda pode: a recusa também é dele.
+        expect((await decidir('u2', String(c.id), { decisao: 'recusado' })).status).toBe(403)
+        expect((await cartao(String(c.id))).status).toBe('pendente')
+        // Sem ninguém da lista com a alçada, quem está nela tira o cartão da fila.
+        await com(
+          () => banco()`update usuario set papel = 'gestor' where escritorio_id = ${E} and id = 'u1'`,
+          () => banco()`update usuario set papel = 'administrador' where escritorio_id = ${E} and id = 'u1'`,
+          async () => {
+            expect((await decidir('u2', String(c.id))).status).toBe(403)
+            expect((await decidir('u2', String(c.id), { decisao: 'recusado' })).status).toBe(200)
+          },
+        )
+      },
+    )
+    expect(await cartao(String(c.id))).toMatchObject({ status: 'recusado', decidido_por: 'u2' })
+    expect((await tarefa(contabil)).titulo).not.toBe('Sem aprovador')
+  })
+
   it('quem pediu foi arquivado, ou o vínculo dele: aprovar não executa, recusar sim', async () => {
     const c = await pedir('u3', contabil, { titulo: 'Pedinte arquivado' })
     await com(
       () => banco()`update vinculo_setor set arquivado_em = now() where escritorio_id = ${E} and id = 'vs-alcada-u3'`,
       () => banco()`update vinculo_setor set arquivado_em = null where escritorio_id = ${E} and id = 'vs-alcada-u3'`,
-      async () => expect((await decidir('u1', String(c.id))).corpo.codigo).toBe('SEM_SETOR'),
+      async () => {
+        const r = (await decidir('u1', String(c.id))).corpo
+        // A recusa é da conta de quem pediu, e diz isso: quem lê é o Administrador, que tem o setor.
+        expect([r.codigo, r.mensagem]).toEqual(['SEM_SETOR', 'Quem pediu não tem mais acesso a isto: o cartão não executa. Recuse e peça de novo.'])
+      },
     )
     await com(
       () => banco()`update usuario set arquivado_em = now() where escritorio_id = ${E} and id = 'u3'`,

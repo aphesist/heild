@@ -262,8 +262,8 @@ describe('o que a tela pede ao servidor', () => {
     // O que já foi definido para o mês fechado não se altera nem se apaga pela API.
     const [linha] = await banco()`select id from custo_hora where escritorio_id = 'esc-horizonte' and competencia = '2026-11' limit 1`
     const sessaoApi = { sub: 'h-u1', escritorio_id: 'esc-horizonte' }
-    await expect(noEscritorio(sqlApi(), sessaoApi, (tx: Tx) => tx`update custo_hora set valor = 1 where id = ${linha.id}`)).rejects.toThrow(/está fechada/)
-    await expect(noEscritorio(sqlApi(), sessaoApi, (tx: Tx) => tx`delete from custo_hora where id = ${linha.id}`)).rejects.toThrow(/está fechada|permission denied/)
+    await expect(noEscritorio(sqlApi(), sessaoApi, (tx: Tx) => tx`update custo_hora set valor = 1 where id = ${linha.id}`)).rejects.toThrow(/já foi usado num mês fechado/)
+    await expect(noEscritorio(sqlApi(), sessaoApi, (tx: Tx) => tx`delete from custo_hora where id = ${linha.id}`)).rejects.toThrow(/já foi usado num mês fechado|permission denied/)
   })
 
   it('a tarefa do core pode ficar como não medida', async () => {

@@ -32,6 +32,11 @@ describe('aplicar no projeto Supabase novo', () => {
     const ultima = mandados.findLastIndex((m) => m.includes('insert into heild_interno.migracao'))
     expect(r.faltam.length).toBeGreaterThan(0)
     expect(mandados.indexOf(TROCAR_MARCA)).toBeGreaterThan(ultima)
+    // Sem a opção, a marca de demonstração volta a falso: um projeto marcado uma vez não fica marcado.
+    const marcas = () => mandados.filter((m) => m.startsWith('insert into heild_interno.ambiente'))
+    expect(marcas()).toEqual([expect.stringContaining('values (false) on conflict (unico) do update')])
+    await aplicarProjetoHttp({ ref, confirmar: ref, senhaApi: 'x'.repeat(30), aplicar: true, demonstracao: true, dizer: () => {}, consulta })
+    expect(marcas()[1]).toContain('values (true) on conflict (unico) do update')
   })
 
   it('roda só com a conexão do projeto: não pede as variáveis da API', async () => {

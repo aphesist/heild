@@ -772,11 +772,15 @@ describe('segunda revisão: cada processo grava só o que é dele', () => {
     const sessao = (dia: string) => `insert into sessao_trabalho (escritorio_id, ator_tipo, ator_id, usuario_dono_id, setor_id, rotulo, origem, inicio, fim, confianca, pacote) select '${s.esc}', 'pessoa', 'u-admin', 'u-admin', id, 'x', 'manual', '${dia}T12:00:00Z', '${dia}T13:00:00Z', 'confirmada', 'contabil' from setor where escritorio_id = '${s.esc}' order by id limit 1`
     // Postos pelo dono do banco, que a trava não alcança: é o que há para mudar no mês fechado.
     await sql.unsafe(custo('2025-03'))
+    // Mês aberto anterior: a definição dele continua em vigor no fechado.
+    await sql.unsafe(custo('2025-01'))
     await sql.unsafe(sessao('2025-03-10'))
     for (const [i, papel] of [PAPEL_ESCRITA, PAPEL_WORKER].entries()) {
       for (const texto of [
         `update custo_hora set valor = 60 where competencia = '2025-03'`,
         `delete from custo_hora where competencia = '2025-03'`,
+        `update custo_hora set valor = 60 where competencia = '2025-01'`,
+        `delete from custo_hora where competencia = '2025-01'`,
         sessao(`2025-03-1${i + 1}`),
         `update sessao_trabalho set rotulo = 'y' where inicio = '2025-03-10T12:00:00Z'`,
         `delete from sessao_trabalho where inicio = '2025-03-10T12:00:00Z'`,
