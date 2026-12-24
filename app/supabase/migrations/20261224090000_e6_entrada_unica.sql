@@ -4,26 +4,34 @@
 -- 1. Conversa -----------------------------------------------------------------------------
 -- `pessoa_nome` é o nome de quem fala do outro lado, para a equipe. `religada` diz que a conversa já foi de outro
 -- cliente: o que se escreveu antes não é de quem está ligado a ela agora. `pessoa_nome_cliente` é o nome que pode
--- chegar a um login do cliente (seção 2), e nulo na dúvida. As três são do banco; quem grava a linha não as escolhe.
+-- chegar a um login do cliente (seção 2), e nulo na dúvida. `transferida_de` é a conversa de onde esta veio por
+-- transferência: o histórico segue por ela, e não por `motivo_resolucao`, que a reabertura da antiga zera. As quatro
+-- são do banco; quem grava a linha não as escolhe.
 alter table public.conversa
   add column pessoa_nome text,
   add column pessoa_nome_cliente text,
+  add column transferida_de text,
   add column religada boolean not null default false;
+create index conversa_transferida_de on public.conversa (escritorio_id, transferida_de) where transferida_de is not null;
+
+-- O elo das de antes: a antiga ainda diz que foi transferida ou, se já reabriu, o evento da transferência diz para qual.
+update public.conversa c set transferida_de = c.conversa_anterior_id from public.conversa a
+where a.escritorio_id = c.escritorio_id and a.id = c.conversa_anterior_id and (a.motivo_resolucao = 'transferida' or exists (
+  select 1 from public.evento v where v.escritorio_id = a.escritorio_id and v.nome = 'conversa.transferir' and v.resultado = 'ok' and v.resultado_ref = a.id and v.argumentos_resumo->>'conversa_nova_id' = c.id));
 
 -- As religadas de antes se reconhecem pelo registro de eventos (`de` e `para`) e pela mensagem que guarda outro
 -- cliente. Religar leva junto as que foram transferidas até ela, e a que nasce da religada por transferência herda a
 -- marca: vale para a cadeia inteira. A troca feita por fora das ferramentas do CRM, antes desta migração, pode não
 -- ter deixado nenhum sinal.
 with recursive religadas as (
-  select c.escritorio_id, c.id, c.conversa_anterior_id, c.motivo_resolucao from public.conversa c
+  select c.escritorio_id, c.id, c.transferida_de from public.conversa c
   where exists (select 1 from public.evento v where v.escritorio_id = c.escritorio_id and v.nome = 'conversa.ligar_cliente' and v.resultado = 'ok' and v.resultado_ref = c.id
       and v.argumentos_resumo->>'de' is not null and v.argumentos_resumo->>'de' is distinct from v.argumentos_resumo->>'para')
     or exists (select 1 from public.mensagem m left join public.cliente a on a.escritorio_id = m.escritorio_id and a.id = m.extras->>'cliente_id'
       where m.escritorio_id = c.escritorio_id and m.conversa_id = c.id
         and (m.extras ? 'cliente_anterior_id' or (m.extras->>'cliente_id' is distinct from c.cliente_id and m.extras->>'cliente_id' is not null and a.fundido_em is distinct from c.cliente_id)))
   union
-  select v.escritorio_id, v.id, v.conversa_anterior_id, v.motivo_resolucao from religadas r join public.conversa v on v.escritorio_id = r.escritorio_id
-    and ((v.id = r.conversa_anterior_id and v.motivo_resolucao = 'transferida') or (v.conversa_anterior_id = r.id and r.motivo_resolucao = 'transferida'))
+  select v.escritorio_id, v.id, v.transferida_de from religadas r join public.conversa v on v.escritorio_id = r.escritorio_id and (v.id = r.transferida_de or v.transferida_de = r.id)
 )
 update public.conversa c set religada = true from religadas r where c.escritorio_id = r.escritorio_id and c.id = r.id;
 
@@ -106,11 +114,13 @@ create or replace function public.conversa_de_quem_e() returns trigger
 language plpgsql as $$
 begin
   if tg_op = 'UPDATE' then
+    new.transferida_de := old.transferida_de;
     -- Fundir dois cadastros da mesma empresa leva a conversa junto, e não a religa: `cliente_saiu` roda depois de `fundido_em`.
     new.religada := old.religada or (old.cliente_id is not null and new.cliente_id is distinct from old.cliente_id
       and not exists (select 1 from public.cliente a where a.escritorio_id = old.escritorio_id and a.id = old.cliente_id and a.fundido_em = new.cliente_id));
   elsif not heild.em_restauracao() then
-    new.religada := exists (select 1 from public.conversa v where v.escritorio_id = new.escritorio_id and v.id = new.conversa_anterior_id and v.motivo_resolucao = 'transferida' and v.religada);
+    new.transferida_de := (select v.id from public.conversa v where v.escritorio_id = new.escritorio_id and v.id = new.conversa_anterior_id and v.motivo_resolucao = 'transferida');
+    new.religada := exists (select 1 from public.conversa v where v.escritorio_id = new.escritorio_id and v.id = new.transferida_de and v.religada);
   end if;
   new.religada := coalesce(new.religada, false);
   -- Na restauração da demonstração, o que veio na cópia fica; o que ela não tinha se preenche.

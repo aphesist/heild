@@ -773,6 +773,7 @@ O aviso é refeito do registro de eventos. Isso protege contra o cartão adulter
 | 9. `truncate` | Recusado em `mensagem` e `conversa`, também ao dono do banco. |
 | 10. Testes que faltavam | As mesmas sete situações, com o mesmo resultado esperado, rodam no WhatsApp, no e-mail e no app: status, responsável e quem é avisado. |
 | 11. `temBasePropria` | Só conta a aprovação cujo hash é o do texto que está lá. |
+| Da releitura do #68: o histórico da transferida sumia quando a antiga reabria | A cadeia dependia de `motivo_resolucao`, que a reabertura zera. Agora o elo é a coluna `conversa.transferida_de`, na que nasceu da transferência: o banco a calcula, e ela não muda. O histórico, a mensagem que segue para a sucessora, o aviso do integrante e a sincronização usam o elo. A antiga continua encerrada como `transferida`. A migração refaz o elo das de antes, também o que já tinha se rompido, pelo evento da transferência. |
 
 ### O nome do contato que o cliente lê
 
@@ -800,6 +801,7 @@ A diferença é de propósito, decidida pela coordenação:
 - **O hash da pergunta frequente não tem chave:** o papel do worker no banco consegue trocar o texto e recalcular o hash. Fica na condição da prova de origem, com a BE-E4A.
 - **`identidade.confirmar` e o nome confirmado** saem do registro de eventos. O papel do worker consegue gravar um evento em nome de quem gere, e o endereço ou o nome passa por confirmado. Mesma condição.
 - **A migração regrava todas as conversas e mensagens numa transação só,** e tudo desce de novo na sincronização seguinte. Em banco grande, o preenchimento tem de ser feito por lotes antes de aplicar.
+- **Transferência feita antes, pela porta genérica da tela, sem motivo nem evento,** não ganha o elo. A sincronização continua lendo o histórico dela pela regra de antes.
 - **Contato e nome confirmados antes** só são reconhecidos pelo registro de eventos. Sem registro, o cliente fica sem o nome até alguém da equipe confirmar.
 
 ### `CARTAO_SEM_SELO` no CI do #68
@@ -839,6 +841,7 @@ Cada uma das 35 correções foi retirada, uma por vez, e o teste dela caiu.
 
 - **Abrir o anexo antes de aprovar** (condição antes do piloto, pela coordenação): o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
 - **O botão do interesse** na tela de Serviços do cliente é da BE-SYNC.
+- **Responder pelo app e marcar como lida: condição do piloto, no PR seguinte desta trilha.** Hoje, com a porta genérica fechada (fora da demonstração), a equipe recebe a mensagem que o cliente escreve pelo app e não consegue responder por ele: `conversa.responder` recusa com `CANAL_DESLIGADO`. Também não há ferramenta que zere `naoLidas`. O PR seguinte traz: `conversa.responder` na conversa do app, que grava a mensagem do escritório com as mesmas regras das outras (do integrante, cartão e selo; cliente arquivado e endereço, as mesmas recusas), e uma ferramenta para marcar como lida. Ficou fora deste PR porque é ferramenta nova, com cartão e selo, e pede leitura própria.
 
 ## Decisões da coordenação já aplicadas
 
@@ -886,6 +889,7 @@ Segui com estas decisões para não parar:
 
 ## O que falta
 
+- **Responder pelo app e marcar como lida** ("O que ficou para depois" do segundo PR): condição do piloto.
 - **Prova de origem na saída pelo cofre**, com a BE-E4A: condição para ligar um provedor de verdade (seção "Nona leitura do delta").
 
 **Depende de outra trilha**
@@ -941,7 +945,7 @@ Segui com estas decisões para não parar:
 - `pacotes/processos/src/fila.ts` (BE-E4A): a mensagem de quem esqueceu de publicar cita também a publicação do CRM.
 - `servidor/contratos/*`: gerados pelo script.
 - Segundo PR: `servidor/src/executor/executor.ts` (a chamada da entrada única); `app/src/nucleo/permissoes/decisao.ts`, `leitura.ts` e `regras-leitura.ts`, `app/src/nucleo/modelo/entidades.ts`, `app/src/nucleo/mapeadores/index.ts`, `app/src/ambiente/aprovacoes.tsx` e `cartoes-aprovacao.ts` (o cartão que segue a conversa e o nome da pessoa); `app/src/cliente/conversa.tsx` (o aviso em dobro); `pacotes/dominio/src/index.ts` (o catálogo de serviços extras e `quemPodeAprovar`); em `pacotes/integrantes`, `src/base-perguntas.ts`, `src/setores/atendimento.ts` e `src/texto-com-dado.ts`.
-- Leitura do #91: `app/src/nucleo/permissoes/leitura.ts` (`projetarParaOCliente` recebe também quem lê), `perfil.ts` (`papeis` em `pessoa_cliente`) e `regras-leitura.ts`; `app/src/nucleo/modelo/entidades.ts`; `servidor/src/executor/cliente.ts` (a mensagem do app é da pessoa do login) e `sincronizar.ts` (`papeis` no resumo do acesso). Da B2, `pacotes/processos/src/motor/envio.ts` e `src/index.ts` (`hashDaResposta` mora lá); da B3, `src/setores/atendimento.ts` a reexporta.
+- Leitura do #91: `app/src/nucleo/permissoes/leitura.ts` (`projetarParaOCliente` recebe também quem lê), `perfil.ts` (`papeis` em `pessoa_cliente`) e `regras-leitura.ts`; `app/src/nucleo/modelo/entidades.ts`; `servidor/src/executor/cliente.ts` (a mensagem do app é da pessoa do login) e `sincronizar.ts` (`papeis` no resumo do acesso e o elo da transferência). Da B2, `pacotes/processos/src/motor/envio.ts` e `src/index.ts` (`hashDaResposta` mora lá); da B3, `src/setores/atendimento.ts` a reexporta.
 - Migração `20261224090000_e6_entrada_unica.sql`: colunas em `conversa`, `mensagem`, `contato_cliente` e `cartao_aprovacao`, as tabelas `interesse_servico` e `pessoa_nome_confirmado`, a função `identidade_chave` e gatilhos em `conversa`, `mensagem`, `pessoa`, `contato_cliente` e `evento`.
 - Migração `20261223220000_e6_crm.sql`: tabelas novas, colunas em `identidade`, `conversa` e `mensagem`, e dois gatilhos em tabelas da fundação: um em `documento`, descrito abaixo, e `saiu` em `cliente`, que ao arquivar ou fundir cancela a fila e, ao fundir, leva contatos e conversas.
 - **Troca de dono em lote (interessa à BE-E2):** ao religar a conversa, o CRM põe `cliente_id = null` em `documento`, por `update` direto, nos que vieram pelas mensagens dela e eram do cliente anterior. A marca fica na mensagem (`extras.conversa_em_duvida` e `cliente_anterior_id`), não no documento. `conversa.confirmar_documento` põe o dono de volta, um por vez.

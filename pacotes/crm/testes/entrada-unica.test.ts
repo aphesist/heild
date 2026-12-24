@@ -108,6 +108,8 @@ describe('a mensagem do cliente que chega pelo app', () => {
     const { r, ids } = await outra(c, id, 'resolvida', 2)
     expect((await sql`select distinct conversa_id from mensagem where id = any(${ids})`).map((x) => x.conversa_id)).toEqual([dois])
     expect(await Promise.all([id, um, dois].map(async (x) => { const v = await lerCv(x); return [v.setor_id, v.status, v.motivo_resolucao] }))).toEqual([['gestao_atendimento', 'resolvida', 'transferida'], ['dp', 'resolvida', 'transferida'], ['fiscal', expect.stringMatching(/^(nova|em_atendimento)$/), null]])
+    // O histórico da que continua segue inteiro, para quem a atende.
+    expect((await ok(m, c.esc, 'u-fiscal', 'conversa.obter', { conversa_id: dois })).conversas).toEqual([dois, um, id])
     expect(r).toMatchObject({ reaberta: false, conversa: { id: dois }, conversas: [{ id }, { id: dois }], mensagens: [{ conversa_id: dois }, { conversa_id: dois }] })
     expect((await lerCv(dois)).extras.tela).toMatchObject({ previa: 'Marina: Mais uma.', naoLidas: 2 })
     expect(await avisos(c)).toMatchObject([{ titulo: 'Mensagem nova na conversa', destinatario_ids: ['u-fiscal'], setor_id: 'fiscal' }])

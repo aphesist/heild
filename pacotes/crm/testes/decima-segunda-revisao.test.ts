@@ -260,6 +260,63 @@ describe('5. a marca de religada e a transferência', () => {
   })
 })
 
+describe('o elo da conversa transferida não depende do motivo, que a reabertura zera', () => {
+  const passar = async (c: C, id: string, setor: string) => String((await ok(m, c.esc, 'u-admin', 'conversa.transferir', { conversa_ids: [id], setor })).transferidas[0].conversa_id)
+  const historico = async (c: C, id: string) => (await ok(m, c.esc, 'u-admin', 'conversa.obter', { conversa_id: id })).conversas as string[]
+  it('reaberta a antiga, a que continua dela segue com o histórico inteiro; quem grava a linha não mexe no elo', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const dois = await passar(c, v.id, 'dp')
+    const tres = await passar(c, dois, 'fiscal')
+    await sql`update conversa set status = 'em_atendimento', motivo_resolucao = null, resolvida_em = null, transferida_de = null where id = any(${[v.id, dois]})`
+    expect(await historico(c, tres)).toEqual([tres, dois, v.id])
+    expect((await ok(m, c.esc, 'u-admin', 'mensagem.listar', { conversa_id: tres })).linhas.map((x: { corpo: string }) => x.corpo)).toContain('oi')
+    await sql`update conversa set transferida_de = ${v.id} where id = ${tres}`
+    expect((await lerCv(tres)).transferida_de).toBe(dois)
+  })
+  it('a mensagem do app escrita na antiga, com o motivo já perdido, vai para a que continua, e a antiga volta a dizer que foi transferida', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const dois = await passar(c, v.id, 'dp')
+    await sql`update conversa set status = 'nova', motivo_resolucao = null, resolvida_em = null where id = ${v.id}`
+    await comEscritorio(m.sql, c.esc, async (tx) => {
+      const id = randomUUID()
+      await tx`select set_config('heild.mensagem_do_crm', ${id}, true)`
+      await tx`insert into mensagem (escritorio_id, id, conversa_id, direcao, canal, autor_tipo, corpo) values (${c.esc}, ${id}, ${v.id}, 'entrada', 'chat_app', 'pessoa', 'Continuo por aqui.')`
+      expect(await chegouPeloApp(tx, { conversa_id: v.id, mensagem_ids: [id], antes: { status: 'resolvida' } })).toMatchObject({ conversa: { id: dois } })
+    })
+    expect(await lerCv(v.id)).toMatchObject({ status: 'resolvida', motivo_resolucao: 'transferida' })
+    expect(await historico(c, dois)).toEqual([dois, v.id])
+    expect((await ok(m, c.esc, 'u-admin', 'mensagem.listar', { conversa_id: dois })).linhas.map((x: { corpo: string }) => x.corpo)).toEqual(['Continuo por aqui.', 'oi'])
+  })
+  it('a que veio depois de uma encerrada, sem transferência, não puxa o histórico dela', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    await ok(m, c.esc, 'u-admin', 'conversa.resolver', { conversa_id: v.id })
+    const id = randomUUID()
+    await sql`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, conversa_anterior_id, transferida_de, ultima_mensagem_em) values (${c.esc}, ${id}, 'dp', 'nova', 'c-1', 'whatsapp', ${v.id}, ${v.id}, now())`
+    expect((await lerCv(id)).transferida_de).toBeNull()
+    expect(await historico(c, id)).toEqual([id])
+  })
+  it('a migração refaz o elo das de antes, também o que a reabertura já tinha rompido, e só esses', async () => {
+    const c = await cenario()
+    const [a, b, d] = [await conversa(c), await conversa(c), await conversa(c)]
+    const [a2, b2] = [await passar(c, a.id, 'dp'), await passar(c, b.id, 'dp')]
+    const d2 = randomUUID()
+    const texto = await readFile(new URL('../../../app/supabase/migrations/20261224090000_e6_entrada_unica.sql', import.meta.url), 'utf8')
+    const refazer = texto.match(/update public\.conversa c set transferida_de = c\.conversa_anterior_id[\s\S]*?;/)![0]
+    await sql.begin(async (t) => {
+      await t`set local session_replication_role = replica`
+      await t`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, conversa_anterior_id, ultima_mensagem_em) values (${c.esc}, ${d2}, 'dp', 'nova', 'c-1', 'whatsapp', ${d.id}, now())`
+      await t`update conversa set transferida_de = null where escritorio_id = ${c.esc}`
+      await t`update conversa set status = 'nova', motivo_resolucao = null where id = ${b.id}`
+      await t.unsafe(refazer)
+      const l = await t`select id, transferida_de from conversa where escritorio_id = ${c.esc} and transferida_de is not null`
+      expect(Object.fromEntries(l.map((x) => [x.id, x.transferida_de]))).toEqual({ [a2]: a.id, [b2]: b.id })
+    })
+  })
+})
+
 describe('6. o cartão que ninguém conseguia decidir', () => {
   it('transferida a conversa, o pedido do integrante cai com o motivo, e alguém que abre a nova fica sabendo', async () => {
     const c = await cenario()

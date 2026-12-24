@@ -283,6 +283,8 @@ export interface Conversa extends Registro {
   etiquetas: string[]
   resumo?: string
   conversa_anterior_id?: Id | null
+  /** De onde esta veio por transferência. Só no servidor, e é o banco que a grava. */
+  transferida_de?: Id | null
   ultima_mensagem_em: DataHora
 }
 

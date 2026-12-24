@@ -16,8 +16,8 @@ export async function voltarAoAtendimento(tx: Tx, c: Conversa): Promise<Conversa
  */
 export async function seguirTransferencia(tx: Tx, c: Conversa): Promise<Conversa> {
   let atual = c
-  for (let n = 0; n < 20 && atual.status === 'resolvida' && atual.motivo_resolucao === 'transferida'; n++) {
-    const [s] = await tx`select * from conversa where conversa_anterior_id = ${atual.id} order by criado_em desc, id desc limit 1 for update`
+  for (let n = 0; n < 20 && atual.status === 'resolvida'; n++) {
+    const [s] = await tx`select * from conversa where transferida_de = ${atual.id} order by criado_em desc, id desc limit 1 for update`
     if (!s) break
     atual = s as unknown as Conversa
   }
@@ -67,8 +67,8 @@ export async function chegouPeloApp(tx: Tx, p: { conversa_id: string; mensagem_i
   const conversas: Linha[] = []
   let mensagens: Linha[] = []
   if (levou) {
-    // A transferida continua encerrada, ainda que o pedido tenha tentado reabri-la.
-    const [a] = await tx`update conversa set status = 'resolvida', resolvida_em = coalesce(resolvida_em, now()) where id = ${escrita.id} returning *`
+    // A transferida continua encerrada, e como transferida, ainda que o pedido tenha tentado reabri-la.
+    const [a] = await tx`update conversa set status = 'resolvida', motivo_resolucao = 'transferida', resolvida_em = coalesce(resolvida_em, now()) where id = ${escrita.id} returning *`
     conversas.push(a!)
     for (const id of p.mensagem_ids) {
       await liberarMudanca(tx, id)

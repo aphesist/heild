@@ -129,10 +129,10 @@ export const semProva = (extras: unknown) => {
   return x.remetente_nao_confirmado === true && !x.remetente_confirmado
 }
 
-/** A conversa e as que foram transferidas até chegar nela (o histórico segue; o de antes de resolvida, não), como `cadeia`. */
+/** A conversa e as que foram transferidas até chegar nela (o histórico segue; o de antes de resolvida, não), como `cadeia`. O elo é próprio (`transferida_de`): não se perde se a antiga reabrir. */
 export const comCadeia = (tx: Tx, conversa: ReturnType<Tx>) => tx`with recursive cadeia as (
-    select v.id, v.conversa_anterior_id, 0 as n from conversa v where v.id = ${conversa}
-    union all select a.id, a.conversa_anterior_id, k.n + 1 from cadeia k join conversa a on a.id = k.conversa_anterior_id and a.escritorio_id = escritorio_atual() and a.motivo_resolucao = 'transferida' where k.n < 20
+    select v.id, v.transferida_de, 0 as n from conversa v where v.id = ${conversa}
+    union all select a.id, a.transferida_de, k.n + 1 from cadeia k join conversa a on a.id = k.transferida_de and a.escritorio_id = escritorio_atual() where k.n < 20
   )`
 
 /**

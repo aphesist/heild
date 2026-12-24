@@ -34,8 +34,8 @@ const AVISO = 'Aviso do escritório'
 /** A conversa em que se fala agora: a mesma, a que nasceu dela por transferência, ou (só o aviso) outra. */
 async function ondeFalar(tx: Tx, id: string, aviso: boolean): Promise<{ conversa: Conversa; canal: Canal | null }> {
   let c = await lerConversa(tx, id)
-  for (let n = 0; aviso && n < 20 && c.status === 'resolvida' && c.motivo_resolucao === 'transferida'; n++) {
-    const [s] = await tx`select id from conversa where conversa_anterior_id = ${c.id} and arquivado_em is null order by criado_em desc limit 1`
+  for (let n = 0; aviso && n < 20 && c.status === 'resolvida'; n++) {
+    const [s] = await tx`select id from conversa where transferida_de = ${c.id} and arquivado_em is null order by criado_em desc limit 1`
     if (!s) break
     c = await lerConversa(tx, String(s.id))
   }
