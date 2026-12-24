@@ -79,6 +79,7 @@ Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação
 - **O que o integrante faz sem ninguém pedir na hora:** cobrar documentos, a pergunta do PIX e a renovação do certificado param no cartão. O aviso e o lembrete do lote do BPO seguem sozinhos, pelo escalonamento da empresa, e cada passo grava a mensagem. As provas são `sim-docs`, `sim-pix`, `certificado-30-dias`, `cliente-responde` e `direto:bpo.escalonar`, mais `trabalho-simulado-ctb016.cjs`.
 - **Texto sem mensagem:** a regra de build confere todo o `src/`, com os dados e a semente da demonstração. O que o histórico conta de antes de ela abrir aponta a mensagem (`cv8`, `cv12` a `cv18`), com o dia e o anexo conferidos.
 - **Financeiro na lista de Conversas:** antes a cobrança ficava gravada e a lista não a mostrava. A prova é `historico`, no `ao-cliente.cjs`.
+- **Uma fatura, um número:** o app do cliente e as fichas leem a cobrança do Financeiro (`telas/financeiro/faturas.ts`), e o "já paguei" e a contestação do app chegam nela. A prova é `scripts/fatura-unica.cjs`.
 - **Registro:** a mensagem a quem não tem conversa no CRM fica no evento `mensagem.enviar`, com destinatário, texto e anexos.
 - **Também corrigido:** o assunto da cobrança preserva nomes próprios ("extrato Inter", e não "extrato inter"); a lista de Provedor e saúde mostra 8 números e o resto em "Ver todos"; `qa-desfazer` prova o aviso "O envio voltou ao cartão" ao mudar a última pergunta aprovada, o ponto que faltava.
 

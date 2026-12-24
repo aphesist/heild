@@ -376,7 +376,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         </span>
       </div>
       {c.regua_pausa_motivo && <Nota tom="alerta">Régua pausada: {c.regua_pausa_motivo}. O pago informado não baixa: só o extrato ou o webhook confirmam.</Nota>}
-      {s === 'aguardando_confirmacao' && pode && <ConfirmarInformado fin={fin} c={c} />}
+      {(s === 'aguardando_confirmacao' || (s === 'em_acordo' && fin.informada(c))) && pode && <ConfirmarInformado fin={fin} c={c} />}
       <section className="flex flex-col gap-1.5">
         <h3 className="text-sm font-medium">Linhas (uma cobrança, serviços em linhas)</h3>
         <ul className="divide-border/70 flex flex-col divide-y text-sm">
@@ -471,10 +471,14 @@ function ConfirmarInformado({ fin, c }: { fin: Fin; c: Cobranca }) {
           size="sm"
           className="rounded-full"
           onClick={async () => {
-            if (!(await enviarDireto('cobranca.recibo', { titulo: 'Confirmar o pagamento e enviar o recibo?', acao: 'Confirmar e enviar', envio: envioRecibo(c, c.valor, rec.pago_em) }))) return
+            if (!(await enviarDireto('cobranca.recibo', { titulo: 'Confirmar o pagamento e enviar o recibo?', acao: 'Confirmar e enviar', envio: envioRecibo(c, rec.valor, rec.pago_em) }))) return
             executar(() => {
               repos.recebimentos.atualizar(rec.id, { situacao: 'confirmado', origem: 'conciliacao' }, { texto: `Pagamento informado confirmado no extrato por ${usuario.nome}` })
-              return repos.cobrancas.anotar(c.id, `Pagamento confirmado no extrato (${dataCurta(rec.pago_em)}); régua encerrada e recibo enviado`, { situacao: 'paga', paga_em: rec.pago_em, regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'recebimento.baixar' })
+              // No acordo, o que o cliente pagou foi a parcela; a fatura só fecha com a última.
+              const parcela = fin.parcelas.find((p) => p.id === rec.parcela_id)
+              if (parcela) repos.parcelas.atualizar(parcela.id, { situacao: 'paga' }, { texto: `Parcela ${parcela.numero} paga (informada no app e confirmada no extrato)` })
+              const restam = !!parcela && fin.parcelas.some((p) => p.cobranca_id === c.id && p.id !== parcela.id && p.situacao === 'aberta')
+              return repos.cobrancas.anotar(c.id, `Pagamento confirmado no extrato (${dataCurta(rec.pago_em)}); ${restam ? 'o acordo segue' : 'régua encerrada'} e recibo enviado`, { ...(restam ? {} : { situacao: 'paga' as const, paga_em: rec.pago_em }), regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'recebimento.baixar' })
             }, { sucesso: 'Baixado: o extrato confirmou o pagamento, e o recibo foi ao cliente.' })
           }}
         >
@@ -485,7 +489,7 @@ function ConfirmarInformado({ fin, c }: { fin: Fin; c: Cobranca }) {
           variant="outline"
           className="rounded-full"
           onClick={async () => {
-            if (!(await enviarDireto('cobranca.nao_localizado', { titulo: 'Avisar que o pagamento não foi localizado?', detalhe: 'A régua volta a correr.', acao: 'Avisar o cliente', envio: envioNaoLocalizado(c) }))) return
+            if (!(await enviarDireto('cobranca.nao_localizado', { titulo: 'Avisar que o pagamento não foi localizado?', detalhe: 'A régua volta a correr.', acao: 'Avisar o cliente', envio: envioNaoLocalizado(c, rec.valor) }))) return
             executar(() => {
               repos.recebimentos.atualizar(rec.id, { situacao: 'nao_localizado' }, { texto: 'Pagamento informado não localizado no extrato' })
               return repos.cobrancas.anotar(c.id, 'Pagamento não localizado: a régua retomou e o cliente recebeu "não localizamos seu pagamento"', { regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'recebimento.vincular' })

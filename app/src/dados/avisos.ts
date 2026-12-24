@@ -66,7 +66,7 @@ export const avisosIniciais: AvisoSistema[] = [
     detalhe: 'a régua manda a 2ª via hoje, às 09:00',
     quando: '07:00',
     lidoPor: [],
-    destino: { modulo: 'financeiro', aba: 'cobranca', fatura: 'f3' },
+    destino: { modulo: 'financeiro', aba: 'cobranca', fatura: 'cb-c3-11' },
   },
   {
     id: 'av8',

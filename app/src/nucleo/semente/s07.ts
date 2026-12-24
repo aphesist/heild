@@ -1,5 +1,5 @@
-// S07: Financeiro do escritório (09, 3.1). Os valores batem com os de src/dados/financeiro.ts
-// (Rentabilidade do Timesheet e app do cliente); o resto da carteira entra agregado no lote.
+// S07: Financeiro do escritório (09, 3.1). É a única fonte de fatura e de contrato da demonstração: o app do
+// cliente e as fichas leem as cobranças daqui; o resto da carteira entra agregado no lote.
 import { gruposDeNota, linhasDoContrato, notaDoGrupo, PROXIMA_COMPETENCIA, servicos as tabServicos } from '@/telas/financeiro/dominio'
 import type { Fotografia, Tabelas } from '../modelo/entidades'
 import type { Cobranca, ContratoHonorarios, ItemContrato, LinhaCobranca, PassoRegua, PoliticaFinanceira, ServicoContrato } from '../modelo/financeiro'
@@ -88,7 +88,7 @@ interface Molde {
   itens: [ServicoContrato, string, number, string?][]
 }
 
-const moldes: Molde[] = [
+export const moldes: Molde[] = [
   { id: 'ch-c5', cliente: 'c5', numero: 'CT-0388', versao: 4, desde: '2026-03', dia: 20, meio: 'pix_automatico', indice: 'IPCA', base: 3, decimo: true, retencoes: ['IRRF 1,5%', 'CSRF 4,65%'], centro: 'cc-contabil', itens: [['contabil', 'Contabilidade e Lucro Real', 7200, 'até 3 filiais'], ['fiscal', 'Fiscal (apurações e SPED)', 4100], ['dp', 'Folha', 3500, 'até 60 funcionários']] },
   { id: 'ch-c1', cliente: 'c1', numero: 'CT-0420', versao: 3, desde: '2026-01', dia: 20, meio: 'boleto', indice: 'INPC', base: 1, decimo: true, retencoes: ['IRRF 1,5%'], centro: 'cc-contabil', indicado: 'Sindicato da Indústria', itens: [['contabil', 'Contabilidade', 2900], ['fiscal', 'Fiscal', 2600, 'até 150 notas/mês'], ['dp', 'Folha', 2000, 'até 25 funcionários']] },
   { id: 'ch-c3', cliente: 'c3', numero: 'CT-0457', versao: 2, desde: '2025-05', dia: 15, meio: 'boleto', indice: 'IPCA', base: 5, decimo: true, retencoes: [], centro: 'cc-fiscal', faixa: '168 notas/mês nos últimos 3 meses (contrato: até 120)', itens: [['bpo_financeiro', 'BPO financeiro', 1380, 'até 500 lançamentos'], ['contabil', 'Contabilidade e Simples', 2200], ['fiscal', 'Fiscal e notas', 1400, 'até 120 notas/mês'], ['dp', 'Folha', 800, 'até 5 funcionários']] },
@@ -168,7 +168,13 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
         { id: 'cb-c1-11-a', tipo: 'avulso', descricao: 'Alteração contratual (entrada de sócio)', valor: 1200, codigo: '17.19', servico: 'societario', ref_id: 'sa-alteracao' },
         { id: 'cb-c1-11-r', tipo: 'reembolso', descricao: 'Reembolso: taxa da Junta', valor: 548.3, ref_id: 'da-junta' },
       ],
-      { regua_etapa: 'D-5' },
+      {
+        regua_etapa: 'D-5',
+        historico: [
+          { quando: '2026-11-01T06:10:00.000Z', texto: 'Cobrança gerada pelo lote: honorário, alteração contratual e reembolso da Junta' },
+          { quando: '2026-11-15T09:00:00.000Z', texto: 'Boleto enviado pelo WhatsApp a Rita Campos, com o lembrete D-5' },
+        ],
+      },
     ),
     cobranca('cb-c3-11', 'c3', '2026-11', '2026-11-15', [{ id: 'cb-c3-11-f', tipo: 'avulso', descricao: '48 notas acima da faixa em outubro', valor: 336, codigo: '17.19', servico: 'fiscal', ref_id: 'sa-faixa-c3' }], {
       regua_etapa: 'D+3',

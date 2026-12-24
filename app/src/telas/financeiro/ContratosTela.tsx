@@ -18,10 +18,9 @@ import { servicos as apis } from '@/servicos'
 import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
 import { REAJUSTE_DA_CARTEIRA } from './envios'
-import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
+import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloContrato, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
-const rotuloContrato: Record<ContratoHonorarios['situacao'], string> = { rascunho: 'rascunho', aguardando_assinatura: 'aguardando assinatura', ativo: 'vigente', suspenso: 'suspenso', encerrado: 'encerrado', cancelado: 'cancelado' }
 /** Margem atual do cliente na Rentabilidade do Timesheet (S06): horas medidas × custo-hora contra o honorário. */
 export const margemDe = (cliente: string) => rentabilidade.find((r) => r.cliente === cliente)?.serie.at(-1)
 

@@ -164,9 +164,9 @@ export const envioRecibo = (c: Cobranca, valor: number, data: string): Envio => 
   return { ...p, texto: `Oi, ${p.nome}! Recebemos o pagamento de ${brl(valor)} da ${c.numero}, em ${dataCurta(data)}. Segue o recibo.`, anexos: [{ nome: `Recibo ${c.numero}.pdf`, tipo: 'recibo' }] }
 }
 
-export const envioNaoLocalizado = (c: Cobranca): Envio => {
+export const envioNaoLocalizado = (c: Cobranca, valor = c.valor): Envio => {
   const p = para(c.cliente_id)
-  return { ...p, texto: `Oi, ${p.nome}! Não localizamos no extrato o pagamento da ${c.numero}, de ${brl(c.valor)}. Pode mandar o comprovante por aqui?` }
+  return { ...p, texto: `Oi, ${p.nome}! Não localizamos no extrato o pagamento da ${c.numero}, de ${brl(valor)}. Pode mandar o comprovante por aqui?` }
 }
 
 export function envioPixAutomatico(clienteId: string, valor: number, dia: number): Envio {

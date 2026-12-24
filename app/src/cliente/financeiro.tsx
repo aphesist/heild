@@ -1,54 +1,61 @@
 import { ArrowsClockwiseIcon, BarcodeIcon, CheckCircleIcon, FileTextIcon, PauseCircleIcon, QrCodeIcon, WalletIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useLoja, usePersistente } from '@/ambiente/loja'
+import { useLoja } from '@/ambiente/loja'
 import { EstadoErro, EstadoVazio, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { contratosDoCenario, faturasDoCenario, rotuloFatura, type Fatura } from '@/dados/financeiro'
+import type { Cobranca } from '@/nucleo/modelo/financeiro'
+import { comoAtor, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { plural } from '@/telas/financeiro/comum'
-import { ator, type Ctx } from './contexto'
+import { dataCurta, HOJE, mesesExtenso, rotuloCompetencia, rotuloContrato, rotuloSituacao, somarDias } from '@/telas/financeiro/dominio'
+import { depoisDeUteis, faturaAberta, segundaVia, useFaturas, visivelNoApp, type FaturaDoCliente } from '@/telas/financeiro/faturas'
+import { ator, ctxCliente, type Ctx } from './contexto'
 import { agoraTexto, brl, informeAnual } from './dados'
 import { useFinanceiroApp } from './estado'
 import { AreaTexto, BotaoCopiar, Bloco, Chip, Chips, Faixa, Folha, QrFicticio, Selo, TituloTela, type Tom } from './pecas'
 import { autorizarPixAutomatico, cancelarPixAutomatico } from './simulados'
 
 /**
- * S10-T08 · Financeiro com o escritório (09, 10.8; 06, 3.8 e ad. 21). As
- * mesmas faturas do Financeiro do escritório (S07): uma fatura por mês, os
- * serviços em linhas e uma NFS-e por serviço; status sem a palavra
+ * S10-T08 · Financeiro com o escritório (09, 10.8; 06, 3.8 e ad. 21). A
+ * mesma `cobranca` do Financeiro do escritório (S07), lida e gravada: uma
+ * fatura por mês, os serviços em linhas e uma NFS-e por serviço; o "já paguei"
+ * e a contestação chegam na fatura de lá. Status sem a palavra
  * "inadimplente"; pagar por Pix ou boleto (simulados), 2ª via com juros e
  * multa, "pago" informado, Pix Automático, contestação que vira tarefa do
  * Financeiro e pausa a régua, informe anual. Nada de margem, horas ou custo.
  */
 
-const tomFatura = (s: Fatura['situacao']): Tom => (s === 'paga' ? 'ok' : s === 'vencida' ? 'erro' : s === 'em_acordo' ? 'atencao' : 'neutro')
-
-/** 2ª via (09, 10.8): multa de 2% e juros de 1% ao mês, pro rata, com vencimento novo em 3 dias. */
-export const segundaVia = (f: Fatura) => {
-  const dias = f.diasAtraso ?? 5
-  const multa = Math.round(f.valor * 0.02 * 100) / 100
-  const juros = Math.round(((f.valor * 0.01) / 30) * dias * 100) / 100
-  return { multa, juros, total: Math.round((f.valor + multa + juros) * 100) / 100, vencimento: '21/11', dias }
-}
+const tomFatura = (s: FaturaDoCliente['situacao']): Tom => (s === 'paga' ? 'ok' : s === 'vencida' ? 'erro' : s === 'em_acordo' || s === 'paga_parcial' ? 'atencao' : 'neutro')
 
 export function Financeiro({ ctx }: { ctx: Ctx }) {
   const loja = useLoja()
-  // As mesmas faturas do Financeiro do escritório, com o que foi pago ou corrigido lá nesta sessão.
-  const [todas, setTodas] = usePersistente(`fin.faturas.${loja.estado.cenario}`, () => faturasDoCenario(loja.estado.cenario))
+  const { faturas, contrato, politica } = useFaturas(ctx.clienteId)
   const [estado, setEstado] = useFinanceiroApp(ctx.clienteId)
   const [filtro, setFiltro] = useState<'abertas' | 'todas'>('abertas')
-  const [pagar, setPagar] = useState<Fatura | null>(null)
-  const [contestar, setContestar] = useState<Fatura | null>(null)
+  const [pagar, setPagar] = useState<FaturaDoCliente | null>(null)
+  const [contestar, setContestar] = useState<FaturaDoCliente | null>(null)
   const [informe, setInforme] = useState(false)
   const [pixAuto, setPixAuto] = useState<'autorizar' | 'cancelar' | null>(null)
-  const contrato = contratosDoCenario(loja.estado.cenario).find((c) => c.cliente === ctx.clienteNome)
-  const minhas = todas.filter((f) => f.cliente === ctx.clienteNome)
-  const lista = minhas.filter((f) => filtro === 'todas' || (f.situacao !== 'paga' && f.situacao !== 'cancelada'))
-  const pixAtivo = estado.pixAutomatico?.situacao === 'ativo' || (contrato?.forma === 'pix_automatico' && estado.pixAutomatico?.situacao !== 'cancelado')
-  const mensal = contrato?.itens.reduce((t, i) => t + i.valor, 0) ?? 0
+  const minhas = faturas.filter(visivelNoApp)
+  const lista = minhas.filter((f) => filtro === 'todas' || faturaAberta(f))
+  const pixAtivo = estado.pixAutomatico?.situacao === 'ativo' || (contrato?.meio_pagamento === 'pix_automatico' && estado.pixAutomatico?.situacao !== 'cancelado')
+  const mensal = contrato?.total ?? 0
 
-  /** Anota na fatura do escritório (histórico e régua), para o Financeiro ver o mesmo. */
-  const anotar = (id: string, texto: string, patch: Partial<Fatura> = {}) => setTodas((l) => l.map((f) => (f.id === id ? { ...f, ...patch, historico: [...f.historico, { quando: agoraTexto(), texto }] } : f)))
+  /** Anota na fatura do escritório (histórico e régua), em nome da pessoa do cliente. */
+  const anotar = (id: string, texto: string, patch: Partial<Cobranca> = {}) => comoAtor(ctxCliente(ctx), () => repos.cobrancas.anotar(id, texto, patch, { semAutorizar: true }))
+  /** "Já paguei" não baixa: a régua espera o extrato confirmar. */
+  const informar = (f: FaturaDoCliente) => {
+    if (!f.aPagar) return
+    const falta = f.aPagar
+    const dias = politica?.prazo_pago_dias ?? 3
+    comoAtor(ctxCliente(ctx), () =>
+      repos.recebimentos.criar({ cobranca_id: f.id, parcela_id: falta.parcelaId ?? null, valor: falta.valor, pago_em: HOJE, meio: 'informado', tarifa: 0, pagador: `${ctx.contato.nome} (informado no app)`, origem: 'informado_pelo_cliente', situacao: 'informado' }, { semAutorizar: true }),
+    )
+    anotar(f.id, `${ctx.contato.nome} tocou em "já paguei" no app${falta.parcela ? ` (${falta.parcela})` : ''}: régua pausada por ${plural(dias, 'dia útil', 'dias úteis')} até o extrato confirmar`, { regua_pausada_ate: depoisDeUteis(dias), regua_pausa_motivo: 'o cliente informou "pago" no app' })
+    loja.avisar({ para: ['u1'], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: `${ctx.clienteNome} informou o pagamento da fatura ${f.competencia}`, detalhe: 'aguardando confirmação pelo extrato', destino: { modulo: 'financeiro', aba: 'cobranca', fatura: f.id } })
+    loja.registrar(ator(ctx), `Informou o pagamento da fatura ${f.competencia} (${ctx.clienteNome})`)
+    ctx.avisarApp('Anotado. A régua para; a baixa confirma quando o pagamento cair na conta do escritório.')
+  }
 
   if (!ctx.areas.includes('financeiro')) return <EstadoVazio icone={WalletIcon} titulo="Esta área não é do seu papel" descricao="Honorários e boletos do escritório ficam com o sócio e o financeiro da empresa." />
 
@@ -56,7 +63,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
     <div className="flex flex-col gap-4">
       <TituloTela voltar={() => ctx.ir('mais')}>Financeiro com o escritório</TituloTela>
       {contrato && (
-        <Bloco titulo="Contrato" acao={<Selo tom={contrato.situacao === 'reajuste_agendado' ? 'atencao' : 'ok'}>{contrato.situacao === 'reajuste_agendado' ? 'reajuste agendado' : 'vigente'}</Selo>}>
+        <Bloco titulo="Contrato" acao={<Selo tom={contrato.situacao === 'ativo' ? 'ok' : 'atencao'}>{rotuloContrato[contrato.situacao]}</Selo>}>
           <ul className="flex flex-col gap-1 text-sm">
             {contrato.itens.map((i) => (
               <li key={i.id} className="flex gap-2">
@@ -69,7 +76,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
             ))}
           </ul>
           <p className="text-muted-foreground text-xs">
-            Total {brl(mensal)} por mês · vence todo dia {contrato.vencimentoDia} · próximo reajuste em {contrato.dataBase} pelo {contrato.indice} · versão {contrato.versao} desde {contrato.vigenteDesde}
+            Total {brl(mensal)} por mês · vence todo dia {contrato.dia_vencimento}{contrato.indice !== 'sem reajuste' && ` · próximo reajuste em ${mesesExtenso[contrato.data_base - 1]} pelo ${contrato.indice}`} · versão {contrato.versao} desde {rotuloCompetencia(contrato.vigente_de)}
           </p>
         </Bloco>
       )}
@@ -111,31 +118,48 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
       </Chips>
       {lista.length === 0 && <EstadoVazio compacto icone={CheckCircleIcon} titulo={minhas.length ? 'Nada em aberto' : 'Nenhuma fatura neste ano'} descricao={minhas.length ? 'Tudo pago com o escritório.' : undefined} />}
       {lista.map((f) => {
-        const contestada = estado.contestadas[f.id]
-        const informada = estado.informadas.includes(f.id)
+        const contestada = f.contestacao
+        // No acordo a situação segue "em acordo"; o que o cliente informou foi a parcela.
+        const informada = f.informada && f.situacao !== 'paga'
         const via = estado.segundasVias[f.id]
         return (
           <Bloco
             key={f.id}
             id={`fatura-${f.id}`}
-            titulo={f.linhas ? `Fatura ${f.competencia}` : `Honorários ${f.competencia}`}
-            acao={<Selo tom={informada && f.situacao !== 'paga' ? 'info' : tomFatura(f.situacao)}>{informada && f.situacao !== 'paga' ? 'pagamento informado' : rotuloFatura[f.situacao]}</Selo>}
+            titulo={`Fatura ${f.competencia}`}
+            acao={<Selo tom={informada ? 'info' : tomFatura(f.situacao)}>{informada ? 'pagamento informado' : rotuloSituacao[f.situacao]}</Selo>}
           >
             <p className="text-sm">
-              {brl(f.valor)} · vence {f.vencimento}
+              {brl(f.valor)} · {f.situacao === 'vencida' || f.situacao === 'em_acordo' ? 'venceu' : 'vence'} {f.vencimento}
               {f.pagaEm ? ` · paga em ${f.pagaEm}` : ''}
             </p>
+            {f.parcelas.length > 1 && (
+              <ul className="flex flex-col gap-1 text-xs">
+                {f.parcelas.map((p) => (
+                  <li key={p.id} className="flex gap-2">
+                    <span className="min-w-0 flex-1">
+                      {p.numero}ª parcela · {p.situacao === 'paga' ? 'paga' : `vence ${dataCurta(p.vencimento)}`}
+                    </span>
+                    <span className="tabular-nums">{brl(p.valor)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {/* Um pagamento só no mês; os serviços em linhas e a nota de cada um (decisão de 8/11/2026). */}
-            {f.linhas && (
+            {f.linhas.length > 0 && (
               <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
                 {f.linhas.map((l) => {
-                  const nota = f.notas?.find((n) => n.servicos.includes(l.servico))
-                  const pausada = contestada && contestada.motivo.toLowerCase().includes(l.servico.split(' ')[0].toLowerCase())
+                  const pausada = contestada && contestada.motivo.toLowerCase().includes(l.descricao.split(' ')[0].toLowerCase())
                   return (
-                    <li key={l.servico} className="flex gap-2">
+                    <li key={l.id} className="flex gap-2">
                       <span className="min-w-0 flex-1">
-                        {l.servico}
-                        {nota && ` · NFS-e ${nota.numero}`}
+                        {l.descricao}
+                        {l.nota && (
+                          <>
+                            {' · '}
+                            <span className="whitespace-nowrap">NFS-e {l.nota}</span>
+                          </>
+                        )}
                         {pausada && ' · em espera'}
                       </span>
                       <span className="text-foreground tabular-nums">{brl(l.valor)}</span>
@@ -144,14 +168,13 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
                 })}
               </ul>
             )}
-            {!f.linhas && f.nfse === 'emitida' && <p className="text-muted-foreground text-xs">NFS-e emitida pelo escritório para este serviço.</p>}
             {contestada && (
               <Faixa tom="atencao" icone={<PauseCircleIcon weight="fill" />}>
-                {f.linhas && f.linhas.length > 1 ? 'Pausa parcial: o item contestado fica em espera; o resto segue a cobrança normal.' : 'Contestação em análise: a cobrança desta fatura está pausada.'} Motivo: “{contestada.motivo}” ({contestada.em}).
+                {f.linhas.length > 1 ? 'Pausa parcial: o item contestado fica em espera; o resto segue a cobrança normal.' : 'Contestação em análise: a cobrança desta fatura está pausada.'} Motivo: “{contestada.motivo}”. O escritório responde até {contestada.ate}.
               </Faixa>
             )}
             {via && <p className="text-xs">2ª via gerada em {via.em}: {brl(via.valor)}, vence {via.vencimento}.</p>}
-            {f.situacao !== 'paga' && f.situacao !== 'cancelada' && !ctx.leitura && (
+            {f.aPagar && !ctx.leitura && (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" className="rounded-full" onClick={() => setPagar(f)}>
                   Pagar
@@ -161,12 +184,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
                     size="sm"
                     variant="outline"
                     className="rounded-full"
-                    onClick={() => {
-                      setEstado((e) => ({ ...e, informadas: [...e.informadas, f.id] }))
-                      anotar(f.id, `${ctx.contato.nome} informou o pagamento pelo app (cobranca.pagamento.informado); a régua pausa até a conciliação`)
-                      loja.registrar(ator(ctx), `Informou o pagamento da fatura ${f.competencia} (${ctx.clienteNome})`)
-                      ctx.avisarApp('Anotado. A régua para; a baixa confirma quando o pagamento cair na conta do escritório.')
-                    }}
+                    onClick={() => informar(f)}
                   >
                     Já paguei
                   </Button>
@@ -187,7 +205,9 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
       </Button>
       <p className="text-muted-foreground text-xs">Um pagamento por mês. Cada serviço tem a sua NFS-e do escritório.</p>
 
-      {pagar && <FolhaPagar f={pagar} ctx={ctx} onFechar={() => setPagar(null)} onSegundaVia={(v) => {
+      {pagar?.aPagar && <FolhaPagar f={pagar} falta={pagar.aPagar} via={pagar.situacao === 'vencida' ? segundaVia(pagar, politica) : null} ctx={ctx} onFechar={() => setPagar(null)} onSegundaVia={(v) => {
+        // Pix e boleto da mesma 2ª via: uma anotação só.
+        if (estado.segundasVias[pagar.id]?.valor === v.total) return
         setEstado((e) => ({ ...e, segundasVias: { ...e.segundasVias, [pagar.id]: { valor: v.total, vencimento: v.vencimento, em: agoraTexto() } } }))
         anotar(pagar.id, `${ctx.contato.nome} gerou a 2ª via pelo app: ${brl(v.total)} com multa e juros, vence ${v.vencimento}`)
       }} />}
@@ -196,9 +216,8 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
           f={contestar}
           onFechar={() => setContestar(null)}
           onEnviar={(motivo) => {
-            const id = loja.criarTarefa({ codigo: 'FIN-011', titulo: `Contestação da fatura ${contestar.competencia}: ${motivo}`, cliente: ctx.clienteNome, setor: 'financeiro_escritorio', prazo: '20/11', status: 'a_fazer', origem: 'pedido_cliente', responsavel: { tipo: 'pessoa', nome: 'Fernanda Lima' } })
-            setEstado((e) => ({ ...e, contestadas: { ...e.contestadas, [contestar.id]: { motivo, em: agoraTexto(), tarefaId: id } } }))
-            anotar(contestar.id, `${ctx.contato.nome} contestou pelo app: “${motivo}”. Régua pausada até a resposta (FIN-011)`, { etapaRegua: 'pausada: contestação do cliente' })
+            loja.criarTarefa({ codigo: 'FIN-011', titulo: `Contestação da fatura ${contestar.competencia}: ${motivo}`, cliente: ctx.clienteNome, setor: 'financeiro_escritorio', prazo: '20/11', status: 'a_fazer', origem: 'pedido_cliente', responsavel: { tipo: 'pessoa', nome: 'Fernanda Lima' } })
+            anotar(contestar.id, `${ctx.contato.nome} contestou pelo app: “${motivo}”. Régua pausada até a resposta (FIN-011)`, { regua_pausada_ate: somarDias(HOJE, 10), regua_pausa_motivo: `contestação: ${motivo}` })
             loja.avisar({ para: ['u1'], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: `${ctx.clienteNome} contestou a fatura ${contestar.competencia}`, detalhe: `${ctx.contato.nome} pelo app · ${motivo.slice(0, 60)}`, destino: { modulo: 'financeiro', aba: 'cobranca', fatura: contestar.id } })
             loja.registrar(ator(ctx), `Contestou a fatura ${contestar.competencia} (${ctx.clienteNome}): ${motivo}`)
             ctx.avisarApp('Contestação enviada; a régua desta fatura pausa até a resposta.')
@@ -226,21 +245,20 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
   )
 }
 
-function FolhaPagar({ f, ctx, onFechar, onSegundaVia }: { f: Fatura; ctx: Ctx; onFechar: () => void; onSegundaVia: (v: ReturnType<typeof segundaVia>) => void }) {
+function FolhaPagar({ f, falta, via, ctx, onFechar, onSegundaVia }: { f: FaturaDoCliente; falta: NonNullable<FaturaDoCliente['aPagar']>; via: ReturnType<typeof segundaVia> | null; ctx: Ctx; onFechar: () => void; onSegundaVia: (v: ReturnType<typeof segundaVia>) => void }) {
   const [modo, setModo] = useState<'pix' | 'boleto'>('pix')
   const [pix, setPix] = useState<{ copia: string; fonte: string } | null>(null)
   const [boleto, setBoleto] = useState<{ linha: string; fonte: string } | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [carregando, setCarregando] = useState(false)
-  const via = f.situacao === 'vencida' ? segundaVia(f) : null
-  const valor = via?.total ?? f.valor
+  const valor = via?.total ?? falta.valor
   const gerar = (m: 'pix' | 'boleto') => {
     setCarregando(true)
     setErro(null)
     const p =
       m === 'pix'
-        ? servicos.pix.cobrar({ valor, descricao: `Honorários ${f.competencia} · ${ctx.clienteNome}` }).then((r) => setPix({ copia: r.dados.copia_e_cola, fonte: r.fonte }))
-        : servicos.bancos.emitirBoleto({ pagador: ctx.clienteNome, valor, vencimento: via?.vencimento ?? f.vencimento }).then((r) => setBoleto({ linha: r.dados.linha_digitavel, fonte: r.fonte }))
+        ? servicos.pix.cobrar({ valor, descricao: `Fatura ${f.competencia} · ${ctx.clienteNome}` }).then((r) => setPix({ copia: r.dados.copia_e_cola, fonte: r.fonte }))
+        : servicos.bancos.emitirBoleto({ pagador: ctx.clienteNome, valor, vencimento: via?.vencimento ?? falta.vencimento }).then((r) => setBoleto({ linha: r.dados.linha_digitavel, fonte: r.fonte }))
     p.then(() => {
       if (via) onSegundaVia(via)
     })
@@ -249,9 +267,14 @@ function FolhaPagar({ f, ctx, onFechar, onSegundaVia }: { f: Fatura; ctx: Ctx; o
   }
   return (
     <Folha titulo={`Pagar ${f.competencia}`} onFechar={onFechar}>
+      {falta.parcela && (
+        <p className="text-sm">
+          {falta.parcela.replace(/^o /, 'O ')}: {brl(falta.valor)}, vence {falta.vencimento}.
+        </p>
+      )}
       {via && (
         <div className="bg-sunken rounded-md px-3 py-2 text-xs">
-          <p className="font-medium">2ª via atualizada ({plural(via.dias, 'dia', 'dias')} de atraso)</p>
+          <p className="font-medium">2ª via atualizada ({plural(f.diasAtraso, 'dia', 'dias')} de atraso)</p>
           <p>
             Original {brl(f.valor)} + multa {brl(via.multa)} + juros {brl(via.juros)} = <strong className="font-medium">{brl(via.total)}</strong>, vence {via.vencimento}.
           </p>
@@ -304,7 +327,7 @@ function FolhaPagar({ f, ctx, onFechar, onSegundaVia }: { f: Fatura; ctx: Ctx; o
   )
 }
 
-function FolhaContestar({ f, onFechar, onEnviar }: { f: Fatura; onFechar: () => void; onEnviar: (motivo: string) => void }) {
+function FolhaContestar({ f, onFechar, onEnviar }: { f: FaturaDoCliente; onFechar: () => void; onEnviar: (motivo: string) => void }) {
   const [motivo, setMotivo] = useState('')
   return (
     <Folha
@@ -317,7 +340,7 @@ function FolhaContestar({ f, onFechar, onEnviar }: { f: Fatura; onFechar: () => 
       }
     >
       <p className="text-sm">Conte o que não confere. Vai para uma pessoa do Financeiro do escritório, e a cobrança desta fatura pausa até a resposta.</p>
-      {f.linhas && <p className="text-muted-foreground text-xs">Se for um serviço só (ex.: {f.linhas[0].servico}), cite o nome: o resto da fatura segue (pausa parcial).</p>}
+      {f.linhas.length > 1 && <p className="text-muted-foreground text-xs">Se for um serviço só (ex.: {f.linhas[0].descricao}), cite o nome: o resto da fatura segue (pausa parcial).</p>}
       <AreaTexto rotulo="Motivo" valor={motivo} onMudar={setMotivo} placeholder="Ex.: o serviço avulso de outubro já foi pago" />
     </Folha>
   )

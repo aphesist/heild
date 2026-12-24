@@ -7,7 +7,6 @@ import { CampoArea, CampoTexto } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BpoConta, BpoLote } from '@/nucleo/modelo/entidades'
-import type { Contexto } from '@/nucleo/permissoes'
 import { temBanco, useTabela } from '@/nucleo/react'
 import { garantirSementeBpo } from '@/nucleo/semente/s08'
 import { comoAtor, repos } from '@/nucleo/repositorios'
@@ -15,6 +14,7 @@ import { ErroServico, servicos } from '@/servicos'
 import { FluxoMensal } from '@/telas/financeiro/pecas'
 import { agoraBpo, aprovadoresPara, contaAberta, dataHora, diasAte, quando, useEmpresaBpo } from '@/telas/bpo/dados'
 import { Bloco, primeiroNome, TituloTela, type Ctx } from './ClienteApp'
+import { ctxCliente } from './contexto'
 import { concorda, plural } from '@/lib/plural'
 
 /*
@@ -44,9 +44,6 @@ export function useLotesAbertos(ctx: Ctx): LoteApp[] {
   const tConta = useTabela('bpo_conta')
   return useMemo(() => tLote.filter((l) => l.cliente_id === ctx.clienteId && !l.arquivado_em && (l.situacao === 'aguardando' || l.situacao === 'parcial')).map((l) => comItens(l, tConta)), [tLote, tConta, ctx.clienteId])
 }
-
-/** Quem age no app: a pessoa do cliente (ferramentas expostas ao cliente, Fundações 3.2). */
-const ctxCliente = (ctx: Ctx): Contexto => ({ ator: { tipo: 'pessoa_cliente', nome: ctx.contato.nome, cliente_id: ctx.clienteId }, origem: 'tela' })
 
 function useNoApp(ctx: Ctx) {
   const loja = useLoja()

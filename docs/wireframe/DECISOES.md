@@ -1874,7 +1874,19 @@ Formato de cada registro:
 - **Sem conversa, por decisão anterior:** o relatório de outubro da Alfa, contratante do BPO, fica só no registro.
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `ambiente/loja.tsx`, `nucleo/mapeadores/index.ts`, `dados/{crm,arquivos,financeiro,exemplo,avisos,simulacao}.ts`, `cliente/avisos.tsx`.
-- **Situação:** pedido da coordenação; mostrar o Financeiro na lista é proposta.
+- **Situação:** pedido da coordenação, que confirmou também o Financeiro na lista.
+
+#### 2026-12-24 · WF-CRM · Uma fatura, um número: o app do cliente lê e grava a cobrança do Financeiro
+
+- **Problema:** o app tinha uma cópia das faturas (`dados/financeiro.ts`), com outros números: Loja, novembro, R$ 4.736 contra R$ 6.116; Padaria, outubro, R$ 950 contra R$ 3.350. O "já paguei" e a contestação iam para essa cópia e nunca chegavam ao Financeiro.
+- **Decisão:** fatura e contrato têm uma fonte, a `cobranca` da semente do Financeiro (`nucleo/semente/s07.ts`). O app, a ficha do cliente e a ficha da tarefa leem por `telas/financeiro/faturas.ts`. As cópias saíram de `dados/financeiro.ts`; os contratos que Arquivos e o Societário usam são derivados da semente.
+- **O que o cliente faz chega:** "já paguei" vira recebimento informado e pausa a régua pelos dias da política, sem baixar; contestar pausa a régua com o motivo. Nos dois casos o Financeiro recebe aviso.
+- **Acordo:** o app cobra a parcela que vence, e não a fatura toda. Confirmar no extrato baixa a parcela; a fatura fecha com a última.
+- **2ª via:** multa e juros pelo mesmo cálculo do Financeiro, com a política do escritório.
+- **Prova:** `scripts/fatura-unica.cjs` compara as 12 faturas dos dois lados (valor, vencimento, situação, linhas, parcelas), o Início do app, a ficha e os textos de exemplo que citam valor.
+- **Fica em aberto:** no cenário "Só BPO" da demonstração, o Financeiro já mostrava o honorário contábil; o app agora mostra o mesmo. Antes o app filtrava e o Financeiro não.
+- **Impacto no plano:** nenhum.
+- **Situação:** pedido da coordenação.
 
 #### 2026-12-24 · WF-CRM · Em todo módulo, o cartão mostra a mensagem que vai ao cliente, e só ela sai
 

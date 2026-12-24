@@ -1,11 +1,10 @@
 import { AndroidLogoIcon, AppleLogoIcon, BellRingingIcon, ChatCircleDotsIcon, CheckCircleIcon, DeviceMobileIcon, DownloadSimpleIcon, FileTextIcon, ListChecksIcon, MegaphoneIcon, PaperclipIcon, PenNibIcon, ReceiptIcon, SealCheckIcon, ShareIcon, ShieldCheckIcon, SparkleIcon, WalletIcon, WarningIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
-import { useLoja, usePersistente } from '@/ambiente/loja'
+import { useLoja } from '@/ambiente/loja'
 import { SeloDemonstracao, TetoDeFilhos } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { fiscalDe } from '@/dados/painel'
 import { societarioDe } from '@/dados/painel-abas'
-import { faturasDoCenario, type Fatura } from '@/dados/financeiro'
 import { useTema } from '@/theme/ThemeProvider'
 import { PropostaAlcadaApp, useLotesAbertos } from './bpo'
 import { useContagemPorEmpresa } from './ClienteApp'
@@ -19,6 +18,7 @@ import { exportarTudo, registrarPush } from './simulados'
 import { useServicos } from './servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
+import { faturaAberta, useFaturas } from '@/telas/financeiro/faturas'
 import { concorda } from '@/lib/plural'
 
 /**
@@ -64,14 +64,15 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
   const lotes = useLotesAbertos(ctx)
   const fis = fiscalDe(ctx.clienteId)
   const cert = societarioDe(ctx.clienteId).certificados[0]
-  const [faturas] = usePersistente(`fin.faturas.${loja.estado.cenario}`, () => faturasDoCenario(loja.estado.cenario))
+  const { faturas } = useFaturas(ctx.clienteId)
 
   const abertas = pend.filter((t) => !['recebida', 'em_conferencia', 'ja_fiz'].includes(estados[t.id]?.situacao ?? ''))
   const guias = ctx.areas.includes('guias') ? fis.guias.filter((g) => !g.paga && g.valor !== '—') : []
   const docDaGuia = (tributo: string, competencia: string) => docs.find((d) => d.tipo === 'guia' && d.dados?.tributo === tributo && d.competencia === competencia)
-  const honorarios: Fatura[] = ctx.areas.includes('financeiro') ? faturas.filter((f) => f.cliente === ctx.clienteNome && f.situacao !== 'paga' && f.situacao !== 'cancelada') : []
+  // O que falta pagar de cada fatura: no acordo, a parcela que vence.
+  const honorarios = ctx.areas.includes('financeiro') ? faturas.flatMap((f) => (faturaAberta(f) && f.aPagar ? [{ ...f, aPagar: f.aPagar }] : [])) : []
   // Guias e honorários numa lista só, o que vence antes primeiro; o resto abre aqui mesmo.
-  const vencimentos = [...guias.map((g) => ({ g, f: undefined, vence: g.vencimento })), ...honorarios.map((f) => ({ g: undefined, f, vence: f.vencimento }))].sort((a, b) => ordemDoDia(a.vence).localeCompare(ordemDoDia(b.vence)))
+  const vencimentos = [...guias.map((g) => ({ g, f: undefined, vence: g.vencimento })), ...honorarios.map((f) => ({ g: undefined, f, vence: f.aPagar.vencimento }))].sort((a, b) => ordemDoDia(a.vence).localeCompare(ordemDoDia(b.vence)))
   const [verVencimentos, setVerVencimentos] = useState(false)
   const novos = docs.filter((d) => estadoDoc(d, ctx.contato.nome) === 'novo' && d.origem !== 'upload_cliente_app')
   const pedidos = loja.tarefas.filter((t) => t.cliente === ctx.clienteNome && t.origem === 'pedido_cliente' && t.status !== 'concluida' && t.status !== 'cancelada')
@@ -206,9 +207,11 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
                 <div key={f.id} className="flex items-center gap-2 text-sm">
                   <WalletIcon className="text-muted-foreground size-5 shrink-0" />
                   <span className="min-w-0 flex-1">
-                    <span className="block">Honorários {f.competencia}</span>
+                    <span className="block">Fatura {f.competencia}</span>
                     <span className="text-muted-foreground block text-xs">
-                      {brl(f.valor)} · vence {f.vencimento}
+                      {f.aPagar.parcela && `${f.aPagar.parcela} · `}
+                      {brl(f.aPagar.valor)} · {f.situacao === 'vencida' ? 'venceu' : 'vence'} {f.aPagar.vencimento}
+                      {f.informada && ' · pagamento informado'}
                     </span>
                   </span>
                   <Button size="sm" variant="ghost" className="rounded-full" onClick={() => ctx.ir('financeiro', f.id)}>

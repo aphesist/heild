@@ -103,6 +103,7 @@ export const rotuloSituacao: Record<SituacaoTela, string> = {
   substituida: 'substituída',
   baixada_perda: 'baixada como perda',
 }
+export const rotuloContrato: Record<ContratoHonorarios['situacao'], string> = { rascunho: 'rascunho', aguardando_assinatura: 'aguardando assinatura', ativo: 'vigente', suspenso: 'suspenso', encerrado: 'encerrado', cancelado: 'cancelado' }
 export function situacaoDaCobranca(c: Cobranca, hoje = HOJE, informada = false): SituacaoTela {
   if (c.situacao === 'emitida') return informada ? 'aguardando_confirmacao' : c.vencimento < hoje ? 'vencida' : 'a_vencer'
   return c.situacao as SituacaoTela

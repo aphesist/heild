@@ -320,13 +320,12 @@ export function useReunioes(clienteId: string) {
 
 export interface EstadoFinanceiro {
   pixAutomatico?: { situacao: 'ativo' | 'cancelado'; desde: string; limite: number; banco: string }
-  informadas: string[]
-  contestadas: Record<string, { motivo: string; em: string; tarefaId?: string }>
+  /** As que o app gerou. O que o cliente informa ou contesta fica na própria cobrança (`recebimento` e a pausa da régua). */
   segundasVias: Record<string, { valor: number; vencimento: string; em: string }>
 }
 
 export function useFinanceiroApp(clienteId: string) {
-  return usePersistente<EstadoFinanceiro>(`s10:fin:${clienteId}`, { informadas: [], contestadas: {}, segundasVias: {} })
+  return usePersistente<EstadoFinanceiro>(`s10:fin:${clienteId}`, { segundasVias: {} })
 }
 
 /** Guias marcadas como pagas pelo cliente (`confirmado_pelo_cliente`): pausam a régua, não substituem a conciliação. */

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { NOME_TRIAGEM } from '@/telas/crm/numero-unico/triagem'
 import { fichas, type ContatoCliente, type FichaCliente } from '@/ambiente/clientes'
 import { banco } from '@/nucleo/banco'
+import type { Contexto } from '@/nucleo/permissoes'
 import { useBanco, useEscritorio } from '@/nucleo/react'
 import type { Tarefa } from '@/dados/tipos'
 import { dominioDoApp } from './dados'
@@ -169,3 +170,6 @@ export function useDominioApp() {
   const b = useBanco()
   return dominioDoApp(e?.razao_social || b.escritorio.nome)
 }
+
+/** Quem age no app: a pessoa do cliente (ferramentas expostas ao cliente, Fundações 3.2). */
+export const ctxCliente = (ctx: Ctx): Contexto => ({ ator: { tipo: 'pessoa_cliente', nome: ctx.contato.nome, cliente_id: ctx.clienteId }, origem: 'tela' })

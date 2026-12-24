@@ -279,7 +279,9 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   await trilha.click()
   await espera(t, 900)
   const atual = t.getByRole('navigation', { name: 'Pasta atual' })
-  ok(t.url().includes('#/arquivos/pastas') && (await atual.count()) > 0 && (await atual.textContent()).endsWith(destino) , `Recentes: o caminho do arquivo abre a pasta dele (${destino})`)
+  // Ao lado da trilha pode vir o selo de quem vê a pasta.
+  const trilhaAberta = (await atual.textContent()).replace(/(visível no app do cliente|privada do escritório)$/, '')
+  ok(t.url().includes('#/arquivos/pastas') && (await atual.count()) > 0 && trilhaAberta.endsWith(destino), `Recentes: o caminho do arquivo abre a pasta dele (${destino})`)
 
   // "Faz sozinho" com a lista vazia: não diz "nada ligado" e logo abaixo que há atividades ligadas.
   const z = await noCenario('i0')

@@ -38,7 +38,7 @@ import { DuasPilhas } from '@/components/kit/duas-pilhas'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { atividade, nomeCurtoAtividade, rotuloAutonomia } from '@/dados/atividades-s04'
-import { faturas } from '@/dados/financeiro'
+import { faturaAberta, useFaturas } from '@/telas/financeiro/faturas'
 import { nomeDoSetor } from '@/dados/simulacao'
 import { rotuloConfianca, sessoesDia } from '@/dados/timesheet'
 import { useAparencia } from '@/hooks/useAparencia'
@@ -139,6 +139,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const cartoes = useMemo(() => repos.cartoes.listar((c) => c.extras?.tarefa_id === id), [tCartao, id])
   const eventos = useMemo(() => repos.eventos.listar((e) => e.resultado_ref === id && !!e.texto).slice(-30).reverse(), [tEvento, id])
   const docs = useMemo(() => repos.documentos.listar((d) => d.tarefa_id === id), [tDoc, id])
+  const { faturas } = useFaturas(t?.cliente_id)
   const aprendizados = ((repos.telas.obter(CHAVE_APRENDIZADOS)?.valor as Aprendizado[] | undefined) ?? []).filter((a) => a.setor === setor).slice(-2)
   if (!t) return null
 
@@ -153,7 +154,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const conversaId = t.conversa_id ?? (clienteE ? (loja.fichaDe(clienteE.id)?.conversas[setor] ?? loja.conversas.find((x) => x.cliente === cliente && x.setor === setor)?.id) : undefined)
   const conversa = conversaId ? loja.conversas.find((x) => x.id === conversaId) : undefined
   const sessoes = sessoesDia.filter((s) => s.cliente === cliente && s.atividade === t.atividade_id)
-  const fatura = faturas.find((f) => f.cliente === cliente && f.situacao !== 'paga')
+  const fatura = faturas.find(faturaAberta)
   const integranteId = repos.integrantes.listar((i) => i.setor === setor && i.tipo !== 'criado_pelo_usuario')[0]?.id ?? `i-${setor}`
   const cartaoPendenteLegado = !!t.extras?.cartao_pendente && !cartoes.some((c) => c.status === 'pendente')
   const ir = (d: Destino) => {
@@ -681,7 +682,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           <Ligacao icone={<FileTextIcon />} titulo={`Aba ${tom.nome}`} detalhe={`${cliente}: o que está aberto no setor`} rotulo="Abrir no Painel" onClick={() => ir({ modulo: 'painel', aba: setor === 'consultor' ? 'consultoria' : setor === 'gestao_atendimento' ? 'gestao' : setor, cliente: t.cliente_id ?? undefined })} />
           {t.cliente_id && <Ligacao icone={<UserIcon />} titulo="Ficha do cliente" detalhe={clienteE ? `${clienteE.codigo} · ${clienteE.documento}` : ''} rotulo="Abrir ficha" onClick={() => onFicha(t.cliente_id!)} />}
           {t.cliente_id && clienteE && ['em_implantacao', 'em_saida', 'em_baixa'].includes(clienteE.estado_ciclo) && <Ligacao icone={<SignpostIcon />} titulo="Trilha do cliente" detalhe={clienteE.estado_ciclo.replace('_', ' ')} rotulo="Ver trilha" onClick={() => onTrilha(t.cliente_id!)} />}
-          {fatura && <Ligacao icone={<CurrencyCircleDollarIcon />} titulo="Honorário em aberto" detalhe={`${fatura.competencia} · vence ${fatura.vencimento}`} rotulo="Ver fatura" onClick={() => ir({ modulo: 'financeiro', aba: 'cobranca', fatura: fatura.id })} />}
+          {fatura && <Ligacao icone={<CurrencyCircleDollarIcon />} titulo="Honorário em aberto" detalhe={`${fatura.competencia} · ${fatura.situacao === 'vencida' ? 'venceu' : 'vence'} ${fatura.aPagar?.vencimento ?? fatura.vencimento}`} rotulo="Ver fatura" onClick={() => ir({ modulo: 'financeiro', aba: 'cobranca', fatura: fatura.id })} />}
           {!!t.extras?.conversa_interna && <Ligacao icone={<ChatCircleDotsIcon />} titulo="Conversa interna que originou" detalhe={String(t.extras.conversa_interna)} rotulo="Abrir" onClick={() => ir({ modulo: 'inicio', aba: 'assistente' })} />}
         </ul>
       </Secao>

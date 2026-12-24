@@ -344,7 +344,8 @@ function base(): Documento[] {
   add({ clienteId: 'c1', nome: 'Cartão CNPJ (1).pdf', pasta: P.interno(), tipo: 'cadastro', origem: 'upload_equipe', tamanho: kb(96), quando: '05/11/2026', por: 'Bruno Costa' })
   // Anexos das mensagens que saíram antes de a demonstração abrir (conversas cv12 a cv18).
   const boletoDe = (clienteId: string, nome: string, quando: string, quem: string, acao: 'visto' | 'enviado') =>
-    add({ clienteId, nome, pasta: P.interno('2026-11'), tipo: 'outro', competencia: '11/2026', origem: 'gerado_plataforma', tamanho: kb(74), quando: `${quando}/2026`, por: 'Financeiro (integrante)', forcarVisivel: true, entregas: [{ quem, acao, quando: `${quando} 09:00` }] })
+    // Já foi ao cliente: fica na pasta que o sócio e o financeiro dele veem.
+    add({ clienteId, nome, pasta: P.fiscal, tipo: 'outro', competencia: '11/2026', origem: 'gerado_plataforma', tamanho: kb(74), quando: `${quando}/2026`, por: 'Financeiro (integrante)', entregas: [{ quem, acao, quando: `${quando} 09:00` }] })
   boletoDe('c1', 'Boleto FAT-202611-0420.pdf', '15/11', 'Rita Campos', 'visto')
   boletoDe('c3', 'Boleto FAT-202611-0457.pdf', '10/11', 'Sérgio Prates', 'visto')
   boletoDe('c3', 'Boleto FAT-202611-0457 (2ª via).pdf', '18/11', 'Sérgio Prates', 'enviado')

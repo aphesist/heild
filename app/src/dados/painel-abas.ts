@@ -1,5 +1,5 @@
 import { comCenarioPor } from '@/nucleo/semente/cenario'
-import { contratos, totalContrato } from './financeiro'
+import { contratos } from './financeiro'
 /**
  * Dados das cinco abas do Painel desenhadas como widgets depois de Fiscal,
  * Contábil e DP (03, seção 6): Clientes e Societário, Obrigações e Prazos,
@@ -197,11 +197,10 @@ const atencao = 'atencao' as Situacao
 
 /** Contrato do cliente, tirado do Financeiro (a mesma assinatura estruturada). */
 function contratoDe(clienteId: string): DetalheSocietario['contrato'] {
-  const nome = { c1: 'Metalúrgica Andrade Ltda', c2: 'Padaria Pão Quente ME', c3: 'Loja Bela Vista Eireli', c4: 'Clínica Sorriso Ltda', c5: 'Transportes Rota Sul S.A.', c6: 'Carlos Menezes' }[clienteId]
-  const c = contratos.find((x) => x.cliente === nome)
-  if (!c || !c.itens.length) return { honorario: 'não informado', reajuste: '—', proposta: '—', contrato: 'sem contrato estruturado', lgpd: 'pendente', vencimento: '—' }
+  const c = contratos.find((x) => x.clienteId === clienteId)
+  if (!c) return { honorario: 'não informado', reajuste: '—', proposta: '—', contrato: 'sem contrato estruturado', lgpd: 'pendente', vencimento: '—' }
   return {
-    honorario: `${totalContrato(c).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}/mês`,
+    honorario: `${c.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}/mês`,
     reajuste: `${c.indice} em ${c.dataBase}`,
     proposta: `aceita · v${c.versao}`,
     contrato: 'assinado',

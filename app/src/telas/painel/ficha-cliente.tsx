@@ -15,7 +15,8 @@ import { Campo, CampoEscolha, CampoTexto, Interruptor } from '@/components/ui/fo
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { empresasBpo } from '@/dados/bpo'
 import * as exemplo from '@/dados/exemplo'
-import { contratos, faturas, totalContrato } from '@/dados/financeiro'
+import { rotuloSituacao } from '@/telas/financeiro/dominio'
+import { faturaAberta, useFaturas } from '@/telas/financeiro/faturas'
 import { diffFicha, emailValido, entregaDe, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
 import { catalogoServicos, rotuloEstadoServico, type EstadoServico } from '@/dados/servicos-extras'
 import { useTabela } from '@/nucleo/react'
@@ -577,8 +578,8 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
   // Setor que a conta não tem: só a contagem (a mesma regra das conversas).
   const minhas = tarefas.filter((t) => vejo(t.setor))
   const deOutros = tarefas.length - minhas.length
-  const emAberto = faturas.filter((f) => f.cliente === nome && (f.situacao === 'vencida' || f.situacao === 'a_vencer' || f.situacao === 'em_acordo'))
-  const contrato = contratos.find((c) => c.cliente === nome)
+  const { faturas, contrato } = useFaturas(clienteId)
+  const emAberto = faturas.filter(faturaAberta)
   const veFinanceiro = permissoes.modulos.includes('financeiro')
   return (
     <section className="flex flex-col gap-4" aria-label="Resumo da relação">
@@ -646,7 +647,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
           <>
             {contrato && (
               <p className="text-muted-foreground text-sm">
-                Contrato {brl(totalContrato(contrato))}/mês · vence dia {contrato.vencimentoDia} · reajuste {contrato.indice}
+                Contrato {brl(contrato.total)}/mês · vence dia {contrato.dia_vencimento} · reajuste {contrato.indice}
               </p>
             )}
             {emAberto.length === 0 ? (
@@ -659,7 +660,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
                       {f.competencia} · {brl(f.valor)}
                     </span>
                     <span className={cn('rounded-full px-2 py-0.5 text-xs', f.situacao === 'vencida' ? 'bg-destructive/12 text-foreground' : 'bg-sunken text-muted-foreground')}>
-                      {f.situacao === 'vencida' ? `vencida há ${f.diasAtraso ?? 0} d` : f.situacao === 'em_acordo' ? 'em acordo' : `vence ${f.vencimento}`}
+                      {f.situacao === 'vencida' ? `vencida há ${f.diasAtraso} d` : f.situacao === 'a_vencer' ? `vence ${f.vencimento}` : rotuloSituacao[f.situacao]}
                     </span>
                   </li>
                 ))}

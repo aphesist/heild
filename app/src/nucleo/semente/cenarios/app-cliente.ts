@@ -1,11 +1,14 @@
 import type { Documento, StatusTarefa, Tarefa } from '../../modelo/entidades'
+import type { Cobranca, Parcela } from '../../modelo/financeiro'
+import type { Cenario } from '../cenario'
 import type { Ajuda, ModuloDeCenario } from './comum'
 import { carimbo, dia } from './comum'
+import { texto, valor } from './fin-bpo'
 
 /**
  * Cenários do app do cliente: a empresa de quem entra na demonstração (João
- * Batista, Padaria Pão Quente) com N pendências, N pedidos e N documentos, e
- * o que o app guarda (recibos, links, assinaturas, avisos, faturas) na mesma
+ * Batista, Padaria Pão Quente) com N pendências, N pedidos, N documentos e N faturas, e
+ * o que o app guarda (recibos, links, assinaturas, avisos) na mesma
  * quantidade, até o que faz sentido numa tela de celular. Pendências, pedidos
  * e documentos somam aos do escritório de exemplo: esta empresa também é a das
  * visões de cliente do Painel e a do BPO. Com `app-so`, ela fica só com o que
@@ -99,14 +102,36 @@ function documento(i: number, a: Ajuda): Documento {
 
 const lista = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i))
 
-interface Fatura {
-  id: string
-  cliente: string
-  competencia: string
-  valor: number
-  vencimento: string
-  situacao: string
-  historico: unknown[]
+/** As faturas do cliente do app: a cobrança de verdade, que o Financeiro também mostra, uma por mês para trás. */
+function faturas(n: number, c: Cenario, escritorioId: string): { cobranca: Cobranca[]; parcela: Parcela[] } {
+  const parcela: Parcela[] = []
+  const cobranca = lista(n, (i): Cobranca => {
+    const id = `cb-app-${i}`
+    const mes = new Date(Date.UTC(2026, 10 - i, 1)).toISOString().slice(0, 7)
+    const total = valor(c, i, 3350)
+    const situacao = (['emitida', 'paga', 'emitida', 'em_acordo', 'cancelada'] as const)[i % 5]
+    // A do mês vence depois de hoje; as outras em aberto já venceram.
+    const vencimento = `${mes}-20`
+    const comum = { escritorio_id: escritorioId, criado_em: carimbo(i), atualizado_em: carimbo(i) }
+    if (situacao === 'em_acordo')
+      for (const k of [1, 2]) parcela.push({ ...comum, id: `${id}-p${k}`, cobranca_id: id, numero: k, vencimento: k === 1 ? '2026-11-11' : '2026-12-11', valor: +(total / 2).toFixed(2), situacao: k === 1 ? 'paga' : 'aberta' })
+    return {
+      ...comum,
+      id,
+      cliente_id: CLIENTE,
+      numero: `FAT-${mes.replace('-', '')}-0431`,
+      competencia: mes,
+      origem: 'lote',
+      linhas: [{ id: `${id}-l1`, tipo: 'item', descricao: texto(c, 'Honorário contábil (Contábil, DP)', i), valor: total, codigo: '17.19', servico: 'contabil' }],
+      valor: total,
+      vencimento,
+      meio: 'boleto',
+      situacao,
+      paga_em: situacao === 'paga' ? vencimento : null,
+      historico: [{ quando: `${mes}-01T06:10:00.000Z`, texto: 'Cobrança gerada pelo lote' }],
+    }
+  })
+  return { cobranca, parcela }
 }
 
 export const cenarioAppCliente: ModuloDeCenario = {
@@ -120,32 +145,22 @@ export const cenarioAppCliente: ModuloDeCenario = {
       ...lista(n, (i) => ({ ...tarefa(`tk-cen-p-${i}`, i, PENDENCIAS[i % PENDENCIAS.length], 'aguardando_cliente', 'pessoa', a), escritorio_id: escritorioId })),
       ...lista(n, (i) => ({ ...tarefa(`tk-cen-q-${i}`, i, PEDIDOS[i % PEDIDOS.length], SITUACOES_PEDIDO[i % SITUACOES_PEDIDO.length], 'pedido_cliente', a), escritorio_id: escritorioId })),
     ]
+    const antigas = new Set(foto.cobranca.filter((x) => x.cliente_id === CLIENTE).map((x) => x.id))
+    const novas = faturas(n, c, escritorioId)
+    const deOutras = (x: { cobranca_id?: string | null }) => !x.cobranca_id || !antigas.has(x.cobranca_id)
+    foto.cobranca = [...foto.cobranca.filter((x) => !antigas.has(x.id)), ...novas.cobranca]
+    foto.parcela = [...foto.parcela.filter(deOutras), ...novas.parcela]
+    foto.recebimento = foto.recebimento.filter(deOutras)
+    foto.nota_servico_escritorio = foto.nota_servico_escritorio.filter(deOutras)
     foto.documento = [...foto.documento.filter((d) => !(so && d.cliente_id === CLIENTE)), ...lista(n, (i) => ({ ...documento(i, a), escritorio_id: escritorioId }))]
   },
   tela(chave, inicial, c, a) {
-    if (c.itens === undefined) return chave.startsWith('s10:') || chave.startsWith('fin.faturas.') ? a.transformar(inicial) : undefined
+    if (c.itens === undefined) return chave.startsWith('s10:') ? a.transformar(inicial) : undefined
     const n = c.itens
     const meu = chave.endsWith(`:${CLIENTE}`)
     if (chave.startsWith('s10:avisos:')) return a.transformar(inicial)
     if (chave.startsWith('s10:sessoes:')) return a.semQuantidade(a.redimensionar(inicial as object[], Math.max(1, Math.min(n, 15))))
     if (chave === 's10:convites') return a.transformar(inicial)
-    if (chave.startsWith('fin.faturas.')) {
-      const todas = inicial as Fatura[]
-      const modelo = todas.find((f) => f.cliente.startsWith('Padaria')) ?? todas[0]
-      const outras = todas.filter((f) => !f.cliente.startsWith('Padaria'))
-      if (!modelo) return todas
-      return a.semQuantidade([
-        ...outras,
-        ...lista(n, (i) => ({
-          ...modelo,
-          id: `fat-app-${i}`,
-          competencia: `${String(12 - (i % 12)).padStart(2, '0')}/${2026 - Math.floor(i / 12)}`,
-          situacao: ['a_vencer', 'paga', 'vencida', 'paga', 'cancelada'][i % 5],
-          valor: modelo.valor + i,
-          vencimento: dia(-30 * i),
-        })),
-      ])
-    }
     if (!meu) return undefined
     if (chave.startsWith('s10:recibos:')) return lista(Math.min(n, 50), (i) => ({ protocolo: `2026${String(48_000_000 + i)}`, quando: '17/11 14:32', hash: `9f2c${String(i).padStart(12, '0')}`, arquivos: [`${a.texto('extrato-itau-outubro')}.pdf`, `${a.texto('notas-outubro-2026')}.zip`], quem: a.texto('João Batista'), item: a.texto('O extrato de outubro'), tarefaId: `tk-cen-p-${i}` }))
     if (chave.startsWith('s10:links:')) return lista(Math.min(n, 50), (i) => ({ id: `lk-${i}`, docIds: [`doc-app-${i}`], nomes: [`${a.texto('Balancete 09-2026')}.pdf`], para: a.texto('gerente do banco'), validadeDias: 7, expiraEm: dia(7 - (i % 10)), senha: i % 2 === 0, criadoEm: dia(-(i % 10)), acessos: i % 3 ? [{ quando: '17/11 09:00', ip: '200.150.10.4' }] : [], ...(i % 7 === 5 ? { revogado: dia(0) } : {}) }))
