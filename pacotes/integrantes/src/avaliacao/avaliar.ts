@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { comEscritorio, type ContextoExec, type Motor, type Sql, type Tx } from '@heild/processos'
 import type { ExecucaoParaDecisao } from '../contrato.ts'
+import { exemplosAprovados } from '../base-perguntas.ts'
 import { pacoteDoProcedimento } from '../integrantes.ts'
 
 /**
@@ -112,6 +113,9 @@ export async function avaliarCaso(a: AmbienteAvaliacao, c: CasoGabarito, rodada 
   const entrada = c.preparar
     ? await comEscritorio(a.sql, a.escritorio_id, (tx) => c.preparar!(tx, { escritorio_id: a.escritorio_id, cliente_id: a.cliente_id }))
     : { cliente_id: a.cliente_id, documento_id: await gravarDocumento(a.sql, a, c), ...c.entrada_extra }
+  // Sem pergunta aprovada nada é respondido: mede-se com os exemplos, como se o escritório os tivesse adotado.
+  if (c.procedimento === 'GES-FAQ-RESPONDER')
+    await comEscritorio(a.sql, a.escritorio_id, (tx) => tx`insert into memoria_setor (escritorio_id, setor, chave, valor) values (${a.escritorio_id}, 'gestao_atendimento', 'faq', ${tx.json(exemplosAprovados() as never)}) on conflict do nothing`)
   const inicio = Date.now()
   const { execucao_id } = await a.motor.iniciar(a.ctx, c.procedimento, entrada, { sombra: true, chave_idempotencia: `sombra:${c.id}:${rodada}:${randomUUID().slice(0, 8)}` })
   let ex = await lerExecucao(a.sql, a.escritorio_id, execucao_id)

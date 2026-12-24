@@ -51,7 +51,9 @@ definirValidador({
   conferir: ({ escolha, contexto }) =>
     escolha.faq_id !== 'nenhuma' && contexto.base.some((f) => f.id === escolha.faq_id)
       ? ok
-      : { ok: false, codigo: 'SEM_RESPOSTA_APROVADA', mensagem: 'Não há resposta aprovada na base para esta mensagem; uma pessoa responde.' },
+      : contexto.pede_dado_do_cliente
+        ? { ok: false, codigo: 'PEDE_DADO_DO_CLIENTE', mensagem: 'A mensagem pede data, valor ou situação deste cliente: isso não sai de texto pronto; uma pessoa responde.' }
+        : { ok: false, codigo: 'SEM_RESPOSTA_APROVADA', mensagem: 'Não há resposta aprovada na base para esta mensagem; uma pessoa responde.' },
 })
 
 definirValidador({

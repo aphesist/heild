@@ -5,6 +5,7 @@ import { comQuemFala, prefixoDeQuemFala } from '../src/identificacao.ts'
 import { dentroDoHorario, HORARIO_PADRAO, horarioDe, proximaAbertura, saudacao, textoDoHorario } from '../src/horario.ts'
 import { classificarConversa } from '../src/avaliacao/conversas.ts'
 import { gabaritoConversas } from '../src/avaliacao/gabarito-conversas.ts'
+import { definirSaidaAoCliente } from '../src/saida-cliente.ts'
 import { FILA_RETOMAR_TRIAGEM, problemasDeEscopo, problemasDeEstilo } from '../src/setores/triagem-conversa.ts'
 import { SETORES_DE_DESTINO } from '../src/setores/triagem.ts'
 
@@ -195,6 +196,26 @@ describe('triagem como conversa (v3)', () => {
     const [f] = await falas(id)
     expect(f!.extras.tipo).toBe('aviso_repasse')
     expect(await admin`select 1 from pgboss.job where name = ${FILA_RETOMAR_TRIAGEM} and data->>'conversa_id' = ${id}`).toHaveLength(0)
+  })
+
+  it('horário ligado com texto próprio: vai o do escritório, preenchido e assinado pelo número, sem mudar as horas', async () => {
+    const s = await semear(admin, { executa_sozinho: ['GES-TRIAR-REPASSAR'] })
+    await admin`update escritorio set configuracao = ${admin.json({ horario_atendimento: { ligado: true, dias: [1, 2, 3, 4, 5], inicio: '09:00', fim: '17:00', mensagem: 'Olá, {nome}! Atendemos {horario}.' } })} where id = ${s.esc}`
+    const { sabado } = fimDeSemanaQueVem()
+    const id = await conversa(s.esc, ['Oi, preciso de uma ajuda com a empresa.'])
+    const [k] = await admin`insert into canal (escritorio_id, conector, nome, endereco, ref_externa, setores_atendidos, triagem) values (${s.esc}, 'whatsapp_web', 'Fale com a gente', '554133330000', ${`s-${s.esc}`}, '{gestao_atendimento}', 'integrante') returning id`
+    const [p] = await admin`insert into pessoa (escritorio_id, nome, tipo) values (${s.esc}, 'Marina Souza', 'cliente') returning id`
+    await admin`update conversa set canal_id = ${k!.id}, pessoa_id = ${p!.id} where id = ${id}`
+    // Conversa com número só recebe saída do CRM: aqui, uma saída de teste que marca a mensagem como ele.
+    definirSaidaAoCliente(async (tx, f) => {
+      const [m] = await tx`
+        with marca as materialized (select set_config('heild.mensagem_do_crm', gen_random_uuid()::text, true) as id)
+        insert into mensagem (id, escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, extras)
+        select marca.id, ${f.escritorio_id}, ${f.conversa_id}, 'saida', 'whatsapp', ${f.autor.tipo}, ${f.autor.id}, ${f.corpo}, ${tx.json(f.extras as never)}::jsonb from marca returning id`
+      return { enviada: true, mensagem_id: String(m!.id) }
+    })
+    await triar(s.esc, id, sabado).finally(() => definirSaidaAoCliente(null))
+    expect((await falas(id))[0]!.corpo).toBe('*Fale com a gente*\nOlá, Marina! Atendemos de segunda a sexta, das 9h às 17h.')
   })
 
   it('horário ligado: fora dele, resposta automática fixa, sem IA e uma vez só; a triagem fica na fila para a primeira hora', async () => {

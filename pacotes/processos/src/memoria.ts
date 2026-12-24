@@ -14,7 +14,15 @@ import type { PortaEventos } from './eventos.ts'
 // próprio Gestor escreve ele também aprova (decisão da coordenação, BE-SYNC).
 const decidirMeta = (setor: string): Ferramenta => ({ nome: 'memoria.decidir', modulo: 'agentes', nivel: 'executar', setor, gestao: true, quem_pede_decide: true })
 
+/** Chaves que têm ferramenta própria, com regra por item: a proposta genérica gravaria por cima delas. */
+const COM_FERRAMENTA: Record<string, string> = { 'gestao_atendimento/faq': 'base_perguntas.salvar' }
+function recusarChaveTipada(setor: string, chave: string) {
+  const f = COM_FERRAMENTA[`${setor}/${chave}`]
+  if (f) throw new ErroRegra('USE_FERRAMENTA_TIPADA', 'As perguntas frequentes se escrevem e se aprovam uma a uma, na base de perguntas.', 'chave', `Use ${f}.`)
+}
+
 export async function proporMemoria(sql: Sql, eventos: PortaEventos, ctx: ContextoExec, e: { setor: string; chave: string; valor: unknown; motivo: string }) {
+  recusarChaveTipada(e.setor, e.chave)
   return comEscritorioNoPrazo(sql, ctx.escritorio_id, async (tx) => {
     const candidatos = await tx`
       select distinct u.id from usuario u
@@ -52,6 +60,7 @@ export async function decidirMemoria(sql: Sql, eventos: PortaEventos, ctx: Conte
     if (!(c.pode_aprovar as string[]).includes(pessoa.usuario_id) || !autorizarPerfil(pessoa, decidirMeta(a.setor), { setor_id: a.setor }).permitido)
       throw new ErroPermissao('aprovacao.decidir', 'Só quem gere o setor ou o Administrador muda a memória do setor.')
     const aprovado = d.decisao === 'aprovar'
+    if (aprovado) recusarChaveTipada(a.setor, a.chave)
     await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${aprovado ? 'aprovado' : 'recusado'}, decidido_por = ${pessoa.usuario_id}, decidido_em = now(), comentario = ${d.comentario ?? null} where id = ${c.id}`)
     if (aprovado)
       await tx`insert into memoria_setor (escritorio_id, setor, chave, valor, versao, origem_cartao_id) values (${ctx.escritorio_id}, ${a.setor}, ${a.chave}, ${tx.json(a.valor as never)}, 1, ${c.id})
