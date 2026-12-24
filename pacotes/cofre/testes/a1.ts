@@ -80,6 +80,8 @@ export interface RespostaSimulada {
   cabecalhos?: Record<string, string>
   corpo?: string | Buffer
   atraso_ms?: number
+  /** Só responde depois que isto acontecer: põe dois fatos em ordem sem apostar em quanto cada um demora. */
+  segurar?: Promise<unknown>
   derrubar?: boolean
 }
 
@@ -96,10 +98,11 @@ export async function servidorHttps(hosts: string[], atender: (p: PedidoRecebido
       recebidos.push(p)
       const r = atender(p)
       if (r.derrubar) return void req.socket.destroy()
-      setTimeout(() => {
+      const responder = () => {
         res.writeHead(r.status ?? 200, r.cabecalhos ?? {})
         res.end(r.corpo ?? '')
-      }, r.atraso_ms ?? 0)
+      }
+      void Promise.resolve(r.segurar).finally(() => setTimeout(responder, r.atraso_ms ?? 0))
     })
   })
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok))
