@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { conversaParaTela } from '@/nucleo/mapeadores'
 import { LIMITES } from '../src/limites.ts'
 import { banco } from './ajuda.ts'
 import { convidarEAceitar, enviar, entrar, esperar, ferramenta, montarMundo, papelDe, type Mundo } from './e2-ajuda.ts'
@@ -253,6 +254,30 @@ describe('a conversa do pedido', () => {
     }
   })
 
+  it('a encerrada que o cliente reabre pelo app aparece a quem atende o setor: na lista, no contador e na bolinha da tela', async () => {
+    const [f] = await banco()`select u.id from usuario u join vinculo_setor v on v.usuario_id = u.id and v.escritorio_id = u.escritorio_id where u.escritorio_id = ${ESC} and u.situacao = 'ativo' and v.setor_id = 'fiscal' and v.vigente_ate is null order by u.id limit 1`
+    const equipe = await entrar(m.app, { escritorio_id: ESC, usuario_id: f!.id })
+    const contar = async () => (await ler(equipe, 'conversa.contar')).linhas.filter((l: L) => l.setor_id === 'fiscal').reduce((s: L, l: L) => ({ n: s.n + l.n, minhas: s.minhas + l.minhas }), { n: 0, minhas: 0 })
+    for (const responsavel_id of [f!.id, null]) {
+      const id = `cv-volta-${responsavel_id ?? 'ninguem'}`
+      await banco()`insert into conversa (escritorio_id, id, setor_id, status, responsavel_id, cliente_id, canal_resposta_atual, resolvida_em, ultima_mensagem_em, extras) values (${ESC}, ${id}, 'fiscal', 'resolvida', ${responsavel_id}, 'c2', 'chat_app', now(), now() - interval '1 day', ${banco().json({ tela: { previa: 'Até logo', naoLidas: 0 } })})`
+      const naTela = async () => {
+        const c = (await tudo(equipe)).tabelas.conversa.find((x: L) => x.id === id)
+        return c && conversaParaTela(c as never, [])
+      }
+      const antes = await contar()
+      certo(await chamar(logins.socio, 'conversa.escrever_no_app', { conversa_id: id, corpo: 'Voltei com uma dúvida' }))
+      const depois = await contar()
+      expect(depois).toEqual({ n: antes.n + 1, minhas: antes.minhas + (responsavel_id ? 1 : 0) })
+      // A primeira da lista, com o texto que chegou.
+      expect((await ler(equipe, 'conversa.listar', { setor: 'fiscal', visao: 'tela' })).linhas[0]).toMatchObject({ id, status: responsavel_id ? 'em_atendimento' : 'nova', responsavel_id, ultima_previa: 'Voltei com uma dúvida' })
+      // A bolinha do CRM na tela conta a nova e a que tem mensagem por ler (`contadores-s01.ts`).
+      const c = (await naTela())!
+      expect(c.status === 'nova' || (c.naoLidas ?? 0) > 0, JSON.stringify(c)).toBe(true)
+      expect(c).toMatchObject({ naoLidas: 1, previa: 'Voltei com uma dúvida' })
+    }
+  })
+
   it('a conversa de WhatsApp ou e-mail não recebe mensagem do app: a do pedido ganha outra, e o vínculo fica', async () => {
     const cliente_id = (await tarefa('tk-conversa')).cliente_id
     await banco()`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setor_entrada_id, setores_atendidos) values (${ESC}, 'canal-tarefa', 'whatsapp_web', 'Principal', '554133330099', 'sessao-tarefa', 'conectado', 'fiscal', '{fiscal}')`
@@ -266,5 +291,29 @@ describe('a conversa do pedido', () => {
     expect(nova).not.toBe('cv-zap')
     expect((await tarefa('tk-zap')).conversa_id).toBe('cv-zap')
     expect((await banco()`select status, canal_resposta_atual from conversa where escritorio_id = ${ESC} and id = 'cv-zap'`)[0]).toEqual({ status: 'aguardando_cliente', canal_resposta_atual: 'whatsapp' })
+  })
+
+  it('quem lê uma conversa de WhatsApp escreve pelo app com o setor dela: abre a do app e a reusa, com o mesmo cliente, pessoa e setor', async () => {
+    const [pessoa] = await banco()`select pessoa_id from login_cliente where escritorio_id = ${ESC} and email = 'socio.tarefa@exemplo.test'`
+    const escrever = async (n: 'socio' | 'outroSocio', e: L) => certo(await chamar(logins[n], 'conversa.escrever_no_app', { corpo: 'Pelo app', ...e })).conversa_id as string
+    const conversa = async (id: string) => (await banco()`select setor_id, cliente_id, pessoa_id, status, canal_id, canal_resposta_atual, no_fluxo from conversa where escritorio_id = ${ESC} and id = ${id}`)[0]
+    const primeira = await escrever('socio', { setor: 'contabil' })
+    expect(await conversa(primeira)).toEqual({ setor_id: 'contabil', cliente_id: 'c2', pessoa_id: pessoa!.pessoa_id, status: 'nova', canal_id: null, canal_resposta_atual: 'chat_app', no_fluxo: false })
+    expect(await escrever('socio', { setor: 'contabil' })).toBe(primeira)
+    // De cada pessoa, a sua; e cada setor, a dele. Sem destino é o Atendimento.
+    expect(await escrever('outroSocio', { setor: 'contabil' })).not.toBe(primeira)
+    const doAtendimento = await escrever('socio', {})
+    expect(doAtendimento).not.toBe(primeira)
+    expect(await escrever('socio', { setor: 'gestao_atendimento' })).toBe(doAtendimento)
+    // A encerrada reabre, na mesma.
+    await banco()`update conversa set status = 'resolvida', resolvida_em = now(), motivo_resolucao = 'resolvida' where escritorio_id = ${ESC} and id = ${primeira}`
+    expect(await escrever('socio', { setor: 'contabil' })).toBe(primeira)
+    expect((await conversa(primeira))!.status).toBe('nova')
+    // A que a equipe transferiu não volta à vida no setor antigo.
+    certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [primeira], setor: 'fiscal' }))
+    const outra = await escrever('socio', { setor: 'contabil' })
+    expect(outra).not.toBe(primeira)
+    expect((await conversa(primeira))!.status).toBe('resolvida')
+    expect(await escrever('socio', { setor: 'contabil' })).toBe(outra)
   })
 })

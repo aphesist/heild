@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "ad25efd3397fd996",
+    "version": "ffcc266e7449da2b",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -65247,7 +65247,7 @@
     "/v1/ferramentas/conversa.escrever_no_app": {
       "post": {
         "operationId": "conversa_escrever_no_app",
-        "summary": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.",
+        "summary": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.",
         "tags": [
           "plataforma"
         ],
@@ -65293,7 +65293,7 @@
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
                   },
                   "setor": {
-                    "description": "Só para a conversa nova.",
+                    "description": "Escreve a esse setor pelo app. É o caminho de quem está lendo uma conversa de WhatsApp ou de e-mail: mande o setor dela.",
                     "type": "string",
                     "enum": [
                       "gestao_atendimento",

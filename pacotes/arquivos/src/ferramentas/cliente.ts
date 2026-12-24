@@ -442,23 +442,29 @@ definirEscrita({
 /* ---------- Conversa ---------- */
 
 /**
- * A conversa do pedido foi para um setor que a pessoa não alcança: ela continua noutra, ligada ao mesmo pedido. O id
- * sai do pedido, para a mensagem seguinte cair na mesma. Se essa também mudou de setor, vale a próxima.
+ * A conversa que o app abre tem o id tirado de a quem ela pertence: a mensagem seguinte cai na mesma, sem procurar na
+ * tabela inteira. Se a equipe a levou para onde ela não serve mais, vale a próxima.
  */
-function segundaDoPedido(p: Linha, alcanca: (x: Linha | undefined) => Linha | undefined): { id: string; antes?: Linha } {
-  for (let n = 2; ; n++) {
-    const id = `cv${resumo(`pedido\u0000${p.id}\u0000${n}`)}`
+function conversaDoApp(dono: string[], serve: (x: Linha) => boolean, primeira = 1): { id: string; antes?: Linha } {
+  for (let n = primeira; ; n++) {
+    const id = `cv${resumo([...dono, n].join('\u0000'))}`
     const antes = obter('conversa', id)
-    if (!antes || alcanca(antes)) return { id, antes }
+    if (!antes || serve(antes)) return { id, antes }
   }
+}
+
+/** O que a tela da equipe mostra na lista e conta na bolinha do CRM. Sem isto, a conversa que já tem responsável recebe a mensagem calada. */
+function porLer(cv: Linha, corpo: string) {
+  const extras = (cv.extras ?? {}) as { tela?: { naoLidas?: number } }
+  return { ...extras, tela: { ...extras.tela, naoLidas: (extras.tela?.naoLidas ?? 0) + 1, previa: corpo.slice(0, 140) } }
 }
 
 definirEscrita({
   // `conversa.responder` é a resposta do escritório (BE-E6): nome próprio, para as duas conviverem.
   nome: 'conversa.escrever_no_app',
-  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.',
+  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.',
   entrada: z.object({
-    conversa_id: Id.optional(), pedido_id: Id.optional(), setor: z.enum(SETORES_DO_CLIENTE).optional().describe('Só para a conversa nova.'),
+    conversa_id: Id.optional(), pedido_id: Id.optional(), setor: z.enum(SETORES_DO_CLIENTE).optional().describe('Escreve a esse setor pelo app. É o caminho de quem está lendo uma conversa de WhatsApp ou de e-mail: mande o setor dela.'),
     corpo: Texto(4000), envios: z.array(EnvioEsquema).max(10).default([]),
   }).refine((e) => [e.conversa_id, e.pedido_id, e.setor].filter(Boolean).length <= 1, 'Diga só um: conversa_id, pedido_id ou setor.'),
   meta: { modulo: 'crm', setor: 'alvo' },
@@ -477,25 +483,29 @@ definirEscrita({
     const visivel = (x: Linha | undefined) => (x && x.cliente_id === a.cliente_id && clienteVeSetor(a, x.setor_id) ? x : undefined)
     // A conversa de WhatsApp ou e-mail (`canal_id`) só muda pelas ferramentas do CRM: a resposta sairia por lá, e não pelo app.
     const alcanca = (x: Linha | undefined) => (x?.canal_id ? undefined : visivel(x))
-    if (e.conversa_id && visivel(obter('conversa', e.conversa_id))?.canal_id) throw erro('REGRA_DE_NEGOCIO', 'Essa conversa é de WhatsApp ou de e-mail. Responda por lá, ou escreva sem conversa_id para abrir uma no app.')
+    if (e.conversa_id && visivel(obter('conversa', e.conversa_id))?.canal_id) throw erro('REGRA_DE_NEGOCIO', 'Essa conversa é de WhatsApp ou de e-mail. Responda por lá, ou escreva pelo app com o setor dela no lugar de conversa_id.')
     const achada = e.conversa_id ?? pedido?.conversa_id
     const dele = alcanca(achada ? obter('conversa', achada) : undefined)
-    const segunda = !dele && pedido?.conversa_id ? segundaDoPedido(pedido, alcanca) : undefined
-    const antes = dele ?? segunda?.antes
-    if (e.conversa_id && !antes) throw naoEncontrei('essa conversa')
-    const setor_id = antes?.setor_id ?? pedido?.setor_id ?? e.setor ?? 'gestao_atendimento'
+    if (e.conversa_id && !dele) throw naoEncontrei('essa conversa')
+    const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
+    const destino = e.setor ?? 'gestao_atendimento'
+    const noApp = dele ? undefined
+      : pedido ? (pedido.conversa_id ? conversaDoApp(['pedido', pedido.id], (x) => !!alcanca(x), 2) : undefined)
+      // A que a equipe transferiu ficou só para leitura no setor de antes: escrever a ele abre outra.
+      : pessoa_id ? conversaDoApp(['app', a.cliente_id, pessoa_id, destino], (x) => !!alcanca(x) && x.setor_id === destino && !x.arquivado_em && x.motivo_resolucao !== 'transferida') : undefined
+    const antes = dele ?? noApp?.antes
+    const setor_id = antes?.setor_id ?? pedido?.setor_id ?? destino
     c.autorizar({ setor_id, cliente_id: a.cliente_id })
     return bancoAtual().transacao((tx) => {
-      const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
-      const cv = antes ?? { ...base, id: segunda?.id ?? novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
+      const cv = antes ?? { ...base, id: noApp?.id ?? novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
       const id = novoIdPadrao('m')
       // O status da que já existe é efeito da mensagem, pela regra única do CRM (`clienteEscreveuPeloApp`), que o executor aplica.
-      gravar(tx, 'conversa', { ...cv, status: antes?.status ?? 'nova', canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando })
+      gravar(tx, 'conversa', { ...cv, status: antes?.status ?? 'nova', canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando, extras: porLer(cv, e.corpo) })
       const ds = e.envios.map((x) => registrarEnvio(tx, c, { ...x, mensagem_id: id }))
       gravar(tx, 'mensagem', { ...base, id, conversa_id: cv.id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_id: pessoa_id, corpo: e.corpo, origem_externa: true, enviada_em: quando, extras: { autor_nome: a.nome, ...(ds.length ? { anexos: ds.map((d) => ({ documento_id: d.id, nome: d.nome_arquivo })) } : {}) } })
       // O vínculo que o escritório já tem com o pedido não muda por aqui: a nova fica ligada pelo lado dela (`conversa.tarefa_id`).
       if (pedido && !pedido.conversa_id) gravar(tx, 'tarefa', { ...pedido, conversa_id: cv.id, atualizado_em: quando })
-      // O mesmo evento do repositório de mensagens: é ele que acorda a triagem.
+      // O mesmo evento do repositório de mensagens. A triagem só olha conversa de canal: a do app já nasce com setor, cliente e pessoa.
       c.evento(tx, { nome: 'mensagem.criar', texto: 'escreveu pelo app', ref: id, cliente_id: a.cliente_id, setor_id: cv.setor_id, resumo: { conversa_id: cv.id, documentos: ds.map((d) => d.id) }, interno: true })
       return { conversa_id: cv.id, mensagem_id: id, documentos: ds.map((d) => d.id) }
     })

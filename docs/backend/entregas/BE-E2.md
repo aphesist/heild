@@ -658,6 +658,8 @@ No `f669a64d`, o saldo no fim do dia com o valor só com o menos ficava entre 6 
 
 Nenhuma linha sumiu e nenhum saldo final saiu errado. No `f669a64d` havia erradas em formatos com saldo: era defeito, e foi corrigido. O que sobra:
 
+**O que a marca garante, para o contador.** Valor sem marca, num extrato que traz os saldos, é valor com que a conta do banco fecha. **Dois erros de leitura no mesmo dia que se anulam ao centavo não são vistos pela conta.** Num extrato sem saldo, a falta de marca só diz que o leitor não viu nada de estranho: confira o total antes de importar.
+
 - **As 4** são dois pares de lançamentos do mesmo dia em que um erro compensa o outro ao centavo: a conta fecha, e não há como saber.
 - **Sem saldo anterior**, as erradas estão antes do primeiro saldo do arquivo, onde não há conta. O extrato sai com o aviso de quantos lançamentos ficaram fora dos saldos. Em 17 mil extratos por formato, 6 não tinham o aviso, por erros que se compensam ao centavo.
 - **Sem saldo nenhum**, a dúvida é mais dura e o extrato sai com "não traz saldo: os valores não puderam ser conferidos pela conta". Ainda assim passam cerca de 3 em mil linhas com D/C e pouco mais de 1 em mil sem ele. Está nas condições do piloto.
@@ -680,7 +682,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 250 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 252 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.561 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
@@ -787,7 +789,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pedidos | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito` |
 | Acesso de outra pessoa, pedido pelo cliente | `pedido.abrir` com `acesso_novo` (`nome`, `email`, `papel`) ou `acesso_retirar` (`nome`, `motivo`). Só o sócio pede, e só ele vê o pedido: o colega pode ser o assunto. O título não diz de quem é, o acesso só muda quando a equipe usa `conta_cliente.*`, e esse pedido não tem conversa. O anexo dele também só aparece ao sócio e a quem o enviou |
 | Serviço avulso | `servico_avulso.autorizar {valor_centavos}` e `servico_avulso.recusar {motivo?}`: só o sócio, como na tela; o financeiro vê a proposta e não decide. Autorizado, o pedido ligado a ele (`tarefa_id`) começa no mesmo comando, se ninguém o começou e o escritório não espera nenhum item (`pedido_iniciado`): a tela não chama `tarefa.iniciar`. Recusado, encerra-se; o escritório propõe de novo |
-| Conversa | `conversa.escrever_no_app {corpo, envios}` com **um** destino: `conversa_id` (continua essa), `pedido_id` (a do pedido) ou `setor` (abre uma nova nele). Sem destino, abre no Atendimento. Guarde o `conversa_id` da resposta: sem ele, a mensagem seguinte abre outra |
+| Conversa | `conversa.escrever_no_app {corpo, envios}` com **um** destino: `conversa_id` (continua essa), `pedido_id` (a do pedido) ou `setor` (a da própria pessoa no app com esse setor: abre na primeira vez e reusa depois, também a encerrada, que reabre). Sem destino, vale o Atendimento. **Na conversa de WhatsApp ou de e-mail (`canal_resposta_atual`), não mostre o campo de escrever:** diga por onde responder e ofereça "Escrever pelo app", que chama com o `setor` dela |
 | Conversa do pedido | `pedido.abrir` não abre conversa. A primeira mensagem com `pedido_id` a abre no setor do pedido e grava `conversa_id` na tarefa, que chega no `sincronizar`; as seguintes vão para ela. Se a conversa do pedido está num setor que a pessoa não alcança, a mensagem vai para outra, ligada ao mesmo pedido, e o `conversa_id` do pedido não muda: use o da resposta |
 | Guia paga | `guia.informar_pagamento` |
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
@@ -830,7 +832,19 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 - falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
 - do BPO, contestar volume, autorizar o ERP e responder à fila: o BPO está desligado em produção.
 
-**A regra da conversa é uma só, a do CRM.** `conversa.responder` é a resposta do escritório (BE-E6); a do cliente é `conversa.escrever_no_app`. Ela não decide o status: grava a mensagem, e o executor chama `clienteEscreveuPeloApp`, de `@heild/crm`, a mesma regra do WhatsApp e do e-mail. A conversa que esperava o cliente volta a quem atende ou, sem responsável, a "nova"; a encerrada reabre; a que espera alguém do escritório continua esperando. A resposta já traz a conversa como ficou. **A conversa de WhatsApp ou de e-mail não recebe mensagem do app:** com o `conversa_id` dela, a resposta é `REGRA_DE_NEGOCIO`; se é a do pedido, abre outra, ligada ao mesmo pedido. A entrada única do CRM (prévia, hora e aviso a quem atende) vem no PR pequeno da BE-E6, e até lá a reabertura pelo app não avisa ninguém.
+**A regra da conversa é uma só, a do CRM.** `conversa.responder` é a resposta do escritório (BE-E6); a do cliente é `conversa.escrever_no_app`. Ela não decide o status: grava a mensagem, e o executor chama `clienteEscreveuPeloApp`, de `@heild/crm`, a mesma regra do WhatsApp e do e-mail. A conversa que esperava o cliente volta a quem atende ou, sem responsável, a "nova"; a encerrada reabre; a que espera alguém do escritório continua esperando. A resposta já traz a conversa como ficou. **A conversa de WhatsApp ou de e-mail não recebe mensagem do app:** com o `conversa_id` dela, a resposta é `REGRA_DE_NEGOCIO`; se é a do pedido, abre outra, ligada ao mesmo pedido. A nova já nasce com cliente, pessoa e setor, e não passa pela triagem, que só olha conversa de canal.
+
+**O que a equipe vê quando o cliente escreve pelo app**, também numa conversa encerrada:
+
+| Onde | Com responsável que ainda atende o setor | Sem responsável |
+| --- | --- | --- |
+| Status | `em_atendimento`, com ele | `nova` |
+| `conversa.listar` | A primeira da lista, com o texto que chegou | O mesmo |
+| `conversa.contar` | Conta no setor e nas "minhas" | Conta no setor |
+| Bolinha do CRM e linha da conversa, na tela | Contam: a ferramenta soma a mensagem por ler e troca a prévia (`extras.tela`) | O mesmo |
+| Sino | Não toca, até a entrada única da BE-E6 | O mesmo |
+
+Dois pontos ficam para os encaixes. A conversa que a equipe **transferiu** e que o cliente continua pelo `conversa_id` antigo reabre no setor de antes: a entrada única precisa seguir para a nova, como já faz no WhatsApp. E `mensagemParaItem` (`app/src/nucleo/mapeadores`) mostra como nota interna, sem autor, toda mensagem que o servidor gravou sem `extras.item`, a do app e a do CRM: a tela precisa ler `direcao` e `autor_tipo`.
 
 **A conversa é da empresa, não da pessoa.** O servidor manda a quem tem a área de conversa todas as da empresa nos setores que o login vê, e a tela só esconde as dos colegas. Se a conversa deve ser de cada um, com o sócio vendo tudo, o recorte precisa mudar no servidor. É decisão do dono.
 
