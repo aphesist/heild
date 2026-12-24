@@ -236,6 +236,33 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect(f.recebidos.get('m1')).toBe(1)
   })
 
+  it('o "não chegou" de antes do reenvio não serve depois dele, nem se o processo morrer com o reenvio na rua', async () => {
+    const f = caixa()
+    const perguntas = () => m.pedidos().filter((p) => p.metodo === 'GET').length
+    const porta = () => a.c.paraOMotor('pago').consultar!('enviar', 'm1', { escritorio_id: s.esc })
+    f.cair('depois')
+    expect(await codigo(enviar('m1'))).toBe('INDISPONIVEL')
+    f.recebidos.delete('m1')
+    f.cair(null)
+    expect([await porta(), await porta(), perguntas()]).toEqual([null, null, 1])
+    // O reenvio aproveita a resposta. Com ele na rua, a linha é copiada: é como fica se o processo morrer ali.
+    const responder = m.estado.responder
+    let naRua: Promise<Record<string, unknown>> | null = null
+    m.estado.responder = (p) => {
+      if (p.metodo !== 'GET') naRua = linha('m1')
+      const r = responder(p)
+      return p.metodo === 'GET' ? r : { ...r, atraso_ms: 400 }
+    }
+    await enviar('m1')
+    expect(perguntas()).toBe(1)
+    const l = (await naRua!) as { id: string; situacao: string; pode_ter_saido: boolean; em_execucao_ate: Date; ultima_resposta: unknown }
+    expect(l).toMatchObject({ situacao: 'em_andamento', pode_ter_saido: true, ultima_resposta: null })
+    await a.sql`update conexao_execucao set situacao = l.situacao, pode_ter_saido = l.pode_ter_saido, em_execucao_ate = l.em_execucao_ate, ultima_resposta = null, resposta = null, terminado_em = null from (select ${l.situacao}::text as situacao, ${l.pode_ter_saido}::boolean as pode_ter_saido, ${l.em_execucao_ate}::timestamptz as em_execucao_ate) l where id = ${l.id}`
+    a.relogio.passar(120)
+    expect(await porta()).toMatchObject({ recibo: 'r-m1' })
+    expect([perguntas(), f.recebidos.get('m1')]).toEqual([2, 1])
+  })
+
   it('irreversível só com o cartão certo: aprovado, deste escritório, desta ferramenta e com estes dados', async () => {
     const f = caixa()
     const ferramenta = 'teste.transmitir'
@@ -357,16 +384,33 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'reservado' })
   })
 
-  it('o conector não diz ao motor que nada chegou quando não sabe: não responde a consulta, e quem pergunta é o envio', async () => {
+  it('a consulta do motor só pergunta: nulo quando nada saiu ou o órgão não mostra, e nunca quando não sabe', async () => {
     const c = a.c.paraOMotor('pago')
-    expect(c.consultar).toBeUndefined()
+    const perguntar = (metodo: string, chave: string) => c.consultar!(metodo, chave, { escritorio_id: s.esc })
     const f = caixa()
-    f.cair('depois')
     const o = { chave: 'm9', escritorio_id: s.esc, execucao_id: await reservar('m9') }
+    // Nada saiu: não há o que perguntar, tenha ou não como.
+    expect([await perguntar('enviar', 'm9'), await perguntar('enviar_cego', 'm9'), await perguntar('consultar', 'm9')]).toEqual([null, null, null])
+    f.cair('depois')
     await expect(c.executar('enviar', { id: 'm9' }, o)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
     f.cair(null)
-    expect(await c.executar('enviar', { id: 'm9' }, o)).toMatchObject({ repetido: true })
+    f.recebidos.clear()
+    // Perguntou, e lá não aparece: nada sai, e a dúvida continua.
+    expect(await perguntar('enviar', 'm9')).toBeNull()
+    expect(f.recebidos.size).toBe(0)
+    expect(await linha('m9')).toMatchObject({ situacao: 'em_duvida', pode_ter_saido: true })
+    f.cair('depois')
+    await expect(c.executar('enviar', { id: 'm9' }, o)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    f.cair(null)
+    expect(await perguntar('enviar', 'm9')).toMatchObject({ repetido: true })
+    // Quem não identifica o envio não diz de quem ele é.
+    expect(await c.executar('enviar', { id: 'm9' }, o)).not.toHaveProperty('envio')
     expect(f.recebidos.get('m9')).toBe(1)
+    // Sem ter como perguntar, o que pode ter saído é dúvida, e não "não chegou".
+    f.cair('depois')
+    await expect(c.executar('enviar_cego', { id: 'm10' }, { ...o, chave: 'm10', execucao_id: await reservar('m10') })).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    f.cair(null)
+    await expect(perguntar('enviar_cego', 'm10')).rejects.toMatchObject({ codigo: 'EM_DUVIDA' })
   })
 })
 
@@ -588,6 +632,14 @@ describe('contrato', () => {
     expect(() => definirConector({ ...base, capacidades: { x: { ...orgao.capacidades.documentos!, nome: 'x', credencial: null, da_ciencia: true } as never } })).toThrow(/ciência/)
     expect(() => definirConector({ ...base, capacidades: { x: envio({ nome: 'x', nivel: 'A', descricao: '', servico: 'captura', credencial: null, entrada: z.object({}), saida: z.unknown(), chave: () => 'k', executar: () => Promise.resolve(1) }) } })).toThrow(/strict/)
     expect(() => definirConector({ ...base, capacidades: { x: consulta({ nome: 'x', nivel: 'A', descricao: '', servico: 'captura', credencial: ['a1_cliente'], entrada: z.object({}).strict(), saida: z.unknown(), executar: () => Promise.resolve(1) }) } })).toThrow(/credenciais_aceitas/)
+    // Ato com cartão e com quem perguntar: diz qual pedido só pergunta. O que dá ciência nunca é só pergunta.
+    const ato = { ...pago.capacidades.transmitir!, consultar: () => Promise.resolve(null) }
+    const [pedido] = ato.pedidos!
+    const comPedidos = (...pedidos: object[]) => () => definirConector({ ...base, capacidades: { transmitir: { ...ato, pedidos } } } as never)
+    const pergunta = { ...pedido, url: 'https://api.pago.teste/p/{id}', so_pergunta: { elemento: 'id', campo: 'id' } }
+    expect(comPedidos(pedido!)).toThrow(/só perguntam/)
+    expect(comPedidos(pedido!, pergunta)).not.toThrow()
+    expect(() => definirConector({ ...base, capacidades: { transmitir: { ...ato, da_ciencia: true, pedidos: [pedido, pergunta] } } } as never)).toThrow(/dá ciência não é só pergunta/)
     // Conector global: só consulta, sem credencial, e com o ritmo dele.
     expect(() => definirConector({ ...fonte, capacidades: { documentos: { ...orgao.capacidades.documentos!, credencial: null } as never } })).toThrow(/só tem consulta/)
     expect(() => definirConector({ ...fonte, credenciais_aceitas: ['token_api'] })).toThrow(/global não tem credencial/)

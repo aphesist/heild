@@ -79,7 +79,7 @@ export function portaLocal(o: { conectores: DefinicaoConector[]; http: HttpLocal
         titular: null,
         assinarEventoNfe: () => Promise.reject(new ErroConector('CREDENCIAL', 'Sem cofre na execução local.')),
       }
-      const bruto: unknown = cap.tipo === 'envio' ? await cap.executar(e.data as never, { ...x, chave: cap.chave(e.data as never) }) : await cap.executar(e.data as never, x)
+      const bruto: unknown = cap.tipo === 'envio' ? await cap.executar(e.data as never, { ...x, chave: cap.chave(e.data as never), anotarEnvio: async () => {} }) : await cap.executar(e.data as never, x)
       const s = cap.saida.safeParse(bruto)
       if (!s.success) throw new ErroConector('ESQUEMA_EXTERNO', 'Saída fora do esquema da capacidade.')
       return { dados: s.data, cache: false, obtido_em: x.agora(), vencido: null, repetido: false, custo_centavos: 0, execucao_id }

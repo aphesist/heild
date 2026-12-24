@@ -689,6 +689,9 @@ describe('manifestação conclusiva', () => {
     // Uma pergunta antes de enviar, e outra no lugar de repetir.
     expect([envios().length, perguntas().length, m.eventos.size]).toEqual([1, 2, 1])
     expect(perguntas()[0]!.cabecalhos.host).toBe('nfe.fazenda.sp.gov.br')
+    // De quem é o envio que chegou vai até o efeito: é o que o motor lê para saber se o ato é o deste cartão.
+    const [efeito] = await a.sql`select cartao_id, resultado from efeito_externo where escritorio_id = ${s.esc} and execucao_id = ${x.id}`
+    expect(efeito!.resultado).toMatchObject({ envio: { cartao_id: efeito!.cartao_id } })
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
     expect(await errosDoEsquema('nfe/consSitNFe_v4.00.xsd', [...m.xmls.consSitNFe])).toEqual([])
     expect(await errosDoEsquema('nfe/retConsSitNFe_v4.00.xsd', [...m.xmls.retConsSitNFe])).toEqual([])
@@ -699,6 +702,7 @@ describe('manifestação conclusiva', () => {
     Object.assign(m.estado, { uf_atrasada: true, derrubar_evento: true })
     const x = await aprovada(n.id)
     await x.em('concluida')
+    // Uma antes de enviar e a de quem retoma. A repetição aproveita a resposta: perguntar em seguida é consumo indevido.
     expect([envios().length, perguntas().length, m.eventos.size]).toEqual([2, 2, 1])
     expect((await notas(a, s.esc))[0]!.manifestacao).toBe('confirmada')
   })
@@ -788,7 +792,7 @@ describe('manifestação conclusiva', () => {
     }
     await expect(enviar('confirmada')).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
     m.estado.derrubar_evento = false
-    m.estado.antes = () => null
+    m.estado.antes = (p) => (/nfeconsulta/i.test(p.caminho) ? { status: 503 } : null)
     const antes = envios().length
     for (const situacao of ['em_duvida', 'morta', 'falhou']) {
       await a.sql`update conexao_execucao set situacao = ${situacao} where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`
@@ -797,7 +801,10 @@ describe('manifestação conclusiva', () => {
       await x.em('falhou')
       expect((await x.ver()).erro, situacao).toMatchObject({ codigo: 'MANIFESTACAO_EM_DUVIDA' })
       expect((await dados(chamar('captura.saude', { cliente_id: s.cliente }))).manifestacoes_em_duvida, situacao).toHaveLength(1)
+      // O pedido fez perguntar à SEFAZ, que está fora: a pergunta termina antes da próxima volta.
+      await esperar(async () => !['na_fila', 'em_andamento'].includes((await a.sql`select situacao from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar' and chave like '%:confirmada'`)[0]!.situacao as string))
     }
+    m.estado.antes = () => null
     expect(envios()).toHaveLength(antes)
     // O mesmo, de novo: pergunta, acha, e a porta do contrário continua fechada depois do sim.
     expect(await enviar('confirmada')).toMatchObject({ repetido: true })
@@ -957,6 +964,9 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await esperar(async () => (await a.sql`select erro from execucao where id = ${x.execucao_id}`)[0]!.erro?.codigo === 'MANIFESTACAO_EM_DUVIDA')
     a.relogio.passar(25 * 3600)
     await a.c.ronda()
+    const situacao = async () => (await a.sql`select situacao from conexao_execucao where escritorio_id = ${s.esc} and capacidade = 'nfe.manifestar'`)[0]!.situacao as string
+    // A ronda perguntou à SEFAZ outra vez, e durante a pergunta ninguém responde por ela: espera voltar à lista.
+    await esperar(async () => (await situacao()) === 'em_duvida')
     expect(await avisos('em-duvida:')).toHaveLength(1)
     expect(await avisos('conclusiva-em-duvida:')).toHaveLength(2)
     const enviados = () => m.pedidos('nfe').filter((p) => p.caminho.includes('RecepcaoEvento')).length
@@ -982,12 +992,14 @@ describe('o prazo da conclusiva: 90 dias da autorização, e o silêncio confirm
     await dados(chamar('rotina.reprocessar', { id: duvida.id, saiu: { protocolo: '891260000012345' }, motivo: 'vi no portal' }))
     await conferir()
     // "Tentar de novo", sem dizer mais nada, não apaga o que foi informado: continua sem sair.
+    a.relogio.passar(700)
     conferir = await aindaNao()
     await dados(chamar('rotina.reprocessar', { id: duvida.id }))
     await conferir()
     expect((await eventosDe(a, s.esc, 'rotina.reprocessar')).map((e) => e.texto).join()).toContain('891260000012345')
     // Apareceu na SEFAZ: conclui com o protocolo dela, e não com o digitado.
     m.estado.uf_atrasada = false
+    a.relogio.passar(700)
     await dados(chamar('rotina.reprocessar', { id: duvida.id }))
     await esperar(async () => (await notas(a, s.esc))[0]!.manifestacao === 'confirmada')
     expect(enviados()).toBe(antes)

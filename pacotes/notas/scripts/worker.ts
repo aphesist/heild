@@ -34,7 +34,7 @@ const p = await criarProcessos({
   selo,
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
-  procedimentos: procedimentosDoWorker,
+  procedimentos: procedimentosDoWorker(() => conectores.conectores),
   extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), financeiro, conectores, extensaoNotas({ conectores: () => conectores.conectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
   conectores: conectores.paraOMotor,
 })

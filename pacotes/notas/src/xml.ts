@@ -44,6 +44,8 @@ export function centavos(v: unknown): number {
 }
 
 export const texto = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+/** O digest que o `Signature` de um evento declara: identifica aquele envio, e volta igual do órgão. */
+export const digestDe = (assinado: No | undefined): string | null => texto(assinado?.Signature?.SignedInfo?.Reference?.DigestValue)?.replaceAll(/\s/g, '') ?? null
 export const documentoDe = (n: No | undefined): string | null => texto(n?.CNPJ) ?? texto(n?.CPF)
 
 export function dataHora(v: unknown): Date | null {
