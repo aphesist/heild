@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
 import type { Aviso } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
+import { banco } from '@/nucleo/banco'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja } from '@/ambiente/loja'
 import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
@@ -35,7 +36,8 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
   const i = integrante(aviso.setor)
   const loja = useLoja()
   const [local, setDecidido] = useState<Decisao | null>(null)
-  const decidido = (idDecisao ? (loja.estado.decisoes[idDecisao] as Decisao | undefined) : undefined) ?? local
+  const linha = idDecisao ? banco.obter('cartao_aprovacao', idDecisao) : undefined
+  const decidido = (idDecisao ? (loja.estado.decisoes[idDecisao] as Decisao | undefined) : undefined) ?? (linha ? undefined : local)
   const pedeDecisao = !!aviso.decisao && !decidido
 
   return (
@@ -67,7 +69,7 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
       <footer className="flex flex-wrap items-center justify-between gap-2">
         {aviso.decisao ? (
           decidido ? (
-            <ResultadoDecisao decisao={decidido} />
+            <ResultadoDecisao decisao={decidido} linha={linha} />
           ) : onVerCartao ? (
             <Button size="sm" onClick={onVerCartao}>
               Ver e aprovar

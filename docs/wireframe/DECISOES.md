@@ -1884,8 +1884,9 @@ Formato de cada registro:
   - só a resposta da gestão encerra: nem o pagamento integral nem o tempo. Sem resposta, a gestão é lembrada em 3, 7 e 15 dias, e depois a cada 15;
   - o que o cliente escreveu é dado próprio (`cobranca.contestacao`, com data e motivo); a pausa diz só "contestada pelo cliente";
   - aceita numa cobrança já paga, fica pendente até alguém registrar o desfecho: devolvido, abatido na próxima ou mantido.
-- **Na tela:** a Visão geral do Financeiro lista as contestações em "Precisa de você", com há quantos dias e o próximo lembrete. A fatura mostra o que o cliente escreveu. Enquanto falta a resposta, "Retomar a régua", a cobrança firme, o aviso formal e a pausa parcial ficam desligados, e o cartão de cobrança já preparado diz o que espera, sem o botão de aprovar. O painel Demonstração tem "Passam 3 dias sem resposta à contestação".
+- **Na tela:** a Visão geral do Financeiro lista as contestações em "Precisa de você", com há quantos dias e o próximo lembrete. A fatura mostra o que o cliente escreveu. Enquanto falta a resposta, "Retomar a régua", a cobrança firme, o aviso formal e a pausa parcial ficam desligados. O cartão de cobrança firme, aviso formal ou pausa parcial que esperava aprovação é cancelado ("o cliente contestou a fatura"), sai da central e do sino, e o cancelamento fica no histórico da fatura. Quando a régua volta, nasce outro, com os valores de então. O painel Demonstração tem "Passam 3 dias sem resposta à contestação".
 - **Fatura em acordo:** saiu da conta de "vencido" em Cobranças, que somava 2 faturas onde a Visão geral dizia 1. Quem está em acordo deve as parcelas.
+- **Encaixe do acordo com o servidor:** a tela mantém uma linha só, "em acordo", com as parcelas. O servidor guarda duas cobranças: a original, "substituída pelo acordo", e a que nasce do acordo. Quando o Financeiro for ligado a ele, o mapeador mostra as duas como essa linha única, com a original no histórico.
 - **Fica em aberto:** as telas da gestão para responder e registrar o desfecho, e os nomes dos estados, esperam a BE-E7B. Até lá, nenhuma tela encerra uma contestação; os campos `aceita_em` e `desfecho` são provisórios.
 - **Prova:** `scripts/fatura-unica.cjs`.
 - **Situação:** pedido da coordenação.
@@ -1900,8 +1901,17 @@ Formato de cada registro:
   3. a receita recorrente soma só a parte por empresa; o que varia entra como receita do mês;
   4. o contratante vê a fatura no portal dele, e não no app do cliente.
 - **Impacto se aceita:** a receita do escritório completo passa de R$ 207.620 para R$ 217.790 por mês, e a do cenário "Só BPO", de R$ 9.220 para R$ 19.390. Mudam o Resultado, o caixa e a prova `fatura-unica`.
-- **Falta decidir:** de quem é a entidade que paga (cliente com tipo próprio ou subinquilino direto na cobrança), porque o backend precisa do mesmo desenho.
-- **Situação:** proposta.
+- **Decisão da coordenação (2026-12-24), para o dono confirmar:** a cobrança passa a ter um pagador, que é um cliente ou um escritório contratante. O contratante não vira cliente: apareceria na carteira, nas obrigações, no app e nos relatórios por cliente. A fatura nasce do extrato do mês, depois do prazo de contestação e da glosa, com as linhas do volume.
+- **Quando:** num terceiro PR, depois do segundo. Nele, "Faturar" cria a cobrança de verdade, a `fatura-unica` cobre os dois extratos, e a `regra-ao-cliente` passa a acusar "faturado", "lançado", "cobrado" e "protocolado" sem o registro correspondente.
+- **Situação:** decidido pela coordenação; falta o dono confirmar.
+
+#### 2026-12-24 · WF-CRM · Cartão encerrado não tem botão, em lugar nenhum
+
+- **Problema:** um cartão cancelado ou vencido saía da central, mas continuava com "Aprovar" na conversa do integrante. O decidido por outra pessoa dizia "Aprovado por você agora". E quando a alçada barrava a decisão, o cartão também dizia que tinha sido aprovado.
+- **Decisão (da coordenação):** quem manda é a linha do cartão no banco. Encerrada, o cartão mostra uma frase no lugar dos botões: cancelado (com o motivo), passou do prazo, aprovado ou recusado por quem e quando, ou substituído por outro (com "Ver o novo"). O clique atrasado é recusado com a mesma frase, sem efeito. O aviso no sino só leva ao cartão dele, e não a outro do mesmo integrante.
+- **Fora disto:** a data de validade que passa não encerra o cartão sozinha no wireframe; só quem marca "expirado" encerra. Nenhuma tela troca um cartão por outro ainda: a frase está pronta, e o Lab mostra.
+- **Onde ver:** Lab › Cartão encerrado. **Prova:** `scripts/fatura-unica.cjs`.
+- **Situação:** pedido da coordenação.
 
 #### 2026-12-24 · WF-CRM · O Financeiro mostra só o que o escritório contratou
 

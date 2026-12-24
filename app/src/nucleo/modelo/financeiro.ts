@@ -143,7 +143,9 @@ export interface LinhaCobranca {
 export interface ContestacaoCobranca {
   em: Data
   motivo: string
+  /** Provisório, como o `desfecho`: os nomes dos estados e as telas da gestão esperam a publicação da BE-E7B. */
   aceita_em?: Data | null
+  /** Provisório até a BE-E7B. */
   desfecho?: 'devolvido' | 'abatido' | 'mantido' | null
 }
 

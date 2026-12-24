@@ -31,7 +31,7 @@ import { tamanhoValido, type DefWidget, type TamanhoWidget } from '@/components/
 import * as exemplo from '@/dados/exemplo'
 import { abasPainel } from '@/dados/painel'
 import type { Tarefa as TarefaTela, StatusTarefa } from '@/dados/tipos'
-import type { Tarefa as TarefaE } from '@/nucleo/modelo/entidades'
+import type { CartaoAprovacao as LinhaCartao, Tarefa as TarefaE } from '@/nucleo/modelo/entidades'
 import { ListaRolavel } from '@/telas/financeiro/comum'
 import { Linha, Tabela } from '@/telas/painel/Tabela'
 import { colunasTarefas, LinhaTarefa } from '@/telas/tarefas/ListaTarefas'
@@ -587,6 +587,28 @@ function FichaCartoesChat({ p }: { p: ParamsLab }) {
   )
 }
 
+/** O cartão que já não espera ninguém: a frase no lugar dos botões, para cada fim que a linha do banco pode ter. */
+function FichaCartaoEncerrado({ p }: { p: ParamsLab }) {
+  const fins: [string, Partial<LinhaCartao>][] = [
+    ['cancelado', { status: 'cancelado', comentario: textoDe(p.texto, 0, 'detalhe') }],
+    ['expirado', { status: 'expirado' }],
+    ['aprovado', { status: 'aprovado', decidido_por: 'lab-pessoa', decidido_em: '2026-11-18T12:40:00.000Z', extras: { decidido_por_nome: textoDe(p.texto, 1, 'rotulo') } }],
+    ['recusado', { status: 'recusado', decidido_por: 'lab-pessoa', decidido_em: '2026-11-17T18:05:00.000Z', extras: { decidido_por_nome: 'Rafael Nunes' } }],
+    ['substituido', { status: 'cancelado', extras: { substituido_por: 'lab-novo' } }],
+  ]
+  return (
+    <div className="flex max-w-xl flex-col gap-4">
+      {fins.map(([id, fim], i) => (
+        <CartaoAprovacao
+          key={id}
+          cartao={{ tipo: 'aprovacao', id: `lab-fim-${id}`, resumo: textoDe(p.texto, i), expiraEm: 'expira em 2 dias', argumentos: [{ rotulo: textoDe(p.texto, i, 'rotulo'), valor: textoDe(p.texto, i, 'detalhe') }] }}
+          linha={{ id: `lab-fim-${id}`, escritorio_id: 'lab', criado_em: '2026-11-17T12:00:00.000Z', atualizado_em: '2026-11-18T12:00:00.000Z', ferramenta: 'aprovacao.decidir', argumentos: {}, resumo_humano: '', pedido_por_tipo: 'integrante', pode_aprovar: [], status: 'cancelado', ...fim }}
+        />
+      ))}
+    </div>
+  )
+}
+
 function FichaAvatares({ p }: { p: ParamsLab }) {
   const n = Math.max(1, quantos(p.itens, 8))
   return (
@@ -696,6 +718,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'linha-do-tempo', nome: 'Linha do tempo', grupo: 'Dados visuais', descricao: 'LinhaDoTempo num widget.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro'], itens: true, texto: true, tamanhos: todosTamanhos }, render: (p) => <FichaLinhaDoTempo p={p} /> },
   { id: 'chat', nome: 'Bolha e campo de chat', grupo: 'Dados visuais', descricao: 'BolhaChat numa área que rola e o CampoChat.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaChat p={p} /> },
   { id: 'cartoes-chat', nome: 'Cartões do chat', grupo: 'Dados visuais', descricao: 'CartaoAprovacao com prazo curto e longo (o prazo desce de linha em vez de sair do cartão) e ProgressoTrabalho andando e pronto (título em até duas linhas).', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartoesChat p={p} /> },
+  { id: 'cartao-encerrado', nome: 'Cartão encerrado', grupo: 'Dados visuais', descricao: 'CartaoAprovacao que já não espera ninguém: cancelado (com o motivo), vencido, decidido por outra pessoa (quem e quando) e trocado por outro (com o caminho para o novo). Sem botões de decisão, em qualquer lugar onde apareça.', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaCartaoEncerrado p={p} /> },
   { id: 'avatares', nome: 'Avatar, orb e integrantes', grupo: 'Dados visuais', descricao: 'Avatar, Orb nos tamanhos e ListaIntegrantes.', eixos: { estados: ['padrao', 'selecionado'], itens: true, texto: true }, render: (p) => <FichaAvatares p={p} /> },
   { id: 'rolagem', nome: 'Área de rolagem', grupo: 'Rolagem', descricao: 'AreaRolagem vertical, horizontal e tabela com cabeçalho fixo: o esmaecido aparece só do lado em que há mais conteúdo.', eixos: { estados: ['padrao'], itens: true, texto: true }, render: (p) => <FichaRolagem p={p} /> },
   {

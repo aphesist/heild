@@ -2,6 +2,7 @@ import { textoDoValor } from '@/components/kit/valor-editavel/tipos'
 import type { ArgumentoCartao, Cartao } from '@/dados/tipos'
 import type { CartaoAprovacao, Cliente } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
+import { dataCurta, noDiaDoRegistro } from '@/telas/financeiro/dominio'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -154,6 +155,24 @@ export function expiraDaLinha(c: CartaoAprovacao, agora = Date.now()): string | 
   if (ms <= 0) return 'expira hoje'
   const h = Math.round(ms / 36e5)
   return h < 24 ? `expira em ${Math.max(1, h)} h` : `expira em ${Math.round(h / 24)} dia${Math.round(h / 24) === 1 ? '' : 's'}`
+}
+
+/* ---------- Como terminou ---------- */
+
+/**
+ * A frase do cartão que já não espera ninguém: cancelado (com o motivo), vencido, trocado por outro ou decidido por
+ * outra pessoa (quem e quando). Nada, quando ainda espera ou quando foi a própria pessoa que decidiu.
+ */
+export function fimDaLinha(c: CartaoAprovacao | undefined, quem: { id: string; nome: string }): { texto: string; aprovado?: boolean; novo?: string } | null {
+  if (!c || c.status === 'pendente') return null
+  const novo = c.extras?.substituido_por
+  if (c.status === 'cancelado') return typeof novo === 'string' ? { texto: 'Substituído por outro cartão', novo } : { texto: `Cancelado${c.comentario ? `: ${c.comentario}` : ''}` }
+  if (c.status === 'expirado') return { texto: 'Passou do prazo sem decisão: nada foi feito' }
+  const nome = String(c.extras?.decidido_por_nome ?? c.decidido_por ?? 'outra pessoa')
+  if (c.decidido_por === quem.id || nome === quem.nome) return null
+  const quando = c.decidido_em ? noDiaDoRegistro(c.decidido_em) : ''
+  const aprovado = c.status !== 'recusado'
+  return { texto: `${aprovado ? 'Aprovado' : 'Recusado'} por ${nome}${quando ? ` em ${dataCurta(quando.slice(0, 10))}, às ${quando.slice(11, 16)}` : ''}${c.status === 'editado_e_aprovado' ? ', com correção' : ''}`, aprovado }
 }
 
 /* ---------- Quem decide ---------- */

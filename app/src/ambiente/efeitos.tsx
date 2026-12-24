@@ -9,6 +9,7 @@ import { repos } from '@/nucleo/repositorios'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { efeitoS09 } from './efeitos-s09'
+import { fimDaLinha } from './cartoes-aprovacao'
 import { enviarDoCartao, semDestino } from './envios'
 import './envios-fixos'
 import { efeitoCartaoS10 } from '@/cliente/motor' // S10
@@ -61,6 +62,9 @@ export function useEfeitosCartao() {
   }
 
   function executar(cartao: string, decisao: string, comentario?: string) {
+    // O clique que chega depois do fim (a conversa já estava aberta) não faz nada, e diz por quê.
+    const linha = repos.cartoes.obter(cartao)
+    if (linha && linha.status !== 'pendente') return loja.toastErro(`${fimDaLinha(linha, usuario)?.texto ?? 'Você já decidiu este cartão'}.`)
     if (semDestino(loja, cartao, decisao)) return // o que vai a cliente sem endereço não passa, de onde quer que se aprove
     // S07: cartões do Financeiro (s07-* e o lote fik1) conferem a alçada e executam pelas entidades.
     if (decidirCartaoFin(cartao, decisao, { loja, usuario, permissoes })) return

@@ -221,6 +221,7 @@ function gravarCartao(p: PedidoCartao, visivelApos = 0): string {
     pedido_por_id: INTEGRANTE_FIN,
     pode_aprovar: p.alcada === 'administrador' ? ['administrador'] : ['administrador', 'gestor:financeiro_escritorio'],
     status: 'pendente',
+    comentario: undefined,
     expira_em: quandoExpira(p.expiraDias ?? 5),
     extras: { s07: true, aba: p.aba, alcada: p.alcada, argumentos_tela: p.argumentos, visivel_apos: visivelApos, destino: p.destino ?? { modulo: 'financeiro', aba: p.aba }, cliente_id: p.cliente_id ?? null },
   }
@@ -229,6 +230,24 @@ function gravarCartao(p: PedidoCartao, visivelApos = 0): string {
     else repos.cartoes.criar({ id, ...dados }, { texto: `Financeiro preparou para aprovação: ${p.resumo}` })
   })
   return id
+}
+
+const DA_REGUA: AcaoCartao['tipo'][] = ['regua_firme', 'aviso_formal', 'pausa_parcial']
+
+/**
+ * O cliente contestou: a régua para, e os cartões dela que esperavam aprovação saem da fila, cada um com a linha
+ * no histórico da fatura. Quando a régua volta, o integrante prepara outro, com os valores de então.
+ */
+export function contestarFatura(id: string, motivo: string, texto: string, op: Parameters<typeof repos.cobrancas.contestar>[3] = {}) {
+  repos.cobrancas.contestar(id, { em: HOJE, motivo }, texto, op)
+  comoAtor({ ator: { tipo: 'integrante', id: INTEGRANTE_FIN, nome: 'Financeiro' }, origem: 'job' }, () => {
+    for (const c of banco.ler('cartao_aprovacao')) {
+      const a = c.argumentos as unknown as AcaoCartao
+      if (c.status !== 'pendente' || !DA_REGUA.includes(a?.tipo) || !('cobranca_id' in a) || a.cobranca_id !== id) continue
+      repos.cartoes.cancelar(c.id, 'o cliente contestou a fatura', { semAutorizar: true })
+      repos.cobrancas.anotar(id, `Cartão cancelado, o cliente contestou a fatura: ${c.resumo_humano}`, {}, { semAutorizar: true, ferramenta: 'cobranca.pausar_regua' })
+    }
+  })
 }
 
 const cartaoChat = (id: string, p: PedidoCartao): Cartao => ({ tipo: 'aprovacao', id, resumo: p.resumo, argumentos: p.argumentos, expiraEm: `expira em ${plural(p.expiraDias ?? 5, 'dia', 'dias')}` })

@@ -657,7 +657,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
         .filter((e) => e.nome === 'atividade.registrar')
         .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
         .map((e) => ({ id: e.id, quando: horaCurta(e.criado_em), ator: e.ator_nome ?? '', texto: e.texto })),
-      decisoes: Object.fromEntries(tCartao.filter((c) => c.decidido_em).map((c) => [c.id, String(c.extras?.decisao_texto ?? (c.status === 'recusado' ? 'recusar' : 'aprovar'))])),
+      decisoes: Object.fromEntries(tCartao.filter((c) => c.decidido_em || c.status !== 'pendente').map((c) => [c.id, String(c.extras?.decisao_texto ?? (c.status === 'recusado' ? 'recusar' : c.status === 'cancelado' || c.status === 'expirado' ? c.status : 'aprovar'))])),
       bpoModulo: tAssinatura[0]?.modulos.includes('bpo') ?? false,
       cenario: escritorio?.configuracao.cenario ?? 'contabil_bpo',
       custoPorPacote: !!escritorio?.configuracao.custo_por_pacote,

@@ -16,7 +16,7 @@ import { servicos as apis } from '@/servicos'
 import { linhasDoMes } from './cartoes'
 import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
-import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
+import { contestarFatura, useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, faltaNaContestacao, HOJE, lembreteDaContestacao, pausaDaRegua, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro, textoDaPausa } from './dominio'
 import { envioContestacao, envioNaoLocalizado, envioPixAutomatico, envioRecibo } from './envios'
 
@@ -292,7 +292,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         const motivo = await confirmar({ titulo: 'Pausar a régua desta fatura?', descricao: 'O cliente contestou (no app ou na conversa). A régua para até a gestão responder; o pagamento não encerra a contestação.', acao: 'Pausar', exigirMotivo: true, rotuloMotivo: 'O que o cliente contestou' })
         if (typeof motivo !== 'string') return
         if (!(await enviarDireto('cobranca.contestacao', { titulo: 'Pausar e avisar o cliente?', detalhe: 'A régua da fatura inteira fica parada até a gestão responder.', acao: 'Pausar e avisar', envio: envioContestacao(c) }))) return
-        executar(() => repos.cobrancas.contestar(c.id, { em: HOJE, motivo }, `${usuario.nome} registrou a contestação do cliente: “${motivo}”. Régua pausada até a gestão responder`), { sucesso: 'Régua pausada até a gestão responder; o cliente foi avisado.' })
+        executar(() => contestarFatura(c.id, motivo, `${usuario.nome} registrou a contestação do cliente: “${motivo}”. Régua pausada até a gestão responder`), { sucesso: 'Régua pausada até a gestão responder; o cliente foi avisado.' })
       },
     },
     {

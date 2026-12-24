@@ -5,7 +5,7 @@ import { banco } from '@/nucleo/banco'
 import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { linhasDoMes } from './cartoes'
 import type { AcaoCartao } from './dados'
-import { centavos, dataCurta, dataLonga, faltaNaContestacao, rotuloCompetencia, rotuloMeio, somarDias } from './dominio'
+import { centavos, dataCurta, dataLonga, rotuloCompetencia, rotuloMeio, somarDias } from './dominio'
 import { reguaPadrao } from '@/nucleo/semente/s07'
 import { plural } from '@/lib/plural'
 
@@ -87,9 +87,6 @@ registrar('acordo', (a) => {
   }
 })
 
-/** Contestada, a cobrança para: o cartão já preparado mostra o que espera e não deixa aprovar. */
-const parada = <E extends object>(cb: Cobranca, e: E): E => (faltaNaContestacao(cb) === 'resposta' ? { ...e, falta: 'a resposta da gestão à contestação do cliente', ficha: undefined } : e)
-
 registrar('regua_firme', (a) => {
   const cb = cobrancaDe(a.cobranca_id)
   if (!cb) return []
@@ -98,7 +95,7 @@ registrar('regua_firme', (a) => {
   const whatsapp = para(cb.cliente_id)
   const email = para(cb.cliente_id, { canal: 'email' })
   // WhatsApp e e-mail; quem só tem um dos dois recebe uma vez.
-  return [{ ...whatsapp, texto, cobranca }, ...(email.canal === 'email' && whatsapp.canal !== 'email' ? [{ ...email, assunto: `Fatura de ${rotuloCompetencia(cb.competencia)} em aberto`, texto, cobranca }] : [])].map((e) => parada(cb, e))
+  return [{ ...whatsapp, texto, cobranca }, ...(email.canal === 'email' && whatsapp.canal !== 'email' ? [{ ...email, assunto: `Fatura de ${rotuloCompetencia(cb.competencia)} em aberto`, texto, cobranca }] : [])]
 })
 
 registrar('aviso_formal', (a) => {
@@ -108,18 +105,18 @@ registrar('aviso_formal', (a) => {
   // Notificação formal vai por e-mail; sem ele, pelo app. Nunca pelo WhatsApp.
   const email = para(cb.cliente_id, { canal: 'email', exato: true })
   const app = para(cb.cliente_id, { canal: 'app', exato: true })
-  return parada(cb, {
+  return {
     ...(email.falta && !app.falta ? app : email),
     assunto: `Notificação formal de débito · fatura ${cb.numero}`,
     texto: `${passo('formal').texto}\n\nFatura ${cb.numero}, de ${rotuloCompetencia(cb.competencia)}: ${brl(cb.valor)}, vencida em ${dataLonga(cb.vencimento)}.\nPrazo para regularizar: 10 dias a contar desta mensagem.\nPausa parcial, se não houver pagamento: a partir de ${dataLonga(somarDias(cb.vencimento, pausa))}.`,
     cobranca: boleto(cb.cliente_id, cb.valor, cb.vencimento, cb.meio),
-  })
+  }
 })
 
 registrar('pausa_parcial', (a) => {
   const cb = cobrancaDe(a.cobranca_id)
   if (!cb) return []
-  return parada(cb, { ...para(cb.cliente_id, { canal: 'app' }), texto: `${passo('pausa').texto} A pausa termina sozinha quando o pagamento da fatura de ${rotuloCompetencia(cb.competencia)} for confirmado.` })
+  return { ...para(cb.cliente_id, { canal: 'app' }), texto: `${passo('pausa').texto} A pausa termina sozinha quando o pagamento da fatura de ${rotuloCompetencia(cb.competencia)} for confirmado.` }
 })
 
 registrar('aditivo_assinatura', (a) => {

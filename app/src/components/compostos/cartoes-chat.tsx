@@ -12,6 +12,7 @@ import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { ValorEditavel, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
+import type { CartaoAprovacao as LinhaCartao } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -59,12 +60,14 @@ function alteracoesGuardadas(id: string): { rotulo: string; de: string; para: st
  * opcional ao aprovar ("Comentar") e oferecido ao recusar. O comentário segue
  * com a decisão e vira lição do integrante.
  */
-export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
+export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, linha: linhaDoCartao, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; /** A linha do cartão, quando ela não está no banco (o Lab). */ linha?: LinhaCartao; className?: string }) {
   const loja = useLoja()
   const fluxos = useFluxos()
   const { usuario } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
-  const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? local
+  // Com linha no banco, quem manda é ela: a decisão barrada (alçada, cartão já encerrado) não aparece como feita.
+  const linha = linhaDoCartao ?? banco.obter('cartao_aprovacao', cartao.id)
+  const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? (linha ? (linha.status === 'pendente' ? null : 'recusar') : local)
   const [args, setArgs] = useState<ArgumentoCartao[]>(cartao.argumentos ?? [])
   const [alteracoes, setAlteracoes] = useState<{ rotulo: string; de: string; para: string }[]>(() => alteracoesGuardadas(cartao.id))
   // A assinatura de origem é a de quando o cartão chegou: a correção gravada no banco não a muda.
@@ -152,7 +155,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         </div>
       )}
       {decidido ? (
-        <ResultadoDecisao decisao={decidido} />
+        <ResultadoDecisao decisao={decidido} linha={linha} />
       ) : comComentario && etapa === 'recusando' ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => decidir('recusar')}>

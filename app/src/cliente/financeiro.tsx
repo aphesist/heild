@@ -8,6 +8,7 @@ import { comoAtor, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { plural } from '@/telas/financeiro/comum'
 import { dataCurta, HOJE, mesesExtenso, rotuloCompetencia, rotuloContrato, rotuloSituacao } from '@/telas/financeiro/dominio'
+import { contestarFatura } from '@/telas/financeiro/dados'
 import { depoisDeUteis, faturaAberta, segundaVia, useFaturas, visivelNoApp, type FaturaDoCliente } from '@/telas/financeiro/faturas'
 import { ator, ctxCliente, type Ctx } from './contexto'
 import { agoraTexto, brl, informeAnual } from './dados'
@@ -218,7 +219,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
           onFechar={() => setContestar(null)}
           onEnviar={(motivo) => {
             loja.criarTarefa({ codigo: 'FIN-011', titulo: `Contestação da fatura ${contestar.competencia}: ${motivo}`, cliente: ctx.clienteNome, setor: 'financeiro_escritorio', prazo: '20/11', status: 'a_fazer', origem: 'pedido_cliente', responsavel: { tipo: 'pessoa', nome: 'Fernanda Lima' } })
-            comoAtor(ctxCliente(ctx), () => repos.cobrancas.contestar(contestar.id, { em: HOJE, motivo }, `${ctx.contato.nome} contestou pelo app: “${motivo}”. Régua pausada até a gestão responder (FIN-011)`, { semAutorizar: true }))
+            comoAtor(ctxCliente(ctx), () => contestarFatura(contestar.id, motivo, `${ctx.contato.nome} contestou pelo app: “${motivo}”. Régua pausada até a gestão responder (FIN-011)`, { semAutorizar: true }))
             loja.avisar({ para: ['u1'], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: `${ctx.clienteNome} contestou a fatura ${contestar.competencia}`, detalhe: `${ctx.contato.nome} pelo app · ${motivo.slice(0, 60)}`, destino: { modulo: 'financeiro', aba: 'cobranca', fatura: contestar.id } })
             loja.registrar(ator(ctx), `Contestou a fatura ${contestar.competencia} (${ctx.clienteNome}): ${motivo}`)
             ctx.avisarApp('Contestação enviada; a régua desta fatura pausa até a resposta.')

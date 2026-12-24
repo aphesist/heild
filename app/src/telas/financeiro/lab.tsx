@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { comoAtor, repos } from '@/nucleo/repositorios'
+import { contestarFatura } from './dados'
 import { dataCurta, faltaNaContestacao, HOJE, lembreteDaContestacao, somarDias } from './dominio'
 import { concorda, plural } from '@/lib/plural'
 
@@ -28,7 +29,7 @@ export function LabS07({ onFeito }: { onFeito: () => void }) {
         const c = aberta('c3') ?? banco.ler('cobranca').find((x) => x.situacao === 'emitida')
         if (!c) return loja.toast('Nenhuma fatura em aberto para contestar.')
         if (faltaNaContestacao(c)) return loja.toast('Esta fatura já está contestada e espera a resposta da gestão.')
-        comoAtor(sistema, () => repos.cobrancas.contestar(c.id, { em: HOJE, motivo: 'A faixa de notas não foi combinada' }, 'Contestação pelo app: “A faixa de notas não foi combinada”. Régua pausada até a gestão responder'))
+        comoAtor(sistema, () => contestarFatura(c.id, 'A faixa de notas não foi combinada', 'Contestação pelo app: “A faixa de notas não foi combinada”. Régua pausada até a gestão responder'))
         loja.avisar({ para: [], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: 'Cliente contestou a fatura no app', detalhe: 'a régua parou até a gestão responder', destino: { modulo: 'financeiro', aba: 'cobranca', fatura: c.id } })
       },
     ],

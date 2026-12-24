@@ -110,6 +110,12 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
     if (atual.status !== 'pendente' && atual.decidido_em) throw new ErroRegra(`Este cartão já foi decidido por ${String(atual.extras?.decidido_por_nome ?? atual.decidido_por)}.`)
     return this.atualizar(id, decisao, { ...op, ferramenta: 'aprovacao.decidir', texto })
   }
+  /** O que o cartão pedia deixou de valer: ele sai da fila sem decisão de ninguém, com o motivo. */
+  cancelar(id: Id, motivo: string, op: OpcoesEscrita = {}): CartaoAprovacao {
+    const c = this.exigir(id)
+    if (c.status !== 'pendente') throw new ErroRegra('Só um cartão que espera decisão se cancela.')
+    return this.atualizar(id, { status: 'cancelado', comentario: motivo }, { ...op, texto: `Cartão cancelado: ${c.resumo_humano}. Motivo: ${motivo}` })
+  }
 }
 
 /* ---------- Notificação: publicar e marcar lida ---------- */

@@ -268,7 +268,7 @@ export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: L
   const registro = repos.cartoes.obter(cartao)
   const acao: AcaoCartao | undefined = CARTOES_DO_LOTE.includes(cartao) ? loteDoChat() : (registro?.argumentos as unknown as AcaoCartao)
   if (registro && registro.status !== 'pendente') {
-    loja.toastErro(`Este cartão já foi decidido por ${String(registro.extras?.decidido_por_nome ?? registro.decidido_por)}.`)
+    loja.toastErro(registro.status === 'cancelado' ? `Cartão cancelado: ${registro.comentario}.` : `Este cartão já foi decidido por ${String(registro.extras?.decidido_por_nome ?? registro.decidido_por)}.`)
     return true
   }
   const admin = usuario.papel === 'administrador'

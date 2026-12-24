@@ -81,6 +81,7 @@ Quando a própria pessoa manda, sem cartão, vale a mesma regra: a confirmação
 - **Financeiro na lista de Conversas:** antes a cobrança ficava gravada e a lista não a mostrava. A prova é `historico`, no `ao-cliente.cjs`.
 - **Uma fatura, um número:** o app do cliente e as fichas leem a cobrança do Financeiro (`telas/financeiro/faturas.ts`), e o "já paguei" e a contestação do app chegam nela. A prova é `scripts/fatura-unica.cjs`.
 - **Contestação:** para a cobrança inteira, e só a resposta da gestão encerra. As telas para responder esperam a BE-E7B.
+- **Cartão encerrado:** cancelado, vencido, decidido por outra pessoa ou substituído, mostra como terminou, sem botões, na conversa, na central e no sino.
 - **Só o que o escritório contratou:** no painel Demonstração, "Só BPO" e o Pacote BPO desligado trocam o Financeiro e o app na origem (`nucleo/semente/contratado.ts`). A mesma prova confere os três cenários.
 - **O resto das telas nos dois cenários:** a lista por módulo e a régua com os cenários estão em `docs/wireframe/cenarios-contratados/`; é a próxima trilha.
 - **`npm run suite`:** roda todas as provas com um comando.
