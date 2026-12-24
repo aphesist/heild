@@ -119,7 +119,8 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     // O próprio login não é de uma empresa só: é da pessoa.
     if (!dele && !SEM_CLIENTE.has(tabela) && !(por.daE2 && (tabela as string) === 'login_cliente' && id === login.login_id)) recusar(tabela)
     if (antes && !podeMexer(ctx, tabela, antes)) recusar(tabela)
-    if (!por.daE2 && tabela === 'documento' && !antes && linha && ((linha as Linha).origem !== 'upload_cliente_app' || (linha as Linha).visivel_ao_cliente === false)) recusar('documento')
+    // O envio dele vai para a pasta interna do escritório, e ele o vê assim mesmo (`clienteVeDocumento`).
+    if (!por.daE2 && tabela === 'documento' && !antes && linha && (linha as Linha).origem !== 'upload_cliente_app') recusar('documento')
     if (tabela === 'tarefa' && linha && antes) {
       const fora = Object.keys(linha).find((c) => !DA_TAREFA.has(c) && canonizar(antes[c] ?? null) !== canonizar((linha as Linha)[c] ?? null))
       if (fora) throw new ErroApi('NEGADO', { campo: `tarefa.${fora}`, mensagem: 'Isso quem muda é o escritório: escreva na conversa.' })

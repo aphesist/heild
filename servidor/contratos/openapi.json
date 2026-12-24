@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "84e9775b76bb4c13",
+    "version": "388cdd2a40af8c01",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -72567,7 +72567,7 @@
     "/v1/ferramentas/documento.listar_entregas": {
       "post": {
         "operationId": "documento_listar_entregas",
-        "summary": "Quem viu, baixou ou confirmou o documento, quando e com qual hash. Serve de prova da entrega.",
+        "summary": "Quem viu, baixou ou confirmou o documento, quando e com qual hash. Serve de prova da entrega. A pessoa do cliente recebe só o que ela mesma fez.",
         "tags": [
           "arquivos"
         ],
@@ -79917,7 +79917,7 @@
     "/v1/ferramentas/documento.registrar_entrega": {
       "post": {
         "operationId": "documento_registrar_entrega",
-        "summary": "Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho.",
+        "summary": "Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho. `confirmado`, pelo app, é o \"recebi\"; declarar ciência é `documento.assinar_ciencia`.",
         "tags": [
           "arquivos"
         ],

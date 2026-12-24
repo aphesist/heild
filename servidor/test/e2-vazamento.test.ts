@@ -321,12 +321,13 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
       expect([r.status, r.corpo.codigo], `${tabela}: ${JSON.stringify(r.corpo)}`).toEqual([403, codigo])
       expect(await sql`select 1 from ${sql(tabela)} where id = ${`x-${tabela}`}`).toHaveLength(0)
     }
-    // O documento novo é um envio dele, e à vista.
-    const novo = { tipo: 'outro', nome_arquivo: 'x.pdf', mime: 'application/pdf', tamanho_bytes: 1, hash_sha256: 'x', caminho: 'x', backend_id: 'x', visivel_ao_cliente: true, origem: 'upload_cliente_app' }
-    for (const l of [{ origem: 'upload_equipe' }, { visivel_ao_cliente: false }]) {
-      const r = await linha('documento', { id: 'x-doc', ...novo, ...l })
-      expect([r.corpo.codigo, r.corpo.campo], JSON.stringify(r.corpo)).toEqual(['NEGADO', 'documento'])
-    }
+    // O documento novo é um envio dele. A tela o guarda na pasta interna, e ele o vê assim mesmo.
+    const novo = { tipo: 'outro', nome_arquivo: 'x.pdf', mime: 'application/pdf', tamanho_bytes: 1, hash_sha256: 'x', caminho: 'x', backend_id: 'x', visivel_ao_cliente: false, origem: 'upload_cliente_app' }
+    const forjado = await linha('documento', { id: 'x-doc', ...novo, origem: 'upload_equipe' })
+    expect([forjado.corpo.codigo, forjado.corpo.campo], JSON.stringify(forjado.corpo)).toEqual(['NEGADO', 'documento'])
+    const enviado = await linha('documento', { id: 'x-doc', ...novo })
+    expect(enviado.status, JSON.stringify(enviado.corpo)).toBe(200)
+    expect(enviado.corpo.linhas.documento.map((d: { id: string }) => d.id)).toContain('x-doc')
     // Entrega de documento que ele não vê: nem dizendo que baixou.
     await sql`insert into documento (escritorio_id, id, cliente_id, tipo, nome_arquivo, mime, tamanho_bytes, hash_sha256, origem, visivel_ao_cliente, backend_id, caminho) values (${ESC}, 'dc-oculto', 'c2', 'outro', 'oculto.pdf', 'application/pdf', 1, 'x', 'upload_equipe', false, 'x', 'x')`
     const e = await linha('registro_entrega', { id: 'x-entrega', cliente_id: undefined, documento_id: 'dc-oculto', tipo: 'baixado', meio: 'app', quando: new Date().toISOString() })

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "84e9775b76bb4c13",
+  "catalogo_hash": "388cdd2a40af8c01",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -5396,7 +5396,7 @@
     {
       "name": "documento_listar_entregas",
       "nome": "documento.listar_entregas",
-      "description": "Quem viu, baixou ou confirmou o documento, quando e com qual hash. Serve de prova da entrega.",
+      "description": "Quem viu, baixou ou confirmou o documento, quando e com qual hash. Serve de prova da entrega. A pessoa do cliente recebe só o que ela mesma fez.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5963,7 +5963,7 @@
     {
       "name": "documento_registrar_entrega",
       "nome": "documento.registrar_entrega",
-      "description": "Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho.",
+      "description": "Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho. `confirmado`, pelo app, é o \"recebi\"; declarar ciência é `documento.assinar_ciencia`.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

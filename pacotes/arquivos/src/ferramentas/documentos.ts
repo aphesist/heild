@@ -617,12 +617,12 @@ const pessoaDoLogin = (c: ChamadaEscrita) => (c.cliente?.login_id ? (obter('logi
 
 definirEscrita({
   nome: 'documento.registrar_entrega',
-  descricao: 'Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho.',
+  descricao: 'Anota que o documento foi visto, baixado, enviado ou confirmado, com o hash do momento. Abrir pelo app já anota sozinho. `confirmado`, pelo app, é o "recebi"; declarar ciência é `documento.assinar_ciencia`.',
   entrada: z.object({ documento_id: Id, acao: z.enum(['visto', 'baixado', 'enviado_whatsapp', 'enviado_email', 'confirmado']), pessoa_id: Id.optional() }),
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const d = c.documento(e.documento_id)
-    if (c.cliente && (e.pessoa_id || (e.acao !== 'visto' && e.acao !== 'baixado'))) throw erro('ENTRADA_INVALIDA', 'Pelo app, só "visto" e "baixado".')
+    if (c.cliente && (e.pessoa_id || e.acao.startsWith('enviado'))) throw erro('ENTRADA_INVALIDA', 'Pelo app, só "visto", "baixado" e "confirmado".')
     if (!/^[0-9a-f]{64}$/.test(d.hash_sha256) && String(d.backend_id).startsWith('arq:')) throw erro('REGRA_DE_NEGOCIO', 'O documento ainda está em conferência.')
     return bancoAtual().transacao((tx) => {
       const id = gravarEntrega(tx, c, d, e.acao, { pessoa_id: c.cliente ? pessoaDoLogin(c) : e.pessoa_id })

@@ -201,6 +201,29 @@ describe('visibilidade e app do cliente', () => {
     expect(c2.corpo.dados.entrega_id).toBe(c1.corpo.dados.entrega_id)
   })
 
+  it('a pessoa do cliente anota visto, baixado e recebi, e lê só o que ela mesma fez', async () => {
+    const socio = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Outra Pessoa', email: 'outra.entrega@exemplo.test', papel: 'financeiro' })
+    const { token: outra } = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Quem Abriu', email: 'quem.abriu@exemplo.test', papel: 'financeiro' })
+    const listados = async (t: string) => (await ferramenta(m.app, t, 'documento.listar_no_app', { limite: 100 }, { chave: null })).corpo.dados.documentos as { id: string; tipo: string; minha_entrega: Record<string, string | null> }[]
+    const guia = (await listados(outra)).find((d) => d.tipo === 'guia')!.id
+    const meu = async (t: string) => (await listados(t)).find((d) => d.id === guia)!.minha_entrega
+    expect(await meu(outra)).toEqual({ visto: null, baixado: null, confirmado: null })
+    for (const acao of ['visto', 'baixado', 'confirmado']) expect((await ferramenta(m.app, outra, 'documento.registrar_entrega', { documento_id: guia, acao })).status, acao).toBe(200)
+    expect(await meu(outra)).toEqual({ visto: expect.any(String), baixado: expect.any(String), confirmado: expect.any(String) })
+    const linhas = async (t: string) => (await ferramenta(m.app, t, 'documento.listar_entregas', { documento_id: guia }, { chave: null })).corpo.dados.entregas as { acao: string; nome: string; ciencia: boolean }[]
+    expect((await linhas(outra)).map((x) => x.acao).sort()).toEqual(['baixado', 'confirmado', 'visto'])
+    // O "recebi" não vale como ciência.
+    expect((await linhas(outra)).some((x) => x.ciencia)).toBe(false)
+    // Outra pessoa da mesma empresa não fica sabendo; o escritório vê todas.
+    expect(await linhas(socio.token)).toEqual([])
+    expect(await meu(socio.token)).toEqual({ visto: null, baixado: null, confirmado: null })
+    expect((await linhas(adm)).filter((x) => x.nome === 'Quem Abriu')).toHaveLength(3)
+    // Só a equipe diz que mandou, e ninguém anota em nome de outra pessoa.
+    for (const e of [{ acao: 'enviado_email' }, { acao: 'enviado_whatsapp' }, { acao: 'visto', pessoa_id: 'p1' }]) expect((await ferramenta(m.app, outra, 'documento.registrar_entrega', { documento_id: guia, ...e })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+    // Fora da área dela, o documento não existe para nenhuma das quatro.
+    for (const [nome, e] of [['documento.registrar_entrega', { acao: 'confirmado' }], ['documento.registrar_entrega', { acao: 'visto' }], ['documento.assinar_ciencia', {}], ['documento.listar_entregas', {}]] as const) expect((await ferramenta(m.app, outra, nome, { documento_id: holerite, ...e })).corpo.codigo, nome).toBe('NAO_ENCONTRADO')
+  })
+
   it('muitas mudanças ao mesmo tempo no mesmo documento: nenhuma trava a outra', async () => {
     const pasta = (await doc(holerite)).arq.pasta as string
     const rs = await Promise.all(

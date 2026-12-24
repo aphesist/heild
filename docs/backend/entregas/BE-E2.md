@@ -653,7 +653,7 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Abrir ou baixar | `documento.obter_link {baixar}`. `202` com `em_execucao`: chame de novo. `503 ORIGEM_INDISPONIVEL`: mostre a miniatura que vem em `acao_sugerida`. `sendo_atualizado: true` (também em `documento.obter` e nas listas): mostre "sendo atualizado pelo escritório", sem o botão de baixar |
 | Lista e busca | Equipe: `documento.listar`. Cliente: `documento.listar_no_app`. Páginas por `cursor` |
 | Organizar | `documento.atualizar`, `.classificar`, `.mover`, `.arquivar`, `.marcar_do_escritorio`, `.forcar_visibilidade`, `pasta.listar`, `pasta.definir_visibilidade` |
-| Entregas | `documento.enviar_cliente`, `.registrar_entrega`, `.listar_entregas`, `.assinar_ciencia` |
+| Entregas | `documento.enviar_cliente`, `.registrar_entrega`, `.listar_entregas`, `.assinar_ciencia`. No app do cliente, abrir e baixar por `documento.obter_link` já anotam "visto" e "baixado"; o "Recebi" é `documento.registrar_entrega {acao: 'confirmado'}`; "novo", "visto" e "baixado" vêm de `minha_entrega`, em `documento.listar_no_app` e `documento.obter`; a linha do tempo do documento é `documento.listar_entregas`, só com o que a própria pessoa fez |
 | Configurações › Armazenamento | `armazenamento.configurar`, `armazenamento.obter`, `raiox.rodar`, `raiox.obter`, `raiox.ver_nomes`, `raiox.decidir`, `documento.confirmar_origem`, `documento.resolver_conflito` |
 | Acesso do cliente | `conta_cliente.convidar`, `.listar`, `.reenviar_convite`, `.revogar` |
 | Tela do convite (`/convite#<token>`) | `POST /v1/app-cliente/convite/ver` e `/aceitar`. Depois, entrar pelo Supabase com o e-mail e a senha; na demonstração, o `token` vem na resposta |
@@ -673,6 +673,33 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Trocar de empresa | `sessao.empresas` e `sessao.trocar_empresa`; com `renovar_sessao: true`, renove a sessão do Supabase |
 
 O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. Com login próprio, o app do cliente **não grava nada** por `/v1/operacoes`: responde `USE_FERRAMENTA_TIPADA`.
+
+**Condição do piloto: o app do cliente trocar as chamadas.** Rodei o `s10-app-cliente` no modo api e, em cada escrita, perguntei ao servidor (com `validar_apenas`) o que ele responderia ao cliente. Com login próprio ele recusa todas as escritas antigas, porque o app ainda grava pelas portas do escritório. A lista:
+
+| O que o app grava hoje | Com o login do cliente, usar |
+| --- | --- |
+| `documentos.criar` | `documento.preparar_envio` e `documento.registrar` |
+| `documentos.atualizar` (visto, baixado, recebi) | `documento.obter_link`, `documento.baixar_mes`, `documento.registrar_entrega` |
+| `documentos.atualizar` ("já paguei") | `guia.informar_pagamento` |
+| `documentos.atualizar` (mandar para si) | `documento.enviar_para_mim`, só por e-mail. Para o próprio WhatsApp não há ferramenta |
+| `conversa.criar` e `conversa.responder`, com a conversa no mesmo pedido | `conversa.responder`. O status da conversa anda como efeito da mensagem (BE-E6) |
+| `tarefa.criar`, `tarefa.cancelar` | `pedido.abrir`, `pedido.cancelar` |
+| `tarefa.atualizar`, `tarefa.concluir` | `pendencia.enviar`, `pendencia.nao_tenho`, `pendencia.ja_fiz` |
+| `evento` (linha do tempo) | Nada: cada ferramenta escreve o evento dela, com quem agiu. O cliente não escreve evento, e isso não vai abrir |
+| `notificacao.criar`, `mensagem_integrante`, `item_fila` | Nada: é o lado do escritório, que a demonstração simula |
+| `tela.lembrar` com `s10:links`, `s10:pend`, `s10:pedidos`, `s10:recibos` | `documento.listar_links`, `pendencia.listar`, `pedido.listar` e a resposta de cada envio |
+
+**Sem ferramenta para o cliente, e por isso fora do piloto ou escondido na tela:**
+
+- os avisos do app, os lidos, as preferências e as sessões (`s10:avisos`, `s10:lidos`, `s10:pref`, `s10:sessoes`): enquanto não houver, ficam só no aparelho;
+- senha, biometria e segundo fator (`s10:acesso`) são do Supabase Auth, e o aceite do termo é `conta_cliente.aceitar_termo`;
+- convidar alguém da própria empresa (`s10:convites`): quem convida é o escritório, por `conta_cliente.convidar`;
+- mudar o cadastro da empresa e autorizar o uso do certificado (`cliente.atualizar`, `s10:empresa`): a mudança de cadastro vira pedido, por `pedido.abrir`;
+- contestar cobrança (`fin.faturas.*`): precisa de ferramenta do Financeiro (#64);
+- assinar documento (`s10:assin`), falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
+- do BPO, contestar volume, autorizar o ERP e responder à fila: o BPO está desligado em produção.
+
+**A tela também quebra ao ler.** O cliente recebe a conversa sem `extras`, onde a tela guarda o nome de quem fala. `useCentral` (`app/src/cliente/avisos.tsx`) lê `c.pessoa.nome`, e o app fica em branco. Reproduzi com o token do cliente nas escritas: a resposta da primeira mensagem já derruba a página. É ajuste da tela (BE-SYNC), e sem ele o login próprio não abre.
 
 ## 8. Como ligar em produção
 
