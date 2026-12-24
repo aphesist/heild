@@ -284,21 +284,21 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 79 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 260 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 869 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
+| `npm test`: servidor, com 279 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 916 passam e 2 pulados (contas na nuvem, já eram), 3 rodadas seguidas |
 | `npm run test:b2` | 59 passam, 3 rodadas seguidas |
 | `npm run test:b3` | 79 passam, 3 rodadas seguidas |
-| `npm run test:e4a`: cofre, conectores e notas | 84, 90 e 154 passam, 3 rodadas seguidas |
+| `npm run test:e4a`: cofre, conectores e notas | 98, 90 e 154 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
-| Tela, modo `local` | 17 de 17 roteiros, 815 checagens |
-| Tela, modo `api` | 21 de 21 roteiros, 962 checagens |
+| Tela, modo `local` | 17 de 17 roteiros, 816 checagens |
+| Tela, modo `api` | 22 de 22 roteiros, 1.146 checagens |
 | Agente no servidor e fontes abertas | 22 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | No modelo final (seção 19), 1.200 roteiros da marca em dinheiro (sementes 912, 916 e 931 a 936, 150 cada), sem falha. O modelo inteiro também passou nas sementes 921 a 924 (100 da marca e 200 dos outros cada), antes de dois ajustes na conferência dele. Esses ajustes vieram das sementes 912 e 916: a gestão dizia que um dinheiro retido não entrou, e o modelo ainda o esperava; o Financeiro não mudou. As sementes das rodadas anteriores e o que acharam estão nas seções 14, 16 e 18 |
+| Teste por modelo, fora do CI | A lista de sementes está na seção 21 |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-As três rodadas foram refeitas com o `backend` db3729e (#85, o envio em dúvida da E4A) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas foram refeitas com o `backend` 29cab568 (#88) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
 Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4) e o mTLS na borda.
 
@@ -664,7 +664,7 @@ Testes: "o cliente contesta pelo app", com o token do cliente, e o caso do `s10-
 
 ## 21. Décima leitura: item → o que foi feito
 
-Os três defeitos de dinheiro eram a falta das mesmas três regras. O código passou a cumpri-las num lugar só cada uma, e o modelo as confere contra o dinheiro do roteiro. As regressões estão em `financeiro.test.ts` ("10ª"): as quinze falham no código anterior (`aa56a374`).
+Os três defeitos de dinheiro eram a falta das mesmas três regras. O código passou a cumpri-las num lugar só cada uma, e o modelo as confere contra o dinheiro do roteiro. As regressões estão em `financeiro.test.ts` ("10ª"): as quinze da leitura falham no código anterior (`aa56a374`), e as duas que o modelo trouxe depois caem sem a correção delas.
 
 | Regra | Como se cumpre |
 |---|---|
@@ -700,4 +700,21 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 - M12: a contestação que o cliente vê é a que ele fez.
 - Passos novos: trocar a resposta (nos dois sentidos), baixa no acordo, contestar, substituir a cobrança, e o dia do pagamento sorteado, perto ou longe da baixa.
 
-NUMEROS_AQUI
+**O que o modelo rodou.** 200 roteiros da marca em dinheiro por semente, no modelo final:
+
+- As da leitura: 912, 916 e 58001 a 58010. As que já tinham falhado: 41002, 41004, 61003, 61005, 71003, 71005 e 71008. Novas: 81001 a 81024. **FALTA_VOLUME**
+- Os três caminhos (acordo, retido e correção da marca) se revezam por número de roteiro, em vez de sorteio: só no sorteio, o modelo quase não chegava aos defeitos repostos.
+- **Prova inversa:** cada um dos quatro defeitos, posto de volta no código, faz o modelo falhar em 100 roteiros.
+
+**O que ele achou nesta rodada, no sistema:**
+
+- 41002 e 41004: a baixa que cobria também uma cobrança já em acordo caía com o boleto devolvido sem anotar a falta. Agora anota e avisa.
+
+**E na conta do próprio modelo,** onde o sistema estava certo:
+
+- 58006: a marca nova pode cobrir direto o que faltava na cobrança que não se refaz.
+- 61005 e 71003: a baixa que o escritório já devolveu fica com o valor que voltou ao cliente, mesmo que a marca caia ou a resposta se troque.
+- 61003 e 71005: paga por um momento, a cobrança encerra a contestação do cliente. É a regra da seção 20.
+- 71008: numa baixa que ainda não pagou nada, o valor inteiro está livre, e pode ficar retido.
+
+**O que a bateria achou no cartão.** Com duas conversas do mesmo cliente a menos de um segundo uma da outra, a fila e a API escolhiam conversas diferentes: o cartão do lembrete caducava ao ser aprovado, sem nada ter mudado. As duas agora escolhem a mais recente, com desempate pelo `id`.
