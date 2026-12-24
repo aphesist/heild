@@ -19,7 +19,7 @@ let chave: CryptoKey
 let base = ''
 let supabaseUrl = ''
 const vistos: string[] = []
-const antes = { url: config.supabaseUrl, jwks: config.supabaseJwksUrl, demo: config.demonstracao, segredoCartao: config.segredoCartao, chaveDoCartao: config.chaveDoCartao, proxies: config.proxiesDeclarados }
+const antes = { url: config.supabaseUrl, jwks: config.supabaseJwksUrl, demo: config.demonstracao, segredoCartao: config.segredoCartao, segredoCartaoSistema: config.segredoCartaoSistema, chaveDoCartao: config.chaveDoCartao, proxies: config.proxiesDeclarados }
 
 const CONTAS: Record<string, { usuario_id: string; fator: boolean | 'phone' | 'dois' }> = { 'sms@exemplo.com': { usuario_id: 'u3', fator: 'phone' }, 'dois@exemplo.com': { usuario_id: 'u3', fator: 'dois' }, 'gestor@exemplo.com': { usuario_id: 'u2', fator: true }, 'semfator@exemplo.com': { usuario_id: 'u8', fator: false }, 'ana@exemplo.com': { usuario_id: 'u3', fator: false } }
 
@@ -78,7 +78,7 @@ beforeAll(async () => {
   })
   await new Promise<void>((ok) => supabase.listen(0, '127.0.0.1', ok))
   supabaseUrl = `http://127.0.0.1:${(supabase.address() as { port: number }).port}`
-  Object.assign(config, { supabaseUrl, supabaseJwksUrl: null, demonstracao: false, segredoCartao: 'segredo-do-ponta-a-ponta-com-mais-de-32', chaveDoCartao: generateKeyPairSync('ed25519').privateKey, proxiesDeclarados: true })
+  Object.assign(config, { supabaseUrl, supabaseJwksUrl: null, demonstracao: false, segredoCartao: 'segredo-do-ponta-a-ponta-com-mais-de-32', segredoCartaoSistema: 'outro-segredo-do-ponta-a-ponta-com-mais-de-32', chaveDoCartao: generateKeyPairSync('ed25519').privateKey, proxiesDeclarados: true })
   esquecerTokens()
 
   const porta = await new Promise<number>((ok) => {
@@ -96,7 +96,7 @@ beforeAll(async () => {
 afterAll(async () => {
   delete process.env.HEILD_MCP_URL_PUBLICA
   delete process.env.HEILD_MCP_SEGREDO
-  Object.assign(config, { supabaseUrl: antes.url, supabaseJwksUrl: antes.jwks, demonstracao: antes.demo, segredoCartao: antes.segredoCartao, chaveDoCartao: antes.chaveDoCartao, proxiesDeclarados: antes.proxies })
+  Object.assign(config, { supabaseUrl: antes.url, supabaseJwksUrl: antes.jwks, demonstracao: antes.demo, segredoCartao: antes.segredoCartao, segredoCartaoSistema: antes.segredoCartaoSistema, chaveDoCartao: antes.chaveDoCartao, proxiesDeclarados: antes.proxies })
   await app.close()
   await banco()`delete from conta_auth where auth_id = any(${Object.values(LOGIN)})`
   await new Promise((ok) => supabase.close(ok))

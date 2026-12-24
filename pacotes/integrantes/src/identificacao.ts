@@ -4,12 +4,14 @@
  * de quem está falando, em negrito no WhatsApp:
  *   - pessoa: *{Setor} · {Nome}* (ex.: "*DP · Ana*");
  *   - integrante: *{Nome do integrante} (IA)* (ex.: "*Integrante de Atendimento (IA)*");
- *   - chatbot e mensagens automáticas: *{Escritório}*.
+ *   - chatbot e mensagens automáticas: *{nome do número}* (decisão da coordenação de 23/12/2026, como a
+ *     tela mostra); sem número ligado à conversa, *{Escritório}*.
  * O prefixo vai na primeira mensagem de cada um numa sequência e de novo quando quem fala muda.
  */
 export type QuemFala =
   | { tipo: 'pessoa'; setor: string; nome: string }
   | { tipo: 'integrante'; nome: string }
+  /** `escritorio`: o nome do número por onde a mensagem sai; na falta dele, o do escritório. */
   | { tipo: 'sistema'; escritorio: string }
 
 /** Nome exibido dos setores de destino, para o prefixo e para as opções perguntadas ao cliente. */
