@@ -504,7 +504,9 @@ Quantos apareceram na primeira passada com o console ligado (117 rotas a 1440, e
 
 - **Na origem.** As funções de dinheiro do BPO, do Financeiro, do Timesheet, do Painel e do histórico do BPO arredondavam por padrão. Agora o padrão é com centavos, e o resumo pede o contrário.
 - **O resumo se declara.** `data-resumo` marca o indicador do kit, as barras, as tabelas de rentabilidade e resultado, o orçamento e a projeção de caixa.
-- **A régua cobra.** A regra `sem-centavos` acusa valor em reais sem centavos fora de `data-resumo`; "R$ 5 mil" e "R$ 78 milhões" passam. Na demonstração a 1440 ela acusava 332 valores. Ela confia na marca: não vê um botão de aprovar dentro de um bloco marcado. Isso foi conferido à mão, e por isso ficaram ao centavo os estudos da Consultoria (que vão ao cliente), o honorário na ficha do contrato, o custo-hora e o saldo da conciliação.
+- **A régua cobra.** A regra `sem-centavos` acusa valor em reais sem centavos fora de `data-resumo`; "R$ 5 mil" e "R$ 78 milhões" passam. Na demonstração a 1440 ela acusava 332 valores.
+- **Resumo não decide.** `resumo-com-acao`, na régua, acusa botão, campo, cartão ou linha de conta dentro de um bloco marcado, e o botão marcado que aprova, paga ou envia. `regra-resumo.mjs`, no build, acusa o mesmo no código e também o valor arredondado fora de um resumo, inclusive o que vai dentro de um `onClick` (36 casos de prova). A regra de build não vê o componente que esconde um botão com outro nome, nem o valor arredondado por outra conta.
+- **O que a conferência achou.** Os estudos da Consultoria levavam o valor arredondado ao cartão que se aprova; também ficaram ao centavo o honorário na ficha do contrato, o custo-hora e o saldo da conciliação.
 - **App do cliente:** o lote no Início, a alçada das pessoas e a parte de BPO inteira: a proposta de alçada que o sócio aceita mostrava os limites arredondados. As faturas do app são da WF-CRM.
 - **A semente subiu para a versão 3**, com 21 textos que traziam o valor arredondado.
 

@@ -246,6 +246,7 @@ export function Barras({ dados, destacar, onClicar }: { dados: { nome: string; h
 /** Barras divergentes de margem: prejuízo à esquerda, lucro à direita, ordenadas. */
 export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome: string; valor: number; /** Sem ele (honorário zero), só o valor. */ pct?: number; detalhe: string }[]; selecionado?: string; onSelecionar?: (n: string) => void }) {
   const max = Math.max(1, ...dados.map((d) => Math.abs(d.valor)))
+  // resumo: a barra inteira é marcada com data-resumo
   const brl = (v: number) => `${v < 0 ? '−' : '+'}${dinheiro(Math.abs(v), 0)}`
   return (
     <ListaComTeto

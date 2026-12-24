@@ -119,6 +119,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                 <Caixa>
                   <Pergunta acao={<span className="text-muted-foreground text-xs">clique num cliente para ver o detalhe</span>}>Quais clientes dão prejuízo?</Pergunta>
                   <Divergente
+                    // resumo: vai no detalhe da barra, que é marcada com data-resumo
                     dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: l.pct == null ? undefined : Math.round(l.pct), detalhe: `${comMilhar(l.horas)} h · hon. ${brl(l.honorario!, false)}${l.deficitario ? ' · deficitário' : ''}` }))}
                     selecionado={escolhido?.nome}
                     onSelecionar={(n) => setSel(filtradas.find((l) => l.nome === n)?.cliente_id ?? null)}

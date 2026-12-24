@@ -2010,5 +2010,5 @@ Formato de cada registro:
 - **Por quê:** o lote do BPO pedia aprovação de R$ 102 para uma conta de R$ 101,60.
 - **Telas e ações:** BPO, Financeiro, Painel, Timesheet, Configurações e app do cliente (menos as faturas, que são da WF-CRM).
 - **Impacto no plano:** nenhum.
-- **Arquivos compartilhados:** `components/compostos/blocos.tsx`, `components/kit/pecas.tsx`; regra `sem-centavos` na régua.
+- **Arquivos compartilhados:** `components/compostos/blocos.tsx`, `components/kit/pecas.tsx`; regras `sem-centavos` e `resumo-com-acao` na régua; `regra-resumo.mjs` no build.
 - **Situação:** proposta desta trilha, aprovada pela coordenação como regra.

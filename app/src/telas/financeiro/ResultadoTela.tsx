@@ -17,6 +17,7 @@ import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { porcento, variacao } from '@/lib/numeros'
 
+// resumo: só a margem do mês, a tabela de resultado e a projeção usam, todas marcadas
 const sinal = (v: number) => (v < 0 ? `−${brl(-v, false)}` : brl(v, false))
 
 /**

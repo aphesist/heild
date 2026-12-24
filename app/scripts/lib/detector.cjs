@@ -8,6 +8,7 @@
 //   dado-cru               id, undefined, NaN ou separador dobrado ("· ·") à vista
 //   casas-demais           porcentagem com mais de três casas ("33,333333%"): conta que ninguém arredondou
 //   sem-centavos           valor em reais sem os centavos fora de resumo (`data-resumo`), de gráfico
+//   resumo-com-acao        botão, campo, cartão ou linha de conta dentro de `data-resumo`
 //   contraste              texto abaixo do AA (4,5:1; 3:1 no texto grande)
 //   vao                    widget com mais da metade vazia, célula vazia no meio da grade, card vazio
 //   fora-do-card           texto, botão ou selo que passa da borda do card
@@ -637,6 +638,18 @@ function detectar(opcoes) {
     if (m) add('sem-centavos', `"${el.textContent.trim().slice(Math.max(0, m.index - 30), m.index + 30)}": ${desc(el)}`, el)
   }
 
+  // O resumo pode arredondar porque não decide nem paga: nada de ação, campo ou linha de conta dentro dele. O próprio
+  // botão pode ser o resumo (o indicador que filtra), desde que não aprove, pague nem envie.
+  for (const el of document.querySelectorAll('[data-resumo]')) {
+    if (!visivel(el)) continue
+    const acao = [...el.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [contenteditable=true], [role=button], [role=checkbox], [role=switch], [role=combobox], [data-cartao-pendente], [data-cartao-envio]')].find(visivel)
+    if (acao) add('resumo-com-acao', `ação ou campo dentro de resumo: ${desc(acao)}`, acao)
+    const eAcao = el.matches('button, a, [role=button]') && /(?<!\p{L})(?:aprovar|pagar|enviar|mandar|cobrar|faturar|transmitir|emitir|assinar|liberar|agendar|gerar|confirmar)(?!\p{L})/iu.test(`${el.textContent} ${el.getAttribute('aria-label') ?? ''}`)
+    if (eAcao) add('resumo-com-acao', `botão que decide marcado como resumo: ${desc(el)}`, el)
+    const conta = [...(el.matches('li, tr') ? [el] : []), ...el.querySelectorAll('li, tr')].find((l) => visivel(l) && /R\$/.test(l.textContent) && /(?<!\p{L})(?:[Vv]ence|[Vv]enceu|[Vv]encimento|[Vv]encid[ao]|[Ff]atura|[Bb]oleto|[Cc]obrança|[Gg]uia|DAS|DARF|Pix|PIX)(?!\p{L})/u.test(l.textContent))
+    if (conta) add('resumo-com-acao', `linha de conta dentro de resumo: ${desc(conta)}`, conta)
+  }
+
   // Dado cru na tela: id no lugar do nome, valor que faltou virando "undefined" ou separador dobrado.
   const cru = /(^|[\s·(])((h-)?[cu]\d{1,2}|undefined|null|NaN|Invalid Date|\[object Object\])(?=$|[\s·).,])|·\s*·/
   // E o resto da frase: "1 lançamento acima da faixa (R$ 4,00) vão", "1 guia gerada que somam", "São 1 decisão".
@@ -879,6 +892,6 @@ function detectar(opcoes) {
   return achados
 }
 
-const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'casas-demais', 'sem-centavos', 'dado-cru', 'plural', 'milhar', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'pisca', 'colunas-desalinhadas', 'erro']
+const regras = ['texto-cortado', 'texto-espremido', 'sobreposicao', 'rolagem-sem-esmaecido', 'rolagem-lateral', 'toque', 'contraste', 'vao', 'fora-do-card', 'corte-esconde-dado', 'corte-livre', 'dado-some', 'lista-sem-teto', 'casas-demais', 'sem-centavos', 'resumo-com-acao', 'dado-cru', 'plural', 'milhar', 'botao-editar', 'conversa-no-topo', 'corpo-sem-linha', 'pisca', 'colunas-desalinhadas', 'erro']
 
 module.exports = { detectar, regras }
