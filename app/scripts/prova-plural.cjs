@@ -18,6 +18,8 @@ const ACUSA = [
   p('São 1'), p('Faltam 1.'), p('Nenhum itens'), p('Nenhuma pendências no mês'), p('Você tem 2 pendência'), p('Falta 2 documentos'), p('1 e-mails'), p('Cobrar 1 pré-requisitos'), p('2 ficou sem conferir'), p('Sugiro passar 5 item'),
   // A releitura do 31c7fc60.
   p('falta documentos do cliente final'), p('SLA não começou: falta documentos do cliente final'), p('Falta as guias'), p('Falta os dados do banco.'), p('falta XMLs de outubro'), p('Chegou documentos do cliente final'), p('faltam o recibo'), p('Padaria · faltam a guia'),
+  // A releitura do f9c448fe.
+  p('Chegou: os documentos do cliente final'), p('Chegou “os documentos do cliente final” para o pedido'), p('Falta: documentos do cliente'), p('Faltam: o recibo.'),
   p('falta aguardando 3 notas sem XML'), p('Conta a partir do paralelo; 2 em implantação ainda não conta.'), p('2 em implantação ainda não conta'), p('3 sem cliente já venceu'),
   '<div style="display:flex;flex-direction:column"><span>respostas</span><span>1</span></div>',
   '<table><tr><td><b>1</b> <span>contratos ativos</span></td></tr></table>', '<table><tr><th>1 contratos</th></tr></table>',
@@ -31,7 +33,7 @@ const PASSA = [
   vizinhos(1, 'divergência'), vizinhos(2, 'divergências'), vizinhos(1, 'sem cliente'), vizinhos(1, 'com o BPO ativo'), vizinhos(1, 'Dados da empresa'), vizinhos('12', 'em implantação'), vizinhos(1, 'para conferir'),
   '<table><tr><td>1</td><td>contratos ativos</td></tr></table>',
   p('São 10 itens'), p('1,4 dia'), p('tempo médio 0,8 dia'), p('NSU 18.442 certificado vence em 23 dias'), p('Nenhum item'), p('Nenhum status'), p('Você tem 2 pendências'), p('Falta 1 documento'), p('Faltam 2 documentos'), p('1 e-mail'), p('1 pré-requisito'), p('O lote 4 ficou pronto'), p('A nota 12 foi emitida'), p('no dia 5 vence'),
-  p('faltam documentos do cliente final'), p('falta o recibo'), p('faltam o nome e o valor.'), p('faltam o CPF, o RG'), p('falta DAS de outubro'), p('falta 1 compra'), p('falta CT-e 0912'), p('falta status'), p('falta mais um'), p('Falta o que os clientes mandam'), p('falta conferência FIS-004'),
+  p('Chegaram: os documentos do cliente final'), p('Chegou: boleto ou nota'), p('Chegou “o boleto” para o pedido'), p('Faltam: o acesso, os bancos.'), p('faltam documentos do cliente final'), p('falta o recibo'), p('faltam o nome e o valor.'), p('faltam o CPF, o RG'), p('falta DAS de outubro'), p('falta 1 compra'), p('falta CT-e 0912'), p('falta status'), p('falta mais um'), p('Falta o que os clientes mandam'), p('falta conferência FIS-004'),
   p('2 em implantação ainda não contam'), p('1 em implantação ainda não conta'), p('3 de novembro já conta'), p('A etapa 3 ainda não conta'), p('3 clientes e a guia já venceu'), p('parado: aguardando 3 notas sem XML'),
   '<div style="display:flex;flex-direction:column"><span>respostas</span><span>2</span></div>', '<div role="grid"><div role="row"><div role="gridcell">1</div><div role="gridcell">tarefas</div></div></div>',
 ]

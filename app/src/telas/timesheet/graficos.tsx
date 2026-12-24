@@ -198,7 +198,7 @@ export function LinhasEmpilhadas({ dados, titulo, onClicar }: { dados: (Pilha & 
             ) : (
               <TextoLinha title={d.rotulo}>{d.rotulo}</TextoLinha>
             )}
-            <Tooltip conteudo={d.partes.map((p) => `${rotuloConfianca[p.c]} ${horas(p.v)}`).join(' · ')}>
+            <Tooltip conteudo={d.partes.map((p) => `${rotuloConfianca[p.c]} ${horas(p.v, 1)}`).join(' · ')}>
               <span className="flex h-4 gap-[2px]" style={{ width: `${(tot / max) * 100}%` }}>
                 {d.partes.map((p, i) => {
                   const e = estiloConfianca(p.c)
@@ -231,11 +231,11 @@ export function Barras({ dados, destacar, onClicar }: { dados: { nome: string; h
           ) : (
             <span title={d.nome} className={cn('truncate', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>{d.nome}</span>
           )}
-          <Tooltip conteudo={`${d.nome}: ${horas(d.h)}`}>
+          <Tooltip conteudo={`${d.nome}: ${horas(d.h, 2)}`}>
             <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: `color-mix(in oklab, var(--foreground) ${destacar === d.nome ? 78 : d.nome === 'outros' || d.nome === 'interno' ? 25 : 55}%, transparent)` }} />
           </Tooltip>
           <span className="text-right tabular-nums">
-            {horas(d.h)}
+            {horas(d.h, 2)}
           </span>
         </li>
       ))}
@@ -265,7 +265,7 @@ export function Divergente({ dados, selecionado, onSelecionar }: { dados: { nome
             <span className="text-right text-xs tabular-nums">
               <span className={cn('font-medium', d.valor < 0 && 'text-destructive-text')}>
                 {brl(d.valor)}
-                {d.pct != null && ` (${variacao(d.pct)})`}
+                {d.pct != null && ` (${variacao(Math.round(d.pct))})`}
               </span>
               <span className="text-muted-foreground block text-pretty sm:truncate" title={d.detalhe}>{d.detalhe}</span>
             </span>

@@ -562,16 +562,16 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
 function PassoAtivar({ perfil, nome, feito, pode, onAtivar }: { perfil: BpoPerfil; nome: string; feito: boolean; pode: boolean; onAtivar: () => void }) {
   const confirmar = useConfirmar()
   const x = extrasS08a(perfil)
-  const faltam = passosImplantacao.slice(0, 7).filter((p) => !perfil.onboarding[p.id])
+  const aFazer = passosImplantacao.slice(0, 7).filter((p) => !perfil.onboarding[p.id])
   if (feito) return <Feito>{x.ativado ? `Ativado por ${x.ativado.por}, ${dataHora(x.ativado.em)} · prova ${x.ativado.prova}` : 'Serviço ativo.'}</Feito>
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-muted-foreground text-xs">{faltam.length ? `Faltam: ${faltam.map((p) => p.rotulo.toLowerCase()).join(', ')}.` : 'Os sete passos estão feitos. Ativar fecha o paralelo e começa o SLA do contrato.'}</p>
+      <p className="text-muted-foreground text-xs">{aFazer.length ? `${concorda(aFazer.length, 'Falta', 'Faltam')}: ${aFazer.map((p) => p.rotulo.toLowerCase()).join(', ')}.` : 'Os sete passos estão feitos. Ativar fecha o paralelo e começa o SLA do contrato.'}</p>
       {pode && (
         <Button
           size="sm"
           className="w-fit rounded-full"
-          disabled={faltam.length > 0}
+          disabled={aFazer.length > 0}
           onClick={async () => {
             const r = await confirmar({ titulo: `Ativar o BPO de ${nome}?`, descricao: 'A partir de agora o BPO prepara e o cliente aprova no app; o SLA do contrato começa a contar. Fica o evento com a prova.', acao: 'Ativar o serviço' })
             if (r) onAtivar()

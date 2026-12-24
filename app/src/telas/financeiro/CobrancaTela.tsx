@@ -798,19 +798,28 @@ function NotasEscritorio({ fin, pode }: { fin: Fin; pode: boolean }) {
 function Provedor({ fin }: { fin: Fin }) {
   const executar = useAcao()
   const pode = usePodeFin('cobranca.criar')
-  const [estado, setEstado] = useState<{ s: 'nao' | 'indo' | 'ok' | 'erro'; n?: number; fonte?: string; erro?: string }>({ s: 'nao' })
+  const [estado, setEstado] = useState<{ s: 'nao' | 'indo' | 'ok' | 'erro'; n?: number; fonte?: string; erro?: string; faltam?: string[] }>({ s: 'nao' })
   const p = fin.politica?.provedor
   if (!p) return null
   const semPixAuto = fin.contratos.filter((c) => c.meio_pagamento === 'boleto' && c.situacao === 'ativo')
-  const convidar = async () => {
+  // O convite feito fica no contrato: quem já foi convidado não entra de novo no lote; reenviar é um pedido explícito, um a um.
+  const conviteDe = (c: (typeof semPixAuto)[number]) => (typeof c.extras?.convite_pix_automatico === 'string' ? c.extras.convite_pix_automatico : null)
+  const aConvidar = semPixAuto.filter((c) => !conviteDe(c))
+  const convidados = semPixAuto.filter(conviteDe)
+  const convidar = async (lista: typeof semPixAuto) => {
     setEstado({ s: 'indo' })
+    let n = 0
+    let fonte = ''
     try {
-      let fonte = ''
-      for (const c of semPixAuto) fonte = (await apis.cobranca.convidarPixAutomatico({ pagador: c.cliente, valor: c.total, dia: c.dia_vencimento })).fonte
-      setEstado({ s: 'ok', n: semPixAuto.length, fonte })
-      for (const c of semPixAuto) executar(() => repos.contratosHonorarios.atualizar(c.id, { extras: { ...c.extras, convite_pix_automatico: HOJE } }, { ferramenta: 'cobranca.criar', texto: `Convite de Pix Automático enviado a ${c.cliente} pelo app` }))
+      for (const c of lista) {
+        fonte = (await apis.cobranca.convidarPixAutomatico({ pagador: c.cliente, valor: c.total, dia: c.dia_vencimento })).fonte
+        // Grava um a um, depois de o provedor aceitar: se o seguinte falhar, tentar de novo não repete os que já foram.
+        executar(() => repos.contratosHonorarios.atualizar(c.id, { extras: { ...c.extras, convite_pix_automatico: HOJE } }, { ferramenta: 'cobranca.criar', texto: `Convite de Pix Automático ${conviteDe(c) ? 'reenviado' : 'enviado'} a ${c.cliente} pelo app` }))
+        n++
+      }
+      setEstado({ s: 'ok', n, fonte })
     } catch (e) {
-      setEstado({ s: 'erro', erro: e instanceof Error ? e.message : String(e) })
+      setEstado({ s: 'erro', erro: e instanceof Error ? e.message : String(e), faltam: lista.slice(n).map((c) => c.id) })
     }
   }
   return (
@@ -825,11 +834,13 @@ function Provedor({ fin }: { fin: Fin }) {
         <Numero valor={p.credito} rotulo="crédito na conta" />
         <Numero valor={p.autorizacoes_pix} rotulo={['autorização de Pix Automático', 'autorizações de Pix Automático']} detalhe={p.autorizacoes_pix ? undefined : 'nenhum cliente autorizou ainda'} />
       </div>
-      {pode && semPixAuto.length > 0 && (
+      {((pode && aConvidar.length > 0) || estado.s === 'ok') && (
         <span className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" className="rounded-full" disabled={estado.s === 'indo'} onClick={convidar}>
-            <ArrowClockwiseIcon /> {estado.s === 'indo' ? 'Enviando convites…' : `Convidar ${plural(semPixAuto.length, 'cliente', 'clientes')} de boleto para o Pix Automático`}
-          </Button>
+          {pode && aConvidar.length > 0 && (
+            <Button size="sm" variant="outline" className="rounded-full" disabled={estado.s === 'indo'} onClick={() => convidar(aConvidar)}>
+              <ArrowClockwiseIcon /> {estado.s === 'indo' ? 'Enviando convites…' : `Convidar ${plural(aConvidar.length, 'cliente', 'clientes')} de boleto para o Pix Automático`}
+            </Button>
+          )}
           {estado.s === 'ok' && (
             <>
               <span className="text-sm">{plural(estado.n ?? 0, 'convite enviado', 'convites enviados')} pelo app; a autorização é do cliente, no banco dele.</span>
@@ -838,7 +849,24 @@ function Provedor({ fin }: { fin: Fin }) {
           )}
         </span>
       )}
-      {estado.s === 'erro' && <EstadoErro titulo="O provedor não respondeu" descricao={estado.erro} onTentar={convidar} />}
+      {estado.s === 'erro' && <EstadoErro titulo="O provedor não respondeu" descricao={estado.erro} onTentar={() => convidar(semPixAuto.filter((c) => estado.faltam?.includes(c.id)))} />}
+      {convidados.length > 0 && (
+        <ListaRolavel className="max-h-60">
+          <ul aria-label="Convidados para o Pix Automático" className="flex flex-col gap-1">
+            {convidados.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span className="min-w-0 flex-1 basis-40 wrap-break-word">{c.cliente}</span>
+                <span className="text-muted-foreground">Convidado em {dataCurta(conviteDe(c))}</span>
+                {pode && (
+                  <Button size="sm" variant="ghost" className="rounded-full" aria-label={`Reenviar convite a ${c.cliente}`} disabled={estado.s === 'indo'} onClick={() => convidar([c])}>
+                    Reenviar
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
+      )}
       <p className="text-muted-foreground text-xs">
         <PauseIcon className="mr-1 inline size-3" /><SemQuebra>O cliente pode cancelar o Pix Automático quando quiser (FIN-010). Trocar de provedor fica em Configurar, sem perder as autorizações.</SemQuebra>
       </p>

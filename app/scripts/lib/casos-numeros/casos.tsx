@@ -12,6 +12,22 @@ declare const dia: Date
 declare const unidade: 'h' | 'min' | '%'
 declare const config: { unidade?: string }
 
+declare const el: HTMLElement
+const largura = `${n}%` // passa
+const repassada = largura
+const caminho = `M 0 0 V ${n} h ${n}` // passa
+const naTela = `${n}%` // acusa
+const nosDois = `${n}%` // acusa
+export const semLeitura = `${n}%` // acusa
+export const barras = [<i key="a" style={{ width: repassada }} />, <path key="b" d={caminho} />, <i key="c" title={naTela} />, <i key="d" style={{ width: nosDois }}>{nosDois}</i>]
+export function mexer() {
+  el.style.width = `${n}%` // passa
+  el.style.setProperty('--parte', `${n}%`) // passa
+  el.setAttribute('width', `${n}%`) // passa
+  el.setAttribute('aria-label', `${n}%`) // acusa
+  el.title = `${n}%` // acusa
+}
+
 export const acusa = [
   `${n}%`, // acusa
   <p>{n}%</p>, // acusa
@@ -65,6 +81,7 @@ export const passa = [
   <svg><rect width={`${n}%`} /></svg>, // passa
   { width: `${n}%` }, // passa
   `calc(${n}% - 1px)`, // passa
+  `M${n} 0 h ${n} v 4`, // passa
   +n.toFixed(2), // passa
   Number(n.toFixed(2)), // passa
   dia.toLocaleString('pt-BR'), // passa

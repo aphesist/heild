@@ -103,7 +103,8 @@ export interface Aviso {
   setor: SetorIntegrante
   quando: string
   fiz?: string
-  decisao?: { texto: string; lote?: number; expiraEm?: string }
+  /** `escolha`: a pergunta tem opções ("A ou B?") e não se aprova em lote. */
+  decisao?: { texto: string; escolha?: boolean; lote?: number; expiraEm?: string }
   informacao?: string
   urgente?: boolean
   /** Cartão do chat que registra esta decisão: decidido lá, o aviso sai da Home e do Assistente. */

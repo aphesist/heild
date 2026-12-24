@@ -12,7 +12,7 @@ import { plural } from '@/telas/financeiro/comum'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { reais } from './comum-s09'
 import { precoComplemento, useComplementos, type Complementos } from './marca-branca'
-import { porcento } from '@/lib/numeros'
+import { lerNumero, porcento } from '@/lib/numeros'
 
 /**
  * Blocos novos de Configurações › Assinatura (S09-T10): pacotes de área com
@@ -125,8 +125,8 @@ export function Pacotes() {
 function ConfiguradorJuridico({ inicial, onFechar, onSalvar }: { inicial: { contratado: boolean; advogados: number; processos: number } | null; onFechar: () => void; onSalvar: (j: { contratado: boolean; advogados: number; processos: number }) => void }) {
   const [adv, setAdv] = useState(String(inicial?.advogados ?? 3))
   const [proc, setProc] = useState(String(inicial?.processos ?? 300))
-  const a = Math.max(0, Number(adv) || 0)
-  const p = Math.max(0, Number(proc) || 0)
+  const a = Math.max(0, lerNumero(adv) || 0)
+  const p = Math.max(0, lerNumero(proc) || 0)
   const preco = 490 + a * 89 + Math.ceil(p / 100) * 60
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Configurador do Jurídico" descricao="Base + por advogado + por faixa de 100 processos monitorados. Valores de demonstração; a equação final é a do JU-12." acao="Adicionar à assinatura" acaoDesabilitada={a < 1} onAcao={() => onSalvar({ contratado: true, advogados: a, processos: p })}>

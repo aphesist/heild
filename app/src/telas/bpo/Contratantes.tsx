@@ -677,7 +677,7 @@ function FilaContratante({ c }: { c: ContratanteVista }) {
                   <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{rotuloBola[f.bola]}</Badge>
                   {f.faltando.length > 0 ? (
                     f.faltando.map((x) => (
-                      <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
+                      <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
                         <CheckIcon /> {faltam(x, ['Chegou', 'Chegaram'])}
                       </Button>
                     ))

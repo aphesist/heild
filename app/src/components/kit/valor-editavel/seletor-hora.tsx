@@ -71,7 +71,7 @@ export function SeletorHora({ config, valor, rotulo, aplicar }: PropsSeletor) {
           <MinusIcon />
         </Button>
         <input
-          autoFocus
+          autoFocus data-foco
           aria-label={rotulo}
           aria-invalid={!!erro}
           aria-describedby={erro ? `${id}-erro` : undefined}

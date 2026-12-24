@@ -1006,6 +1006,9 @@ function CapturaCarteira() {
     }))
     .filter((x) => !x.e.pf)
   if (!linhas.length) return <EstadoVazio compacto titulo="Carteira sem clientes com captura" descricao="Os clientes do Contábil aparecem aqui quando a captura é configurada." />
+  // "Marcar todos" leva quem a SEFAZ deixa capturar agora; a captura parada ou sem configuração se resolve antes, na linha do cliente.
+  const livres = linhas.filter((x) => x.e.captura.situacao !== 'parada' && x.e.captura.situacao !== 'sem_configuracao').map((x) => x.c.id)
+  const todosMarcados = livres.length > 0 && livres.every((id) => sel.includes(id))
   const marcar = (id: string) => setSel((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))
   const sit = (e: EstadoNotas) => (e.captura.situacao === 'parada' ? 'erro' : e.captura.situacao === 'ok' ? 'ok' : 'atencao')
   return (
@@ -1016,9 +1019,9 @@ function CapturaCarteira() {
             <CloudArrowDownIcon /> {cap.rodando.length ? 'Capturando…' : `Forçar captura em lote${sel.length ? ` · ${plural(sel.length, 'cliente', 'clientes')}` : ''}`}
           </Button>
         )}
-        {pode.capturar && (
-          <Button size="sm" variant="ghost" className={botaoAcao} onClick={() => setSel(sel.length === linhas.length ? [] : linhas.map((x) => x.c.id))}>
-            {sel.length === linhas.length ? 'Desmarcar todos' : 'Marcar todos'}
+        {pode.capturar && livres.length > 0 && (
+          <Button size="sm" variant="ghost" className={botaoAcao} onClick={() => setSel(todosMarcados ? [] : livres)}>
+            {todosMarcados ? 'Desmarcar todos' : 'Marcar todos'}
           </Button>
         )}
         {cap.fonte && <SeloDemonstracao fonte={cap.fonte} />}

@@ -13,11 +13,13 @@ import type { UsuarioCfg } from '@/dados/configuracoes'
 import { agoraDemo } from '@/dados/timesheet-tempo'
 import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { CHAVE_IMPLANTACAO, estadoImplantacaoInicial, modelosPapel, passosImplantacao, previaImportacao, type EstadoImplantacao, type IdPasso } from '@/dados/implantacao'
+import { useColecao } from '@/dados/s02/colecao'
 import { CHAVE_RAIOX, estadoRaioXInicial, type EstadoRaioX } from '@/dados/raiox'
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { plural } from '@/telas/financeiro/comum'
+import { acessosSemente, type AcessoOrgao } from '@/telas/painel/societario/dados'
 import { erroDeCnpj } from '../config/cnpj-campo'
 import { esperarDemonstracao } from '../config/comum-s09'
 import { MolduraTelaCheia, useTelasCheias } from '../config/telas-cheias'
@@ -468,7 +470,12 @@ function PassoTema({ onFeito, onFechar }: { onFeito: () => void; onFechar: () =>
 function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const semAcesso = loja.clientes.filter((_, i) => i % 3 !== 0)
+  const acessos = useColecao<AcessoOrgao>('acessos', acessosSemente)
+  // Quem falta é quem o Societário mostra em falta: nenhum acesso confirmado ainda, ou algum por confirmar. Cliente só de BPO não tem procuração a pedir.
+  const semAcesso = loja.clientes.filter((c) => {
+    const dele = acessos.filter((a) => a.cliente_id === c.id)
+    return (!c.servicos || c.servicos.includes('contabil')) && (!dele.length || dele.some((a) => a.situacao !== 'confirmada'))
+  })
   const disparar = () => {
     loja.mensagemTime('i-societario', {
       autor: { tipo: 'integrante', setor: 'societario' },

@@ -601,7 +601,9 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
   const [erro, setErro] = useState<string | null>(null)
   const guias = [...f.guias, ...estado.guiasNovas].map((g) => guiaAtual(g, estado))
   const comImposto = guias.filter((g) => g.valor > 0)
-  const naoEnviadas = comImposto.filter((g) => !g.enviada)
+  const estaVencida = (g: GuiaS03) => !g.paga && g.valor > 0 && diasAte(g.vencimento) < 0
+  // O lote é o que cabe mandar agora: a paga não vai, a vencida só depois de recalculada (o valor dela mudou) e o DAS sai sozinho (FIS-010).
+  const paraEnviar = comImposto.filter((g) => !g.enviada && !g.paga && !(estaVencida(g) && !g.recalculo) && !g.tributo.startsWith('DAS'))
   const enviarDireto = (g: GuiaS03) => {
     // DAS e DAS-MEI: FIS-010 foi promovida para "faz sozinho" (Configurações › Integrantes).
     atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], enviada: true } } }))
@@ -611,7 +613,8 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
     loja.registrar(usuario.nome, `Enviou o ${g.tributo} ${g.competencia} a ${cliente.nome} (FIS-010, executar)`)
     loja.toast(`${g.tributo} enviado ao contato de guias. O registro de entrega mostra quando abrirem.`, { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
   }
-  const enviarComCartao = (lista: GuiaS03[]) =>
+  const aPagar = (g: (typeof paraEnviar)[number]) => g.recalculo?.total ?? g.valor
+  const enviarComCartao = (lista: typeof paraEnviar) =>
     postar({
       setor: 'fiscal',
       acao: 'fiscal.guia.enviar',
@@ -619,8 +622,8 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       chave: 'enviar-guias',
       texto: `Separei ${plural(lista.length, 'guia', 'guias')} de ${cliente.nome} para enviar ao contato de guias. Confere os valores.`,
       resumo: `Enviar ${plural(lista.length, 'guia', 'guias')} · ${cliente.nome}`,
-      argumentos: lista.map((g) => ({ rotulo: g.tributo, valor: `${brl(g.valor)} · vence ${ddmm(g.vencimento)}` })),
-      dados: { guias: lista.map((g) => g.id), nomes: lista.map((g) => `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`), competencia: COMPETENCIA, lista: lista.map((g) => `${g.tributo} ${brl(g.valor)}`).join(', ') },
+      argumentos: lista.map((g) => ({ rotulo: g.tributo, valor: `${brl(aPagar(g))} · vence ${ddmm(g.recalculo?.novoVencimento ?? g.vencimento)}` })),
+      dados: { guias: lista.map((g) => g.id), nomes: lista.map((g) => `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`), competencia: COMPETENCIA, lista: lista.map((g) => `${g.tributo} ${brl(aPagar(g))}`).join(', ') },
     })
   const cobrar = (g: GuiaS03 & { cobrancas?: number }) =>
     postar({
@@ -667,7 +670,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       {erro && <Erro texto={erro} onTentar={() => setErro(null)} />}
       <Tabela colunas={[{ rotulo: 'Tributo' }, { rotulo: 'Valor', direita: true }, { rotulo: 'Vence' }, { rotulo: 'Situação' }, { rotulo: '' }]} minimo={660}>
         {guias.map((g) => {
-          const vencida = !g.paga && g.valor > 0 && diasAte(g.vencimento) < 0
+          const vencida = estaVencida(g)
           const pend = estado.pendentes[`cobrar:${g.id}`]
           return (
             <tr key={g.id} className={cn(vencida && 'bg-destructive/5')}>
@@ -720,9 +723,9 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       {pendEnvio ? (
         <CartaoPendente id={pendEnvio} />
       ) : (
-        naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length > 0 && (
-          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.guia.enviar" setor="fiscal" className="w-fit" onClick={() => enviarComCartao(naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')))}>
-            Enviar {plural(naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length, 'guia', 'guias')} ao cliente
+        paraEnviar.length > 0 && (
+          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.guia.enviar" setor="fiscal" className="w-fit" onClick={() => enviarComCartao(paraEnviar)}>
+            Enviar {plural(paraEnviar.length, 'guia', 'guias')} ao cliente
           </BotaoNivel>
         )
       )}

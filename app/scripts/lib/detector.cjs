@@ -729,8 +729,8 @@ function detectar(opcoes) {
   const NENHUM = /(?:^|[\s(“])[Nn]enhuma? (?!(?:status|bônus|ônus|lápis|mês|país|viés|atlas|vírus|campus|dos|das|mais|gás)(?!\p{L}))(?:\p{Ll}+-)?\p{Ll}{2,}s(?!\p{L})/u
   // "falta documentos do cliente", "faltam o recibo": o verbo concorda com o que vem depois dele, com ou sem número.
   // Fica de fora o que termina em "s" e é um só, e a lista ("faltam CPF, RG"; "faltam o nome e o valor").
-  const FALTA_VARIOS = /(?:^|[\s(“·:])(?:[Ff]alta|[Cc]hegou|[Rr]esta|[Ss]obra) (?:(?:os|as) |(?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|após|atrás|depois|antes|lápis|ônibus|atlas|vírus|status|bônus|ônus|campus|dias|horas|semanas|meses|simples|todos|todas)(?!\p{L}))(?:\p{Ll}*[^\P{Ll}éêíáú]|\p{Lu}{2,})s(?!\p{L}))/u
-  const FALTAM_UM = /(?:^|[\s(“·:])(?:[Ff]altam|[Cc]hegaram|[Rr]estam|[Ss]obram) (?:o|a|um|uma) [^,.;:·()]*(?=$|[.;:·()])/u
+  const FALTA_VARIOS = /(?:^|[\s(“·:])(?:[Ff]alta|[Cc]hegou|[Rr]esta|[Ss]obra):? [“"]?(?:(?:os|as) |(?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|após|atrás|depois|antes|lápis|ônibus|atlas|vírus|status|bônus|ônus|campus|dias|horas|semanas|meses|simples|todos|todas)(?!\p{L}))(?:\p{Ll}*[^\P{Ll}éêíáú]|\p{Lu}{2,})s(?!\p{L}))/u
+  const FALTAM_UM = /(?:^|[\s(“·:])(?:[Ff]altam|[Cc]hegaram|[Rr]estam|[Ss]obram):? [“"]?(?:o|a|um|uma) [^,.;:·()]*(?=$|[.;:·()])/u
   const faltaErrada = (t) => {
     const um = t.match(FALTAM_UM)
     return t.match(FALTA_VARIOS) || (um && !/ e /.test(um[0]) ? um : null)

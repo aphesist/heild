@@ -125,8 +125,8 @@ export interface LinhaRent {
 }
 
 export const brl = (v: number) => dinheiro(v, 0)
-/** Porcentagem inteira, com o teto de `porcento`. */
-export const pctTxt = (v: number) => porcento(v, 0)
+/** Porcentagem inteira, com o teto de `porcento`. O `Math.round` é o mesmo dos gráficos: o texto e a barra ao lado dizem o mesmo número. */
+export const pctTxt = (v: number) => porcento(Math.round(v))
 
 /* ---------- Hook principal ---------- */
 

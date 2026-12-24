@@ -128,9 +128,12 @@ export function excecoesDa(c: BpoConta, e: EmpresaVista): Excecao[] {
   if (f?.risco === 'alterado') r.push({ tipo: 'dados_alterados', texto: 'dados bancários diferentes do cadastro' })
   const historico = e.contas.filter((x) => x.id !== c.id && x.contraparte === c.contraparte && (x.etapa === 'paga' || x.etapa === 'liberada' || x.etapa === 'aprovada'))
   if (historico.length) {
-    const media = historico.reduce((s, x) => s + x.valor, 0) / historico.length
+    // Em centavos inteiros: "mais de 30% acima" na borda não pode depender do resto do ponto flutuante.
+    const centavos = (v: number) => Math.round(v * 100)
+    const soma = historico.reduce((s, x) => s + centavos(x.valor), 0)
+    const media = soma / historico.length / 100
     const vezes = c.valor / media
-    if (vezes > 1.3) r.push({ tipo: 'acima_media', texto: vezes > 10 ? `valor mais de dez vezes a média do fornecedor (${brl(media)})` : `valor ${porcento(Math.round((vezes - 1) * 100))} acima da média do fornecedor (${brl(media)})` })
+    if (centavos(c.valor) * historico.length * 10 > soma * 13) r.push({ tipo: 'acima_media', texto: vezes > 10 ? `valor mais de dez vezes a média do fornecedor (${brl(media)})` : `valor ${porcento(Math.round((vezes - 1) * 100))} acima da média do fornecedor (${brl(media)})` })
   }
   const abertas = e.contas.filter((x) => x.id !== c.id && x.contraparte === c.contraparte && !['cancelada', 'recusada', 'paga'].includes(x.etapa))
   if (abertas.some((x) => x.valor === c.valor)) r.push({ tipo: 'duplicidade', texto: 'duplicidade suspeita: mesmo fornecedor e mesmo valor em aberto' })

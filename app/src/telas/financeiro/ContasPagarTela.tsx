@@ -14,7 +14,7 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Pagi
 import { DegrausAlcada } from './configuracao'
 import { useFin, useIntegranteFin, useLimiteAprovacao, usePodeFin, type Fin } from './dados'
 import { dataCurta, diasEntre, HOJE, somarDias } from './dominio'
-import { lerNumero, porcento } from '@/lib/numeros'
+import { lerNumero, paraCampo, porcento } from '@/lib/numeros'
 
 const numero = (s: string) => lerNumero(s) || 0
 const rotuloSituacao: Record<ContaPagarFin['situacao'], string> = { capturada: 'capturada', classificada: 'classificada', aguardando_aprovacao: 'a aprovar', aprovada: 'aprovada', agendada: 'agendada no banco', paga: 'paga', contestada: 'contestada', cancelada: 'descartada' }
@@ -381,8 +381,10 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
 function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFechar: () => void }) {
   const executar = useAcao()
   const [categoria, setCategoria] = useState(c.categoria)
-  const [rateio, setRateio] = useState<{ centro_custo_id: string; percentual: number }[]>(c.rateio?.length ? c.rateio : [{ centro_custo_id: c.centro_custo_id ?? 'cc-estrutura', percentual: 100 }])
-  const soma = rateio.reduce((s, r) => s + r.percentual, 0)
+  // O percentual fica como a pessoa escreve ("33,3") e só vira número na conta e ao gravar.
+  const [linhas, setLinhas] = useState(() => (c.rateio?.length ? c.rateio : [{ centro_custo_id: c.centro_custo_id ?? 'cc-estrutura', percentual: 100 }]).map((r) => ({ centro_custo_id: r.centro_custo_id, texto: paraCampo(r.percentual) })))
+  const rateio = linhas.map((l) => ({ centro_custo_id: l.centro_custo_id, percentual: numero(l.texto) }))
+  const soma = +rateio.reduce((s, r) => s + r.percentual, 0).toFixed(6)
   return (
     <GavetaFormulario
       aberta
@@ -390,7 +392,7 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
       titulo={`Classificar · ${c.fornecedor}`}
       descricao="A categoria vai para a DRE; o centro de custo (ou o rateio) leva o custo ao setor e ao custo-hora."
       acao="Salvar"
-      acaoDesabilitada={soma !== 100}
+      acaoDesabilitada={soma !== 100 || rateio.some((r) => r.percentual < 0)}
       onAcao={() => {
         if (executar(() => repos.contasPagar.atualizar(c.id, { categoria, centro_custo_id: rateio.length === 1 ? rateio[0].centro_custo_id : null, rateio: rateio.length > 1 ? rateio : null, situacao: c.situacao === 'capturada' ? 'aguardando_aprovacao' : c.situacao }, { texto: `Classificada: ${c.fornecedor} em ${categoria}` }), { sucesso: 'Classificação salva.' })) onFechar()
       }}
@@ -398,17 +400,16 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
       <Campo rotulo="Categoria">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((x) => x.ativa && x.natureza !== 'receita').map((x) => ({ valor: x.nome, rotulo: `${x.codigo} ${x.nome}` }))} />}</Campo>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Centro de custo e rateio</h3>
-        {rateio.map((r, i) => (
+        {linhas.map((r, i) => (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-end gap-2">
-            <CampoEscolha rotulo={`Centro ${i + 1}`} valor={r.centro_custo_id} onMudar={(v) => setRateio((xs) => xs.map((x, k) => (k === i ? { ...x, centro_custo_id: v } : x)))} opcoes={fin.centros.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: x.nome }))} />
-            {/* numero: porcentagem inteira, o campo só aceita algarismos */}
-            <CampoTexto valor={String(r.percentual)} onMudar={(v) => setRateio((xs) => xs.map((x, k) => (k === i ? { ...x, percentual: Number(v.replace(/\D/g, '')) || 0 } : x)))} aria-label={`Percentual do centro ${i + 1}`} />
-            <Button type="button" size="sm" variant="ghost" className="rounded-full" disabled={rateio.length === 1} onClick={() => setRateio((xs) => xs.filter((_, k) => k !== i))}>
+            <CampoEscolha rotulo={`Centro ${i + 1}`} valor={r.centro_custo_id} onMudar={(v) => setLinhas((xs) => xs.map((x, k) => (k === i ? { ...x, centro_custo_id: v } : x)))} opcoes={fin.centros.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: x.nome }))} />
+            <CampoTexto valor={r.texto} onMudar={(v) => setLinhas((xs) => xs.map((x, k) => (k === i ? { ...x, texto: v } : x)))} aria-label={`Percentual do centro ${i + 1}`} />
+            <Button type="button" size="sm" variant="ghost" className="rounded-full" disabled={rateio.length === 1} onClick={() => setLinhas((xs) => xs.filter((_, k) => k !== i))}>
               Tirar
             </Button>
           </div>
         ))}
-        <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setRateio((xs) => [...xs, { centro_custo_id: 'cc-fiscal', percentual: 0 }])}>
+        <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setLinhas((xs) => [...xs, { centro_custo_id: 'cc-fiscal', texto: '0' }])}>
           <PlusIcon /> Ratear com outro centro
         </Button>
         <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive-text text-xs'}>Soma: {porcento(soma)} {soma !== 100 && '(precisa dar 100%)'}</p>

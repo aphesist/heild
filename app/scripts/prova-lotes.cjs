@@ -46,11 +46,21 @@ const pecas = (p) => {
     await p.keyboard.press('Escape')
     await espera(300)
   }
-  return { p, espera, tabela, ir, ate, widget, abrirCentral, aprovar }
+  /** Prepara o banco para o caso (o que a tela sozinha não teria) e recarrega. */
+  const preparar = async (nome, f, ...args) => {
+    await p.evaluate(([n, corpo, a]) => {
+      const k = `heild:banco:esc-andrade:${n}`
+      const linhas = JSON.parse(localStorage.getItem(k) || '[]')
+      localStorage.setItem(k, JSON.stringify(new Function(`return (${corpo})`)()(linhas, ...a) ?? linhas))
+    }, [nome, f.toString(), args])
+    await p.reload()
+    await espera(1500)
+  }
+  return { p, espera, tabela, ir, ate, widget, abrirCentral, aprovar, preparar }
 }
 
 const casos = {
-  async fiscal({ p, espera, ir, widget, ate }) {
+  async fiscal({ p, espera, ir, widget, ate, tabela }) {
     const cart = widget('Visão do integrante')
     const linha = (nome) => cart.locator('tr', { hasText: nome }).first()
     const doLote = () => cart.getByRole('button', { name: /Transmitir em lote/ })
@@ -65,6 +75,14 @@ const casos = {
         await espera()
       }
     }
+    await ir('#/painel/fiscal?cliente=todos')
+    const visao = await cart.innerText()
+    ok(/1 cliente pronto/.test(visao) && /2 de fora/.test(visao) && /\(1\)/.test(await doLote().innerText()), 'Fiscal: a demonstração abre com 1 pronto e 2 de fora')
+    ok((await tabela('evento')).some((e) => /Aprovou a conferência fiscal de 10\/2026 · Café Central/.test(e.texto) && e.ator_nome && e.criado_em), 'Fiscal: o histórico diz quem conferiu o Café Central, e quando')
+    ok(/aguardando 3 notas sem XML/.test(await linha('Loja Bela Vista').innerText()) && /receita R\$ 3\.120 abaixo das notas/.test(await linha('Padaria').innerText()), 'Fiscal: cada um dos dois de fora diz o seu motivo')
+    await ir('#/painel/fiscal?cliente=c7')
+    await p.locator('[data-desfazer="botao/fiscal/conferencia"]').first().click()
+    await espera()
     await ir('#/painel/fiscal?cliente=todos')
     ok(!(await doLote().count()) && /falta conferência FIS-004/.test(await linha('Café Central').innerText()), 'Fiscal: sem conferência ninguém entra no lote, e a linha diz o que falta (o mesmo do botão do cliente)')
     for (const c of ['c7', 'c3']) await conferir(c)
@@ -272,6 +290,232 @@ const casos = {
     const alvo = (await w.count()) ? w : widget('Lote ao core')
     const t = await alvo.innerText()
     ok(/aguardando \(/.test(t) && (await alvo.getByRole('button', { name: 'Enviar ao core' }).count()) === 0 && /falta/.test(t), 'Contábil: lote ao core com pendência diz o que falta e não envia')
+  },
+
+  async guias({ p, ir, espera, preparar, tabela }) {
+    // Na Metalúrgica: o PIS/COFINS já foi pago, o ICMS de setembro venceu sem recálculo, e nenhum dos dois saiu ainda.
+    await ir('#/painel/fiscal?cliente=c1')
+    await preparar('registro_tela', (ls) => [...ls.filter((l) => l.id !== 's03:fiscal:c1'), { id: 's03:fiscal:c1', escritorio_id: 'esc-andrade', criado_em: '2026-11-18T08:00:00.000Z', atualizado_em: '2026-11-18T08:00:00.000Z', valor: { guias: { 'c1:g1': { enviada: false, paga: true }, 'c1:g5': { enviada: false } } } }])
+    const guias = p.locator('article[aria-label^="Central de guias"]').first()
+    const botao = guias.getByRole('button', { name: /^Enviar \d+ guias? ao cliente/ })
+    ok(/Enviar 1 guia ao cliente/.test(await botao.innerText()), `Guias: “${(await botao.innerText()).trim()}”, sem a paga e sem a vencida por recalcular`)
+    await botao.click()
+    await espera(900)
+    const cartao = (await tabela('registro_tela')).map((r) => JSON.stringify(r.valor)).find((v) => /fiscal\.guia\.enviar/.test(v)) ?? ''
+    ok(/c1:g3/.test(cartao) && !/c1:g1|c1:g5/.test(cartao), 'Guias: o cartão leva só a que cabe mandar agora')
+  },
+
+  async captura({ p, ir, widget, ate, tabela, espera }) {
+    await ir('#/painel/notas?cliente=todos')
+    const w = p.locator('article').filter({ has: p.getByRole('button', { name: /^Forçar captura em lote/ }) }).first()
+    const parados = await w.locator('tr', { hasText: /parada há|sem configuração/ }).evaluateAll((xs) => xs.map((x) => x.querySelector('input')?.getAttribute('aria-label')))
+    const total = await w.locator('input[type=checkbox]').count()
+    await w.getByRole('button', { name: 'Marcar todos' }).click()
+    const marcados = await w.locator('input[type=checkbox]:checked').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))
+    ok(marcados.length > 0 && marcados.length < total && parados.length > 0 && parados.every((x) => !marcados.includes(x)), `Captura: “Marcar todos” leva ${marcados.length} de ${total}; quem a SEFAZ recusa ou não tem configuração fica de fora`)
+    await w.getByRole('button', { name: /^Forçar captura em lote · / }).click()
+    const estados = async () => (await tabela('registro_tela')).flatMap((r) => [r.valor].flat()).filter((e) => e?.rodadas?.some?.((x) => x.origem === 'lote')).map((e) => e.id)
+    const ids = (await tabela('cliente')).filter((c) => marcados.some((m) => m === `Selecionar ${c.nome ?? c.razao_social}`)).map((c) => c.id)
+    const certo = await ate(async () => iguais(await estados(), ids), 30000)
+    ok(certo, `Captura: captura exatamente os marcados${certo ? '' : ` (${(await estados()).join(', ')} × ${ids.join(', ')})`}`)
+  },
+
+  async prorrogacao({ p, ir, preparar, tabela, espera }) {
+    await ir('#/painel/obrigacoes?cliente=todos')
+    // Uma DeSTDA de outubro aberta, uma entregue, uma cancelada e uma de novembro.
+    await preparar('tarefa', (ls) => {
+      const m = ls.find((t) => t.origem === 'obrigacao')
+      const nova = (id, x) => ({ ...m, id, origem_ref: 'ob-destda', competencia: '10/2026', prazo_legal: '2026-11-28', status: 'a_fazer', arquivado_em: null, ...x })
+      return [...ls.filter((t) => t.origem_ref !== 'ob-destda'), nova('pl-aberta', {}), nova('pl-entregue', { status: 'concluida' }), nova('pl-cancelada', { status: 'cancelada' }), nova('pl-outra', { competencia: '11/2026' })]
+    })
+    await p.locator('li', { hasText: 'DeSTDA' }).getByRole('button', { name: 'Confirmar' }).first().click()
+    await espera(900)
+    const mudou = (await tabela('tarefa')).filter((t) => t.extras?.prorrogada).map((t) => t.id)
+    ok(iguais(mudou, ['pl-aberta']), `Prorrogação: muda o prazo só da obrigação aberta da competência (${mudou.join(', ')})`)
+  },
+
+  async gestao({ p, ir, tabela, espera, aprovar }) {
+    await ir('#/painel/gestao')
+    const fechada = (t) => ['concluida', 'cancelada'].includes(t.status)
+    const antes = await tabela('tarefa')
+    await p.getByRole('button', { name: 'Redistribuir em lote' }).first().click()
+    await espera(400)
+    const de = await p.getByLabel('De', { exact: true }).inputValue()
+    const para = await p.getByLabel('Para', { exact: true }).inputValue()
+    const devem = antes.filter((t) => t.responsavel_id === de && !fechada(t) && !t.arquivado_em).map((t) => t.id)
+    await p.getByRole('button', { name: 'Criar cartão em lote' }).click()
+    await aprovar(/^Redistribuir \d+ tarefa/)
+    const mudou = (await tabela('tarefa')).filter((t) => t.responsavel_id !== antes.find((a) => a.id === t.id)?.responsavel_id)
+    ok(devem.length > 0 && iguais(mudou.map((t) => t.id), devem) && mudou.every((t) => t.responsavel_id === para), `Gestão: redistribui as ${devem.length} abertas da pessoa e nenhuma concluída`)
+    // Férias com substituto: a mesma regra, sem cartão.
+    await ir('#/painel/gestao')
+    const meio = await tabela('tarefa')
+    await p.getByRole('button', { name: 'Férias com substituto' }).first().click()
+    await espera(400)
+    await p.getByLabel('De', { exact: true }).selectOption(para)
+    await p.getByLabel('Para', { exact: true }).selectOption(de)
+    const saem = meio.filter((t) => t.responsavel_id === para && !fechada(t) && !t.arquivado_em).map((t) => t.id)
+    await p.getByRole('button', { name: 'Registrar e repassar' }).click()
+    await espera(900)
+    const foram = (await tabela('tarefa')).filter((t) => t.responsavel_id !== meio.find((a) => a.id === t.id)?.responsavel_id).map((t) => t.id)
+    ok(saem.length > 0 && iguais(foram, saem), `Gestão: férias repassam as ${saem.length} abertas e nenhuma concluída`)
+  },
+
+  async processos({ p, ir, tabela, espera, preparar }) {
+    await ir('#/painel/gestao')
+    // O relatório do mês é da Metalúrgica e da Rota Sul; a Rota Sul está de saída.
+    await preparar('cliente', (ls) => ls.map((c) => (c.id === 'c5' ? { ...c, estado_ciclo: 'saida' } : c)))
+    const linha = p.locator('li').filter({ has: p.getByRole('button', { name: 'Gerar agora' }) }).filter({ hasText: 'Relatório gerencial do mês' }).first()
+    const doProcesso = async () => (await tabela('tarefa')).filter((t) => t.extras?.processo_id === 'pr1').map((t) => t.cliente_id)
+    await linha.getByRole('button', { name: 'Gerar agora' }).click()
+    await espera(700)
+    ok(iguais(await doProcesso(), ['c1']), `Processos: gera só para o cliente ativo (${(await doProcesso()).join(', ')})`)
+    await linha.getByRole('button', { name: 'Gerar agora' }).click()
+    await espera(700)
+    ok(iguais(await doProcesso(), ['c1']), 'Processos: gerar de novo não repete a tarefa de quem já tem')
+  },
+
+  async avisos({ p, ir }) {
+    await ir('#/inicio/visao')
+    const w = p.locator('article[aria-label^="Avisos do time"]').first()
+    ok((await w.getByText(/pede decisão/).count()) === 2 && (await w.getByText(/45\+45 ou 90 dias\?/).count()) > 0 && !(await w.getByRole('button', { name: /^Decidir em lote/ }).count()), 'Início: das 2 decisões do time, a que pede uma escolha (“45+45 ou 90 dias?”) não se aprova em lote')
+  },
+
+  async raiox({ p, ir, tabela, espera }) {
+    await ir('#/config/armazenamento')
+    await p.getByRole('button', { name: /Rodar o Raio-X/ }).first().click()
+    await espera()
+    await p.getByRole('button', { name: 'Rodar diagnóstico' }).click()
+    await p.getByText('Achados para decidir').first().waitFor({ timeout: 20000 })
+    const decisoes = async () => Object.assign({}, ...(await tabela('registro_tela')).map((r) => r.valor?.decisoes ?? {}))
+    await p.locator('[data-achado="rx4"]').getByRole('button', { name: 'Ignorar' }).click()
+    await espera(500)
+    const antes = await decisoes()
+    await p.getByRole('checkbox', { name: 'Marcar todos os pendentes' }).click()
+    await p.getByRole('toolbar', { name: 'Ações em lote' }).getByRole('button', { name: 'Aceitar sugestões' }).click()
+    await espera(700)
+    const depois = await decisoes()
+    ok(Object.keys(antes).length === 1 && Object.keys(depois).length > 1 && depois.rx4 === antes.rx4, `Raio-X: o lote decide ${Object.keys(depois).length - 1} pendentes e não troca o que já estava decidido`)
+  },
+
+  async acoes({ p, ir, tabela, espera, ate }) {
+    // As ações da aba na carteira: a linha diz para quantos clientes é, e o cartão leva os mesmos.
+    const doPainel = (await tabela('cliente')).filter((c) => c.servicos_contratados.includes('contabil') && !c.arquivado_em).length
+    await ir('#/painel/societario?cliente=todos')
+    const linha = p.locator('article[aria-label^="Ações"]').first().getByRole('button', { name: /Versionar perfil/ }).first()
+    const diz = Number((await linha.innerText()).match(/(\d+) clientes? da carteira/)[1])
+    await linha.click()
+    await espera()
+    const cartao = async () => (await tabela('cartao_aprovacao')).find((c) => /^Versionar perfil · lote de/.test(c.resumo_humano ?? ''))
+    await ate(async () => !!(await cartao()), 25000)
+    const no = Number(((await cartao())?.resumo_humano ?? '').match(/lote de (\d+)/)?.[1])
+    ok(diz === doPainel && no === doPainel, `Ações da aba: a linha diz ${diz}, o cartão leva ${no}, e são os ${doPainel} do Contábil (cliente só de BPO fica fora)`)
+  },
+
+  async campanha({ p, ir, tabela, espera, widget }) {
+    // Quem o Societário mostra com acesso parado é quem a campanha chama; e o MEI, que ainda não tem acesso nenhum cadastrado.
+    await ir('#/painel/societario?cliente=todos')
+    const parados = await widget('Acessos pendentes').locator('tbody tr').evaluateAll((xs) => [...new Set(xs.map((x) => x.cells[0].innerText.trim()))])
+    await ir('#/config/escritorio')
+    await p.getByRole('button', { name: 'Rever os passos' }).click()
+    await espera()
+    await p.getByRole('button', { name: /8\. Campanha de acessos/ }).click()
+    await espera(700)
+    const nomes = await p.getByText(/ainda sem procuração RFB/).locator('xpath=following-sibling::ul[1]').locator('li').allInnerTexts()
+    ok(parados.length > 0 && iguais(nomes, [...parados, 'Ateliê Linha Fina MEI']), `Campanha de acessos: ${nomes.length} de ${(await tabela('cliente')).length}, só quem tem acesso por confirmar (${nomes.join(', ')})`)
+  },
+
+  async reajuste({ p, ir, tabela, espera, aprovar, ate, preparar }) {
+    // A campanha é dos contratos ativos com data-base no próximo mês. Quem passou da faixa vai para conversa, e não recebe carta.
+    await ir('#/financeiro/contratos')
+    // Todos com a mesma data-base; um passou da faixa e outro está suspenso.
+    await preparar('contrato_honorarios', (l) => l.map((c, i) => ({ ...c, data_base: 1, ...(i === 0 ? { faixa_estourada: '2 funcionários acima' } : i === 1 ? { situacao: 'suspenso' } : {}) })))
+    const mesmo = (await tabela('contrato_honorarios')).filter((c) => c.data_base === 1 && c.situacao === 'ativo' && !c.arquivado_em)
+    const devem = mesmo.filter((c) => !c.faixa_estourada).map((c) => c.id)
+    await p.getByRole('button', { name: 'Campanha' }).click()
+    await espera(1600)
+    for (let i = 0; i < 3; i++) {
+      await p.getByRole('button', { name: 'Continuar' }).click()
+      await espera(300)
+    }
+    await p.getByRole('button', { name: /Preparar o cartão/ }).click()
+    await aprovar(/cartas de reajuste/)
+    const cartas = async () => (await tabela('aditivo')).filter((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')
+    await ate(async () => (await cartas()).length > 0)
+    const com = await cartas()
+    ok(devem.length > 0 && iguais(com.map((a) => a.contrato_id), devem), `Reajuste: carta a ${devem.length} de ${mesmo.length} com data-base em janeiro; quem passou da faixa vai para conversa, e o suspenso não entra`)
+    // O percentual da carta é o que se aplica, sem arredondar no caminho.
+    const itens = async () => (await tabela('item_contrato')).filter((i) => !i.vigente_ate)
+    const antes = await itens()
+    await ir('#/financeiro/contratos')
+    await p.getByRole('button', { name: 'Aplicar na data-base' }).click()
+    await aprovar(/^Aplicar o reajuste/)
+    await ate(async () => !(await cartas()).length)
+    const depois = await itens()
+    const soma = (l, id) => l.filter((i) => i.contrato_id === id).map((i) => Math.round(i.valor * 100)).sort((x, y) => x - y)
+    const certo = com.every((a) => {
+      const pct = Number(a.resumo.match(/\(([\d,]+)%\)/)[1].replace(',', '.'))
+      return iguais(soma(depois, a.contrato_id), soma(antes, a.contrato_id).map((c) => Math.round((c * Math.round(10000 + pct * 100)) / 10000)))
+    })
+    const outros = [...new Set(antes.map((i) => i.contrato_id))].filter((id) => !devem.includes(id))
+    ok(certo && outros.every((id) => iguais(soma(depois, id), soma(antes, id))), `Reajuste: aplica o percentual da carta (${com.map((a) => a.resumo.match(/\(([^)]*)\)/)[1]).join(', ')}) só em quem a recebeu`)
+  },
+
+  async redistribuirbpo({ p, ir, tabela, preparar, espera, ate }) {
+    // Entre pedir e aplicar a fila anda: o que foi concluído ou mudou de mãos não é reatribuído.
+    await ir('#/bpo/rentabilidade?cliente=todos')
+    const naFila = (f) => f.situacao === 'aberto' && f.bola === 'bpo' && f.responsavel_nome
+    await p.getByRole('button', { name: /Capacidade de Lucas Prado/ }).click()
+    await p.keyboard.press('Control+A')
+    await p.keyboard.type('12')
+    await p.keyboard.press('Enter')
+    await espera(400)
+    await p.getByRole('button', { name: /Pedir sugestão ao Gerencial/ }).click()
+    await p.getByRole('button', { name: 'Aplicar a sugestão' }).waitFor({ timeout: 30000 })
+    const sugeridos = (await tabela('registro_tela')).map((r) => r.valor).find((v) => Array.isArray(v?.itens) && v.itens[0]?.para)?.itens
+    const abertas = (await tabela('bpo_item_fila')).filter(naFila).map((f) => f.id)
+    await preparar('bpo_item_fila', (l, id) => l.map((f) => (f.id === id ? { ...f, situacao: 'concluido' } : f)), sugeridos[0].id)
+    const antes = await tabela('bpo_item_fila')
+    await p.getByRole('button', { name: 'Aplicar a sugestão' }).click()
+    const mudou = async () => (await tabela('bpo_item_fila')).filter((f) => f.responsavel_nome !== antes.find((a) => a.id === f.id)?.responsavel_nome)
+    await ate(async () => (await mudou()).length > 0)
+    const m = await mudou()
+    const devem = sugeridos.slice(1)
+    ok(devem.length > 0 && sugeridos.every((s) => abertas.includes(s.id)) && iguais(m.map((f) => `${f.id}>${f.responsavel_nome}`), devem.map((s) => `${s.id}>${s.para}`)), `BPO: redistribui ${devem.length} de ${sugeridos.length} sugeridos; o que foi concluído no meio fica como está`)
+  },
+
+  async cobrarbola({ p, ir, tabela, espera, ate }) {
+    await ir('#/bpo/visao')
+    await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
+    await p.getByLabel('Contexto do BPO entre escritórios').selectOption('sb-alfa')
+    await espera(800)
+    const devem = (await tabela('bpo_item_fila')).filter((f) => f.subinquilino_id === 'sb-alfa' && f.situacao === 'aberto' && ['contratante', 'cliente_final'].includes(f.bola)).map((f) => f.id)
+    const botao = p.getByRole('button', { name: /^Cobrar a bola parada/ })
+    const diz = Number((await botao.innerText()).match(/\((\d+)\)/)[1])
+    const cobrados = async () => (await tabela('bpo_item_fila')).filter((f) => f.extras?.cobrado_em && /Atendimento/.test(f.extras.cobrado_por ?? '')).map((f) => f.id)
+    const ja = await cobrados()
+    await botao.click()
+    await ate(async () => (await cobrados()).length > ja.length, 30000)
+    const foram = (await cobrados()).filter((id) => !ja.includes(id))
+    ok(diz === devem.length && iguais(foram, devem), `BPO entre escritórios: cobra os ${devem.length} abertos com a bola do outro lado, e só deste contratante`)
+  },
+
+  async pixautomatico({ p, ir, tabela, espera, ate }) {
+    const convites = async () => Object.fromEntries((await tabela('contrato_honorarios')).filter((c) => c.extras?.convite_pix_automatico).map((c) => [c.id, c.extras.convite_pix_automatico]))
+    const devem = (await tabela('contrato_honorarios')).filter((c) => c.meio_pagamento === 'boleto' && c.situacao === 'ativo' && !c.arquivado_em).map((c) => c.id)
+    await ir('#/financeiro/cobranca')
+    const lote = p.getByRole('button', { name: /^Convidar \d+ clientes? de boleto/ })
+    ok(Number((await lote.innerText()).match(/\d+/)[0]) === devem.length, `Pix Automático: convida os ${devem.length} de boleto`)
+    await lote.click()
+    ok(await ate(async () => iguais(Object.keys(await convites()), devem), 30000), 'Pix Automático: o convite feito fica gravado em cada contrato')
+    await p.reload()
+    await espera(1500)
+    const lista = p.getByRole('list', { name: 'Convidados para o Pix Automático' })
+    ok(!(await lote.count()) && (await lista.getByText(/^Convidado em \d\d\/\d\d$/).count()) === devem.length, 'Pix Automático: recarregada, a tela diz “Convidado em …” e não oferece convidar de novo')
+    const enviados = async () => (await tabela('evento')).filter((e) => /Convite de Pix Automático/.test(e.texto)).map((e) => e.texto)
+    const antes = (await enviados()).length
+    await lista.getByRole('button', { name: /^Reenviar convite/ }).first().click()
+    ok(await ate(async () => (await enviados()).length === antes + 1 && (await enviados()).some((t) => /reenviado/.test(t))), 'Pix Automático: reenviar é explícito e vai para um só')
   },
 }
 

@@ -286,9 +286,9 @@ Sem achado no Desfazer. Três frases visíveis erradas, que as três regras deix
 | tamanho de arquivo | `tamanhoLegivel` (`lib/tamanho.ts`) | 1,4 MB |
 | planilha exportada; valor dentro de um campo | `paraPlanilha`; `paraCampo` | 1234,50; 1234,5 |
 
-As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa a conta feita à mão fora delas, com 54 casos provados: vê também a unidade em variável (`{n} {unidade}`), a vírgula posta à mão e, na volta, o campo lido à mão ou preenchido com `String(valor)`. Ela não acusa o inteiro solto, sem unidade ao lado: esse é da regra `milhar` do detector.
+As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa a conta feita à mão fora delas, com 65 casos provados: vê também a unidade em variável (`{n} {unidade}`), a vírgula posta à mão e, na volta, o campo lido à mão ou preenchido com `String(valor)`. Ela não acusa o inteiro solto, sem unidade ao lado: esse é da regra `milhar` do detector.
 
-- **O que muda à vista:** o ponto do milhar que faltava; o sinal de menos da porcentagem ("−143%", antes com hífen); "49,5 h" na trilha do Societário (antes "49.5 h"); e o teto, "acima de 999%" ou "abaixo de −999%". Conferido comparando o texto das 117 rotas da régua, com a demonstração e com 200 itens, entre o `48dc32a4` e o código novo: nenhuma moeda mudou, e nenhum ano, código, CNPJ, CEP ou telefone ganhou ponto.
+- **O que muda à vista:** o ponto do milhar que faltava; o sinal de menos da porcentagem ("−143%", antes com hífen); "49,5 h" na trilha do Societário (antes "49.5 h"); e o teto, "acima de 999%" ou "abaixo de −999%". Conferido comparando o texto das 117 rotas da régua, com a demonstração e com 200 itens, entre o `48dc32a4` e o código novo: nenhuma moeda mudou, e nenhum ano, código, CNPJ, CEP ou telefone ganhou ponto. As trocas de casas e de arredondamento estão na seção 13.
 - **Ficam como estavam, de propósito:** o valor dentro do código Pix (ponto decimal, que o padrão pede) e o CSV.
 
 **Sigla que vem do dado.** Com volume, "e-CAC" e "PGDAS-D" ainda partiam em títulos de tarefa e numa tabela da Equipe, porque a `regra-siglas` só lia o texto escrito no código. Agora ela pede `<SemQuebra>` também em volta de `{t.atividade_id}` e `{t.titulo}`, e lê a sigla dentro de um texto montado (`` `… NFS-e …` ``): 60 pontos acertados.
@@ -325,10 +325,115 @@ Conferidas também as trocas do diff desde o `48dc32a4` que não são só texto 
 
 **O que a lista achou.** Duas ações em massa pegavam mais do que deviam:
 
-- **Lote do PGDAS-D.** Não olhava a conferência FIS-004 nem o conector fora do ar, que o botão do mesmo cliente exige (S03-A06): o Café Central aparecia "pronta" na carteira e "falta conferência" na aba dele, e o lote transmitia. Agora exige o mesmo, deixa de fora quem já tem cartão aguardando e, na hora de aprovar, confere de novo: conferência reaberta ou declaração já transmitida não sai (antes, um segundo cartão gravava outro recibo por cima). **Consequência à vista:** a demonstração abre com "Nenhum PGDAS-D de outubro pronto; 3 de fora", e o cliente entra no lote quando a conferência é aprovada. Exigir a conferência no lote é proposta desta trilha.
+- **Lote do PGDAS-D.** Não olhava a conferência FIS-004 nem o conector fora do ar, que o botão do mesmo cliente exige (S03-A06): o Café Central aparecia "pronta" na carteira e "falta conferência" na aba dele, e o lote transmitia. Agora exige o mesmo, deixa de fora quem já tem cartão aguardando e, na hora de aprovar, confere de novo: conferência reaberta ou declaração já transmitida não sai (antes, um segundo cartão gravava outro recibo por cima). A coordenação manteve a exigência; a demonstração abre com um pronto (seção 13).
 - **Variáveis da folha em lote.** Marcava "pedido em lote" também nas que já tinham chegado, e de novo a cada clique.
 
-**Prova de tela de cada lote.** A `prova-lotes.cjs` (nova) tira do banco, por uma conta própria, quem devia entrar, faz a ação pela tela e confere que mudou exatamente isso: Fiscal, Aprovações, Obrigações, DP, Societário (régua de certificados e autorizações), contas a pagar, conciliação, faturamento, revisão de tarefas, Timesheet, conferência do BPO e lote do Contábil ao core. O lote de pagamento do BPO (fornecedor sem dados confirmados) já estava no `s08c-aprovacoes`. Não excluem ninguém, e por isso ficam sem prova: "Decidir em lote" do Início, "Aceitar sugestões" do Raio-X e a redistribuição de tarefas da Gestão. O convite de Pix Automático a quem paga por boleto chama de novo quem já foi convidado, se a pessoa recarregar a página: registrado em "O que falta".
+**Prova de tela de cada lote.** A `prova-lotes.cjs` (nova) tira do banco, por uma conta própria, quem devia entrar, faz a ação pela tela e confere que mudou exatamente isso: Fiscal, Aprovações, Obrigações, DP, Societário (régua de certificados e autorizações), contas a pagar, conciliação, faturamento, revisão de tarefas, Timesheet, conferência do BPO e lote do Contábil ao core. O lote de pagamento do BPO (fornecedor sem dados confirmados) já estava no `s08c-aprovacoes`. A tabela de todos os lotes está na seção 13.
+
+### 13. Releitura do `f9c448fe` e resposta sobre o `4af6b050`
+
+**Trocas de precisão.** A troca das 270 escritas à mão mudou casas decimais e arredondamento em alguns lugares, e isso não estava dito. A regra agora é: alíquota e taxa mostram as casas que o dado tem; medida calculada diz quantas casas quer; confiança e contraste cortam, sem arredondar para cima; zero não tem sinal; dado que falta é "—".
+
+Lista de todas as que mudam casas ou arredondamento, com o antes (`48dc32a4`), o que o `4af6b050` fazia e o que vale agora. As outras trocas escrevem o mesmo valor, só com o ponto do milhar ou a vírgula.
+
+| # | Onde | Exemplo | Antes | `4af6b050` | Agora |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Porcentagem escrita como veio do dado (`${x}%`): ISS da nota no app do cliente (duas), uso do plano (quatro), SLA e meta do BPO e dos contratantes, margem do BPO e do contrato, participação do sócio, reserva, desconto de acordo, rateio, tetos das gavetas do Início e do Timesheet | 2,125 | 2.125% | 2,13% | 2,125% |
+| 2 | Porcentagem com até três casas: juros e multa da política, reajuste (campanha, carta, linha do contrato, cartão), variação da receita recorrente, orçado × realizado | 7,625 | 7,625% | 7,63% | 7,625% |
+| 3 | CBS e IBS por ano (sempre com uma casa), Consultoria › Reforma | 1,77 | 1,8% | 1,8% | 1,77% |
+| 4 | Medida com uma casa fixa: variação do faturamento e impostos sobre o faturamento (app do cliente), churn e inadimplência (Financeiro) | 1,45 | 1,4% | 1,5% | 1,5% |
+| 5 | Confiança de 0 a 1: selo do Painel e conciliação do Contábil | 0,995 | 0,99 | 1,00 | 0,99 |
+| 6 | Confiança em %: leitura de documento nas Notas | 0,995 | 100% | 100% | 99% |
+| 7 | Contraste, Configurações › Tema (dois) | 4,46 | 4,5:1 | 4,5:1 | 4,4:1 |
+| 8 | `pctTxt` do Timesheet: o texto ao lado do gráfico | −32,5 | −32% | −33% | −32% |
+| 9 | Barras de horas do Timesheet, número e dica | 1,25; 1.234,5 | 1,25 h (dica "1.25 h"); 1234,5 h | 1,3 h; 1.235 h | 1,25 h; 1.234,5 h |
+| 10 | Pilhas de confiança do Timesheet, dica | 1.234,56 | 1234.6 h | 1.235 h | 1.234,6 h |
+| 11 | Trilha do Societário, horas feitas e do agente | 5; 49,5 | 5.0 h; 49.5 h | 5 h; 49,5 h | 5 h; 49,5 h |
+| 12 | Duração de minutos quebrados (`fmtH`, em todo o Timesheet) | 59,6 min; −90 min | 60 min; −2h-30 | 1h; −2h-30 | 1h; −1h30 |
+| 13 | Tamanho de arquivo: anexo no Chat | 1,5 MB | 1.5 MB | 1,5 MB | 1,5 MB |
+| 14 | Tamanho de arquivo: comunicação interna, documentos, Arquivos, dados do banco | 1.010 KB; 1.308 KB (só o do banco) | 1010 KB; 1308 KB | 1,0 MB; 1,3 MB | 1,0 MB; 1,3 MB |
+| 15 | Tamanho nas bordas | 1.010 B; 999,96 MB; 1.500 MB | 1010 B; 1000,0 MB; 1500,0 MB | 1010 B; 1.000,0 MB; 1,5 GB | 1 KB; 1,0 GB; 1,5 GB |
+| 16 | Teto da porcentagem, em toda a parte (antes, só no `pct` do Financeiro) | 32.787 | 32787% | acima de 999% | acima de 999% |
+| 17 | Alerta de valor do BPO, mais de dez vezes a média | 40 × | 3900% acima da média | mais de dez vezes a média | mais de dez vezes a média |
+| 18 | Zero que vem de número negativo pequeno | −0,04 | -0,0% | −0,0% | 0,0% |
+| 19 | Dado que falta: multa sem política gravada, valor nulo, conta sem divisor | — | undefined%; NaN | erro ou NaN | — |
+| 20 | Valor de número dentro do campo do `ValorEditavel` | 1,5 | 1.5 | 1,5 | 1,5 (até seis casas) |
+
+Na linha 4 fica a diferença de 1,4 para 1,5: o arredondamento de antes era o do ponto flutuante, e o de agora é o que a pessoa faz na mão.
+
+**Alíquota e taxa: onde alcançava dado real da demonstração.** Só na linha 3 (CBS e IBS: 1,77%, 3,54%, 5,31% e 7,08% apareciam com uma casa, e já era assim antes). ISS, juros, multa, reajuste e taxa do provedor da demonstração têm até duas casas, e por isso o `4af6b050` não mudou nenhum à vista; um escritório com 7,625% veria 7,63%. A alíquota nominal do Simples aparece com uma casa, que é o que a tabela da LC 123 tem. A alíquota efetiva é calculada e continua com duas casas, como antes: o DAS sai da conta inteira, não do número escrito.
+
+**O reajuste também arredondava, no valor.** Para quem dá prejuízo, a campanha soma 3 pontos ao índice e arredondava a uma casa: com índice de 4,62%, a carta e o contrato iam a 7,6% em vez de 7,62%. Agora fica inteiro. E a aplicação lia o percentual de volta do texto da carta sem aceitar o sinal: índice negativo (o IGP-M já foi) virava 0%. Lê os dois. Na demonstração nada muda: os índices têm uma casa e são positivos.
+
+**Regra dos 30% do BPO.** Compara em centavos inteiros. Com a média de R$ 739,30, a conta de R$ 961,09 é exatamente 30% acima e não é exceção; R$ 961,10 é. Antes, a primeira virava exceção por causa do resto do ponto flutuante.
+
+**Frases.** "Chegaram: os documentos…" nos quatro lugares, pelo mesmo `faltam`; o detector passou a ver "Chegou:" e "Falta:" antes de plural, e o contrário. `faltam` aceita ordinal ("13º salário" é um só), número por extenso, "alvarás" e lista vazia.
+
+**O campo que lê, em todos os campos de número.** Varridos todos, não só os oito. Mais quatro liam errado, todos anteriores a esta trilha:
+
+| Campo | O que acontecia |
+| --- | --- |
+| Contas a pagar › Classificar, percentual do rateio | "33,3" virava 333, porque a vírgula sumia enquanto a pessoa escrevia |
+| Fluxo de caixa, cenário livre | "1.234,5" virava 0 |
+| Assinatura, advogados e processos | "1.000" virava 1 |
+| App do cliente, valor da guia a recalcular | leitura à mão, agora `lerNumero` |
+
+Os campos `type="number"` recebem o valor já normalizado pelo navegador e estão certos.
+
+**Defeito do kit, achado pela varredura.** Dentro de uma gaveta, o número editado no lugar abria com o foco em "Menos 1", e não no campo: Enter mudava o valor em vez de confirmar, e o que a pessoa digitava não entrava. A gaveta tomava de volta o foco, e o Radix escolhia o primeiro botão. O foco agora abre no que se edita (`foco.ts`), no painel e na folha do celular, para todos os tipos. A `prova-numeros` abre 88 números e dinheiros em 17 telas e gavetas e confere que o foco cai no campo e que Enter sem mexer não muda o texto nem o banco.
+
+**Os lotes do app e o caso que cobre cada um.** A pergunta é sempre a mesma: quem fica de fora, e o que muda é exatamente quem devia entrar?
+
+| Lote | Quem fica de fora | Caso |
+| --- | --- | --- |
+| Fiscal, "Transmitir em lote" do PGDAS-D | sem conferência, com falta, parado, conector fora do ar, cartão esperando, já transmitida | `prova-lotes fiscal` |
+| Fiscal, "Enviar N guias" | paga, vencida por recalcular, sem DAS | `guias` (novo) |
+| Notas, "Marcar todos" e capturar | captura parada ou sem configuração | `captura` (novo) |
+| Obrigações, "Cobrar em lote" | sem falta, já entregue | `obrigacoes` |
+| Obrigações, prorrogação de prazo | outra competência, já entregue | `prorrogacao` (novo) |
+| DP, "Pedir variáveis em lote" | quem já mandou | `dp` |
+| Societário, régua de certificados e "Pedir acessos" | já na régua, já confirmado | `societario` |
+| Contábil, lote ao core | com conciliação ou etapa pendente | `contabil` |
+| Gestão, redistribuir e férias | tarefa concluída, de outra pessoa | `gestao` (novo) |
+| Gestão, "Gerar agora" do processo | cliente inativo, quem já tem a tarefa | `processos` (novo) |
+| Ações da aba na carteira | cliente só de BPO | `acoes` (novo) |
+| Aprovações, "Aprovar os N" | cartão que espera confirmar o remetente | `aprovacoes` |
+| Início, "Decidir em lote" | decisão que pede escolha | `avisos` (novo) |
+| Tarefas, aprovar em revisão | quem não está em revisão | `tarefas` |
+| Timesheet, confirmar os marcados | sem sugestão, de outra pessoa | `timesheet` |
+| Financeiro, agendar contas a pagar | com alerta, acima da alçada, outra etapa | `pagar` |
+| Financeiro, "Aceitar as seguras" | sem regra aprovada | `conciliacao` |
+| Financeiro, faturamento do mês | sem contrato, só avulso, nota rejeitada | `faturamento` |
+| Financeiro, cartas e aplicação do reajuste | passou da faixa (vai para conversa), suspenso, outra data-base | `reajuste` (novo) |
+| Financeiro, convite de Pix Automático | já convidado | `pixautomatico` (novo) |
+| BPO, conferir em lote | conta que a própria pessoa digitou | `bpo` |
+| BPO, montar e enviar o lote de pagamento | fornecedor sem dados confirmados | `s08c-aprovacoes` |
+| BPO, aplicar a redistribuição sugerida | o que foi concluído ou mudou de mãos no meio | `redistribuirbpo` (novo) |
+| BPO entre escritórios, "Cobrar a bola parada" | item fechado, com a bola conosco, de outro contratante | `cobrarbola` (novo) |
+| Raio-X, "Aceitar sugestões" | o que já foi decidido | `raiox` (novo) |
+| Entrada do escritório, campanha de acessos | acesso já confirmado, cliente só de BPO | `campanha` (novo) |
+| CRM, comunicado, "Reenviar por e-mail aos N" | — | **sem caso:** o botão responde "feito", mas não grava nada. A tela é da WF-CRM; avisada |
+
+Os nomes da última coluna são os casos da `prova-lotes.cjs`, que se roda inteira ou por nome. "Baixar tudo" e "Marcar como lidas", no app do cliente, não excluem ninguém.
+
+**O que os casos novos acharam**, todos anteriores a esta releitura:
+
+- **Guias.** "Enviar N guias" levava também a paga e a vencida, com o valor antigo. O cartão agora calcula valor e vencimento na hora.
+- **Captura.** "Marcar todos" marcava quem a SEFAZ recusa, e o resumo não dizia quem ficou fora por falta de configuração.
+- **Processos.** "Gerar agora" criava tarefa para cliente encerrado quando a lista era escolhida à mão, e repetia tudo a cada clique.
+- **Campanha de acessos.** A lista era de exemplo (dois em cada três clientes, pela posição). Agora é a do Societário.
+- **Ações da aba.** Diziam "11 clientes da carteira" e levavam 8. A linha conta os mesmos do lote.
+- **Início.** "45+45 ou 90 dias?" entrava em "Decidir em lote", que só sabe dizer sim. Fica fora (proposta; ver `DECISOES.md`).
+- **Pix Automático.** O convite fica gravado no contrato, um a um, depois de o provedor aceitar. A tela diz "Convidado em 18/11", o lote só leva quem não tem convite e "Reenviar" é por cliente. Se o provedor cair no meio, "tentar de novo" leva só os que faltaram.
+
+**A demonstração abre com o lote do PGDAS-D pronto para um.** O Café Central nasce com a conferência de outubro aprovada por Fernanda Lima em 17/11, com o registro no histórico. A tela abre com "1 cliente pronto; 2 de fora". Os dois de fora estão parados, cada um pelo seu motivo (Padaria: receita R$ 3.120 abaixo das notas; Loja Bela Vista: aguardando 3 notas sem XML), e também sem conferência, que a linha diz junto. Um cliente só sem conferência, sem mais nada parado, não existe nos dados.
+
+**Registrado para depois**, sem mexer agora:
+
+- A `regra-numeros` deixa passar: `n + ' h'`, `+ '%'`, `.concat`, `[n, 'h'].join`; o JSX partido (`{n}{' '}h`, `{n}&nbsp;h`, `<strong>{n}</strong>%`, `{n} <span>min</span>`); a moeda à mão (`` `R$ ${x}` ``, `R$ {x}`); `unidade="h"`; `toPrecision`. São 20 de 43 formas erradas testadas.
+- A `regra-concordancia` acerta 54 de 62: escapam a legenda com maiúscula em propriedade, `&nbsp;`, `plural()` seguido de "já foi paga", `${n} - itens` e `${n} × itens`.
+- A regra `milhar` do detector deixa passar "Todas (2466)", "de 20224 h", "R$ 12345,00", "-32787%" com hífen, "em 12345 itens", "até 5000" e "1440h", e acusa telefone e CNPJ só com dígitos e sem rótulo.
+- A `regra-siglas` vê 3 de 12 formas: não vê `?.`, `??`, texto montado só com `titulo`, nem `.join`. Dez lugares conhecidos: `painel/fiscal.tsx` (quatro), `painel/obrigacoes.tsx`, `cliente/{bpo,conversa,assinaturas,inicio}.tsx` e `timesheet/ConfirmacoesTela.tsx`.
 
 ## Contagem
 
@@ -457,6 +562,9 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `telas/bpo/{Contratantes,GestaoBpo,PortalConvidado,VisaoBpo,operacao/fila}.tsx`, `telas/financeiro/{CobrancaTela,comum}.tsx`, `telas/crm/numero-unico/ConstrutorFluxo.tsx`, `telas/PainelTela.tsx` | só a frase (seção 12) |
 | `telas/financeiro/{configuracao,ConciliacaoTela,ContratosTela,ContasPagarTela,CobrancaTela}.tsx`, `cliente/{servicos,pecas}.tsx`, `lib/suposicoes.ts`, `components/kit/valor-editavel/seletores.tsx` | o campo lido por `lerNumero` e preenchido por `paraCampo` (seção 12) |
 | `telas/painel/{fiscal,dp}.tsx`, `telas/painel/s03/cartoes.tsx` | os dois lotes (seção 12) |
+| `components/kit/valor-editavel/{foco.ts (novo),valor-editavel,lacuna,seletores,seletor-hora,seletor-cor}`, `components/compostos/painel-aba.tsx`, `lib/{numeros,plural,tamanho}.ts` | o foco abre no campo; a contagem das Ações é a do lote; precisão, zero e dado que falta (seção 13) |
+| `nucleo/{mapeadores/index,repositorios/bpo,semente/s03}.ts`, `dados/{tipos,exemplo}.ts` | leitura do tamanho, "Chegaram", o Café Central conferido e a decisão com escolha (seção 13) |
+| `telas/bpo/{Contratantes,ImplantacaoBpo,PortalConvidado,operacao/fila}.tsx`, `telas/bpo/regras-s08c.ts`, `telas/config/{TemaTela,assinatura-s09}.tsx`, `telas/financeiro/{CaixaTela,CobrancaTela,ContasPagarTela,ContratosTela}.tsx`, `telas/implantacao/ImplantacaoTela.tsx`, `cliente/servicos.tsx` | frase, regra dos 30%, leitura de campo, convite de Pix e campanha de acessos (seção 13) |
 | `scripts/{prova-lotes,prova-numeros}.cjs` (novos); `nucleo-desfazer.cjs`; `qa-financeiro-bpo.cjs`; `s03-painel-b.cjs` | as provas novas; cache próprio do Vite, para não derrubar o servidor de desenvolvimento aberto; aceita "Faltam …"; aprova a conferência antes do lote (seção 12) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |
@@ -465,7 +573,8 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 
 - **Frente de widgets inteira** com as regras novas (ver Testes).
 - **Proposta:** levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit. Hoje ela vive no Financeiro e no BPO; a régua não acusa falta dela em outro módulo.
-- **Convite de Pix Automático** (Cobranças, bloco do provedor): depois de recarregar a página, convida de novo quem já tem convite. O contrato guarda a data do convite; falta a tela olhar para ela.
+- **CRM, "Reenviar por e-mail aos N"** (comunicados): responde "feito" sem gravar. É da WF-CRM.
+- **Registrado na releitura do `f9c448fe`, para depois:** as formas que as quatro regras ainda deixam passar (fim da seção 13).
 - **Registrado na releitura do `31c7fc60`, para depois:**
   - a regra `milhar` do detector não vê contagem de 2000 a 2099 nem número depois de "de", "em", "(", "conta" ou "documento" ("de 2466", "Todas (2466)");
   - `botoes-decisao.tsx`, "Aprovar os N", ainda sem o ponto do milhar;

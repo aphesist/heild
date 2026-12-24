@@ -24,6 +24,7 @@ import type {
   Usuario,
   VinculoSetor,
 } from '../modelo/entidades'
+import { lerNumero } from '@/lib/numeros'
 import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
@@ -213,10 +214,10 @@ export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCr
 
 const mimes: Record<string, string> = { pdf: 'application/pdf', xml: 'application/xml', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', png: 'image/png', zip: 'application/zip', ofx: 'application/x-ofx', txt: 'text/plain' }
 const bytes = (t: string) => {
-  const m = t.replace(',', '.').match(/([\d.]+)\s*(KB|MB|GB|B)/i)
+  const m = t.match(/([\d.,]+)\s*(KB|MB|GB|B)/i)
   if (!m) return 0
   const f = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }[m[2].toUpperCase() as 'B']
-  return Math.round(parseFloat(m[1]) * f)
+  return Math.round((lerNumero(m[1]) || 0) * f)
 }
 
 export function documentoParaModelo(d: DocumentoTela, visivel: boolean): SemRegistro<Documento> {

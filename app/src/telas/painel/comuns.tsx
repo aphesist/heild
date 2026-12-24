@@ -66,7 +66,7 @@ function documentosDe(aba: CtxAba['aba'], cliente: CtxAba['cliente']): Documento
   }))
 }
 
-export function widgetsComuns({ aba, cliente, clientesNaCarteira, tarefas, integrante }: CtxAba): DefWidget[] {
+export function widgetsComuns({ aba, cliente, tarefas, integrante }: CtxAba): DefWidget[] {
   const pendencias = pendenciasDe(aba, cliente, tarefas)
   const documentos = documentosDe(aba, cliente)
   const doSetor = tarefas.filter((t) => t.setor === aba.setor && (!cliente || aba.id === 'gestao' || t.cliente === cliente.nome))
@@ -92,7 +92,7 @@ export function widgetsComuns({ aba, cliente, clientesNaCarteira, tarefas, integ
             {plural(cartoes, 'cartão', 'cartões')}
           </Badge>
         ) : undefined,
-      conteudo: () => <AcoesAba itens={aba.acoes} carteira={cliente ? undefined : clientesNaCarteira} />,
+      conteudo: () => <AcoesAba itens={aba.acoes} naCarteira={!cliente} />,
     },
     {
       id: 'tarefas',

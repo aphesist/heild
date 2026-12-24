@@ -6,6 +6,7 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
 import { useMedia } from '@/hooks/useMedia'
 import { cn } from '@/lib/utils'
+import { focoNoCampo } from './foco'
 import { Seletor } from './seletores'
 import type { ConfigValor, QualquerValor } from './tipos'
 import { ValorEditavel } from './valor-editavel'
@@ -50,7 +51,7 @@ export function Lacuna({ def, onPreencher }: { def: DefLacuna; onPreencher: (v: 
       <>
         {gatilho}
         <Sheet open={aberta} onOpenChange={setAberta}>
-          <SheetContent lado="baixo" className="gap-0">
+          <SheetContent lado="baixo" className="gap-0" onOpenAutoFocus={focoNoCampo}>
             <SheetHeader className="pb-1">
               <SheetTitle className="first-letter:uppercase">{def.pergunta}</SheetTitle>
               <SheetDescription className="sr-only">Preencha a lacuna do rascunho</SheetDescription>
@@ -63,7 +64,7 @@ export function Lacuna({ def, onPreencher }: { def: DefLacuna; onPreencher: (v: 
   return (
     <Popover open={aberta} onOpenChange={setAberta}>
       <PopoverTrigger asChild>{gatilho}</PopoverTrigger>
-      <PopoverContent aria-label={def.pergunta} collisionPadding={16} className="flex max-h-[min(26rem,var(--radix-popover-content-available-height))] w-[min(20rem,calc(100vw-2rem))] flex-col p-1.5">
+      <PopoverContent aria-label={def.pergunta} collisionPadding={16} onOpenAutoFocus={focoNoCampo} className="flex max-h-[min(26rem,var(--radix-popover-content-available-height))] w-[min(20rem,calc(100vw-2rem))] flex-col p-1.5">
         <p className="text-muted-foreground px-1.5 pt-1 pb-1.5 text-xs first-letter:uppercase">{def.pergunta}</p>
         <AreaRolagem className="min-h-0 flex-1">{seletor}</AreaRolagem>
       </PopoverContent>

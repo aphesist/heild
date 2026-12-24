@@ -654,7 +654,7 @@ function Recalculo({ ctx }: { ctx: Ctx }) {
     <Bloco titulo="Escolha a guia">
       {guias.length === 0 && <p className="text-muted-foreground text-sm">Nenhuma guia para recalcular.</p>}
       {guias.map((g) => {
-        const base = Number(g.valor.replace(/[^\d,]/g, '').replace(',', '.')) || 0
+        const base = lerNumero(g.valor) || 0
         return (
           <div key={g.id} className="flex items-center gap-2 text-sm">
             <span className="min-w-0 flex-1">

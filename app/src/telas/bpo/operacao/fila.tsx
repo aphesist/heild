@@ -380,7 +380,7 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
           </span>
         ) : f.faltando.length > 0 ? (
           f.faltando.map((x) => (
-            <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
+            <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
               <CheckIcon /> {faltam(x, ['Chegou', 'Chegaram'])}
             </Button>
           ))
@@ -568,7 +568,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
                 {f.faltando.map((x) => (
                   <li key={x} className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
                     <span className="flex-1">{faltam(x, ['Falta', 'Faltam'])}</span>
-                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
                       <CheckIcon /> Chegou
                     </Button>
                   </li>

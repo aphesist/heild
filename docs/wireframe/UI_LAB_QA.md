@@ -50,6 +50,8 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Tela que quebra:** se o Lab não desenha o caso pedido, o `ui-lab-qa.cjs` registra um achado `erro` e recarrega a página; antes, os casos seguintes saíam em branco e contavam como certos.
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
+- **`prova-lotes.cjs`:** cada ação em lote muda exatamente quem devia, e quem fica de fora fica de fora. Roda inteira ou por nome (`node scripts/prova-lotes.cjs guias captura`). Lote novo entra com um caso; a tabela de lotes e casos está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 13.
+- **`prova-numeros.cjs`:** a conta de cada tipo de número e, com `URL_APP`, todo campo de número editado no lugar: o foco abre no campo, e Enter sem mexer não muda o texto nem o banco. Campo novo em tela ou gaveta nova entra na lista `CAMPOS`.
 
 ### Regras que nasceram da leitura independente do `c9f607e1`
 

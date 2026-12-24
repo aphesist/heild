@@ -10,6 +10,7 @@ import { anotandoValor } from '@/nucleo/repositorios/desfazer'
 import { cn } from '@/lib/utils'
 import { Amostra } from './seletor-cor'
 import { Seletor } from './seletores'
+import { focoNoCampo } from './foco'
 import { textoDoValor, type ConfigValor, type QualquerValor } from './tipos'
 
 /**
@@ -169,7 +170,7 @@ export function ValorEditavel<V extends QualquerValor>({
           {gatilho}
           <Sheet open={aberto} onOpenChange={setAberto}>
             {/* Aberta por estado (não por Trigger), a folha não sabe para onde devolver o foco: devolve ao valor. */}
-            <SheetContent lado="baixo" className="gap-0" onCloseAutoFocus={(e) => (e.preventDefault(), botao.current?.focus())}>
+            <SheetContent lado="baixo" className="gap-0" onOpenAutoFocus={focoNoCampo} onCloseAutoFocus={(e) => (e.preventDefault(), botao.current?.focus())}>
               <SheetHeader className="pb-1">
                 <SheetTitle>{rotulo}</SheetTitle>
                 <SheetDescription className="sr-only">Escolha o novo valor de {rotulo.toLowerCase()}</SheetDescription>
@@ -182,7 +183,7 @@ export function ValorEditavel<V extends QualquerValor>({
         <Popover open={aberto} onOpenChange={setAberto}>
           <PopoverTrigger asChild>{gatilho}</PopoverTrigger>
           {/* Nunca sai da tela: o Radix vira o lado e a altura respeita o espaço que sobra; a lista rola por dentro com esmaecido. Hora e cor são um painel só: cabem sem rolar. */}
-          <PopoverContent aria-label={rotulo} collisionPadding={16} className={cn('flex w-[min(20rem,calc(100vw-2rem))] flex-col p-1.5', config.tipo === 'hora' || config.tipo === 'cor' ? 'max-h-[min(34rem,var(--radix-popover-content-available-height))]' : 'max-h-[min(26rem,var(--radix-popover-content-available-height))]')}>
+          <PopoverContent aria-label={rotulo} collisionPadding={16} onOpenAutoFocus={focoNoCampo} className={cn('flex w-[min(20rem,calc(100vw-2rem))] flex-col p-1.5', config.tipo === 'hora' || config.tipo === 'cor' ? 'max-h-[min(34rem,var(--radix-popover-content-available-height))]' : 'max-h-[min(26rem,var(--radix-popover-content-available-height))]')}>
             <p className="text-muted-foreground px-1.5 pt-1 pb-1.5 text-xs">{rotulo}</p>
             <AreaRolagem className="min-h-0 flex-1">{seletor}</AreaRolagem>
           </PopoverContent>

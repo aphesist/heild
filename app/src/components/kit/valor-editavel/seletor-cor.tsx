@@ -86,7 +86,7 @@ function CorLivre({ valor, rotulo, aplicar, limpar, focar }: { valor: string | n
         ref={area}
         role="slider"
         tabIndex={0}
-        autoFocus={focar}
+        autoFocus={focar} data-foco={focar || undefined}
         aria-label={`${rotulo}: saturação e brilho`}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -168,7 +168,7 @@ export function SeletorCor({ config, valor, rotulo, aplicar }: PropsSeletor) {
       {c.opcoes.length > 0 && (
         <div role="radiogroup" aria-label={rotulo} onKeyDown={(e) => moverNaGrade(e, 2)} className="grid grid-cols-2 gap-1 p-0.5">
           {c.opcoes.map((o, i) => (
-            <button key={o.valor} type="button" role="radio" aria-checked={o.valor === atual} tabIndex={o.valor === atual || (!naPaleta && i === 0) ? 0 : -1} autoFocus={!aberta && (o.valor === atual || (!naPaleta && i === 0))} onClick={() => aplicar(o.valor, true)} className={cn(classeItem, 'aria-checked:bg-accent')}>
+            <button key={o.valor} type="button" role="radio" aria-checked={o.valor === atual} tabIndex={o.valor === atual || (!naPaleta && i === 0) ? 0 : -1} autoFocus={!aberta && (o.valor === atual || (!naPaleta && i === 0))} data-foco={(!aberta && (o.valor === atual || (!naPaleta && i === 0))) || undefined} onClick={() => aplicar(o.valor, true)} className={cn(classeItem, 'aria-checked:bg-accent')}>
               <Amostra cor={o.cor ?? o.valor} />
               <span className="min-w-0 truncate" title={o.rotulo}>
                 {o.rotulo}

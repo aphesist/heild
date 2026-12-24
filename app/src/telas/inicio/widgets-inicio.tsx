@@ -158,7 +158,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
   }
 
   const efeitos = useEfeitosCartao()
-  const pendentesDecisao = avisos.filter((a) => a.decisao && !(a.cartaoChat && loja.estado.decisoes[a.cartaoChat]))
+  // "45+45 ou 90 dias?" pede uma escolha, e não um sim: fica fora do lote.
+  const pendentesDecisao = avisos.filter((a) => a.decisao && !a.decisao.escolha && !loja.estado.decisoes[a.cartaoChat ?? `aviso-${a.id}`])
   const linha = eventos
     .filter((e) => e.visivel_na_linha_do_tempo !== false && (!clienteId || e.cliente_id === clienteId))
     .sort((a, b) => b.criado_em.localeCompare(a.criado_em))

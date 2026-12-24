@@ -63,7 +63,7 @@ function OutraCoisa({ onCriar, rotulo }: { onCriar: (texto: string) => void; rot
         if (texto.trim()) onCriar(texto.trim())
       }}
     >
-      <input autoFocus aria-label={`Outro valor para ${rotulo}`} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva" className="bg-raised shadow-contorno h-8 min-w-0 flex-1 rounded-md px-2 text-sm outline-none pointer-coarse:h-11" />
+      <input autoFocus data-foco aria-label={`Outro valor para ${rotulo}`} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva" className="bg-raised shadow-contorno h-8 min-w-0 flex-1 rounded-md px-2 text-sm outline-none pointer-coarse:h-11" />
       <Button type="submit" size="sm" className="rounded-full" disabled={!texto.trim()}>
         Usar
       </Button>
@@ -91,13 +91,13 @@ function SeletorLista({ config, valor, rotulo, aplicar }: PropsSeletor) {
       {comBusca && (
         <label className="bg-raised shadow-contorno flex h-9 items-center gap-2 rounded-md px-2.5 pointer-coarse:h-11">
           <MagnifyingGlassIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
-          <input autoFocus aria-label={`Buscar ${rotulo.toLowerCase()}`} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={c.tipo === 'entidade' ? (c.buscar ?? 'Buscar') : 'Buscar'} className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          <input autoFocus data-foco aria-label={`Buscar ${rotulo.toLowerCase()}`} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={c.tipo === 'entidade' ? (c.buscar ?? 'Buscar') : 'Buscar'} className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
         </label>
       )}
       <EstadoDasOpcoes estado={c}>
         <div ref={lista} role="listbox" aria-label={rotulo} className="flex flex-col">
           {visiveis.map((o, i) => (
-            <button key={o.valor} type="button" role="option" aria-selected={o.valor === valor} autoFocus={!comBusca && (o.valor === valor || (!valor && i === 0))} className={classeItem} onClick={() => aplicar(o.valor, true)}>
+            <button key={o.valor} type="button" role="option" aria-selected={o.valor === valor} autoFocus={!comBusca && (o.valor === valor || (!valor && i === 0))} data-foco={(!comBusca && (o.valor === valor || (!valor && i === 0))) || undefined} className={classeItem} onClick={() => aplicar(o.valor, true)}>
               {o.icone ? <o.icone className="text-muted-foreground size-4 shrink-0" aria-hidden /> : null}
               <span className="min-w-0 flex-1">
                 <TextoLinha>{o.rotulo}</TextoLinha>
@@ -129,7 +129,7 @@ function SeletorMultipla({ config, valor, rotulo, aplicar }: PropsSeletor) {
   // No toque, o foco não vai para a busca: o teclado cobriria a lista. Começa no "Pronto".
   const toque = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   const pronto = (
-    <Button size="sm" className="shrink-0 rounded-full" autoFocus={longa && toque} onClick={() => aplicar(marcados, true)}>
+    <Button size="sm" className="shrink-0 rounded-full" autoFocus={longa && toque} data-foco={(longa && toque) || undefined} onClick={() => aplicar(marcados, true)}>
       Pronto{marcados.length ? ` (${marcados.length})` : ''}
     </Button>
   )
@@ -239,7 +239,7 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
         )}
         <label className="bg-raised shadow-contorno flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 pointer-coarse:h-11">
           {dinheiro && <span className="text-muted-foreground text-sm">R$</span>}
-          <input autoFocus inputMode="decimal" aria-label={rotulo} aria-invalid={!!erro} value={texto} onChange={(e) => (setTexto(e.target.value), setErro(null))} className="min-w-0 flex-1 bg-transparent text-right text-sm tabular-nums outline-none" />
+          <input autoFocus data-foco inputMode="decimal" aria-label={rotulo} aria-invalid={!!erro} value={texto} onChange={(e) => (setTexto(e.target.value), setErro(null))} className="min-w-0 flex-1 bg-transparent text-right text-sm tabular-nums outline-none" />
           {c.tipo === 'numero' && c.unidade && <span className="text-muted-foreground text-sm">{unidadeDe(lerNumero(texto) || 0, c.unidade).trim()}</span>}
         </label>
         {!dinheiro && (
@@ -288,7 +288,7 @@ function SeletorData({ config, valor, rotulo, aplicar }: PropsSeletor) {
   return (
     <div className="flex flex-col gap-2 p-1">
       {/* Ano com quatro dígitos: enquanto a pessoa digita 2-0-2-6, o navegador já entrega 0002, 0020 e 0202. Enter confirma e fecha. */}
-      <input type="date" autoFocus aria-label={rotulo} min="1900-01-01" max="2999-12-31" defaultValue={typeof valor === 'string' ? valor.slice(0, 10) : ''} onChange={(e) => e.target.value >= '1900' && aplicar(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.value >= '1900' && (e.preventDefault(), aplicar(e.currentTarget.value, true))} className="bg-raised shadow-contorno h-9 rounded-md px-2.5 text-sm outline-none pointer-coarse:h-11" />
+      <input type="date" autoFocus data-foco aria-label={rotulo} min="1900-01-01" max="2999-12-31" defaultValue={typeof valor === 'string' ? valor.slice(0, 10) : ''} onChange={(e) => e.target.value >= '1900' && aplicar(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.value >= '1900' && (e.preventDefault(), aplicar(e.currentTarget.value, true))} className="bg-raised shadow-contorno h-9 rounded-md px-2.5 text-sm outline-none pointer-coarse:h-11" />
       <div className="flex flex-wrap gap-1.5">
         {(
           [
@@ -331,7 +331,7 @@ function SeletorCompetencia({ atual, marcada, rotulo, aplicar, limpar }: { atual
           const daVez = mm === mesAtual && ano === anoAtual
           const sim = daVez && marcada
           return (
-            <button key={m} type="button" role="option" aria-selected={sim} autoFocus={daVez} onClick={() => aplicar(`${mm}/${ano}`, true)} className={cn('h-9 cursor-pointer rounded-md text-sm capitalize pointer-coarse:h-11', sim ? 'bg-foreground text-background font-medium' : 'hover:bg-accent')}>
+            <button key={m} type="button" role="option" aria-selected={sim} autoFocus={daVez} data-foco={daVez || undefined} onClick={() => aplicar(`${mm}/${ano}`, true)} className={cn('h-9 cursor-pointer rounded-md text-sm capitalize pointer-coarse:h-11', sim ? 'bg-foreground text-background font-medium' : 'hover:bg-accent')}>
               {m}
             </button>
           )
@@ -364,9 +364,9 @@ function SeletorTexto({ config, valor, rotulo, aplicar }: PropsSeletor) {
       }}
     >
       {c.multilinha ? (
-        <textarea autoFocus rows={4} aria-label={rotulo} aria-invalid={!!erro} value={texto} placeholder={c.placeholder} onChange={(e) => (setTexto(e.target.value), setErro(null))} onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && confirmar()} className={cn(classe, 'resize-none')} />
+        <textarea autoFocus data-foco rows={4} aria-label={rotulo} aria-invalid={!!erro} value={texto} placeholder={c.placeholder} onChange={(e) => (setTexto(e.target.value), setErro(null))} onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && confirmar()} className={cn(classe, 'resize-none')} />
       ) : (
-        <input autoFocus aria-label={rotulo} aria-invalid={!!erro} value={texto} placeholder={c.placeholder} onChange={(e) => (setTexto(e.target.value), setErro(null))} className={cn(classe, 'h-9 pointer-coarse:h-11')} />
+        <input autoFocus data-foco aria-label={rotulo} aria-invalid={!!erro} value={texto} placeholder={c.placeholder} onChange={(e) => (setTexto(e.target.value), setErro(null))} className={cn(classe, 'h-9 pointer-coarse:h-11')} />
       )}
       {erro && (
         <p role="alert" className="text-destructive-text text-xs">

@@ -268,7 +268,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                   onClick={() =>
                     integrante.pedirCartao({
                       id: `aplicar-reajuste-${comunicados.map((a) => a.id).join('-').slice(0, 40)}`,
-                      acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comunicados.map((a) => ({ id: a.contrato_id, percentual: Number(a.resumo.match(/\(([\d,]+)%\)/)?.[1]?.replace(',', '.') ?? 0) })) },
+                      acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comunicados.map((a) => ({ id: a.contrato_id, percentual: lerNumero(a.resumo.match(/\(([−-]?[\d.,]+)%\)/)?.[1] ?? '0') })) },
                       resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${plural(comunicados.length, 'contrato', 'contratos')}`,
                       argumentos: [
                         { rotulo: 'Contratos', valor: String(comunicados.length) },
@@ -980,7 +980,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
     const m = margemDe(c.cliente)
     const deficit = acima && m !== undefined && m < 5
     const renegociar = !!c.faixa_estourada
-    return { c, m, grupo: renegociar ? 'renegociar' : deficit ? 'acima' : 'cheio', percentual: renegociar ? 0 : deficit ? +((pct?.v ?? 0) + 3).toFixed(1) : (pct?.v ?? 0) }
+    return { c, m, grupo: renegociar ? 'renegociar' : deficit ? 'acima' : 'cheio', percentual: renegociar ? 0 : deficit ? +((pct?.v ?? 0) + 3).toFixed(6) : (pct?.v ?? 0) }
   })
   const cartas = alvo.filter((x) => x.grupo !== 'renegociar')
   const ultimo = passo === passos.length - 1

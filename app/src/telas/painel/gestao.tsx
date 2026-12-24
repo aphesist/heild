@@ -515,6 +515,7 @@ function Catalogo() {
 const processos: DefWidget = { id: 'processos', titulo: 'Processos e recorrências do escritório', atividades: 'GES-206', descricao: 'Rotinas sem obrigação formal, com checklist padrão; moldes das trilhas', icone: TreeStructureIcon, tamanhos: ['G', 'XL'], conteudo: () => <Processos /> }
 function Processos() {
   const g = useGestao()
+  const loja = useLoja()
   const clientes = useClientesE()
   const executar = useAcao()
   const { admin, usuario } = useEscopo()
@@ -524,16 +525,21 @@ function Processos() {
   const [setor, setSetor] = useState('contabil')
   const [itens, setItens] = useState('Conferir\nEnviar ao cliente')
   const [molde, setMolde] = useState<IdMolde | ''>('')
-  const gerar = (p: Processo) =>
+  const gerar = (p: Processo) => {
+    // Só cliente ativo recebe, e clicar de novo não repete: quem já tem a tarefa deste processo aberta fica como está.
+    const prazo = `2026-12-${String(p.dia).padStart(2, '0')}`
+    const jaTem = new Set(repos.tarefas.listar((t) => t.origem_ref === p.id && t.prazo_interno === prazo && !['concluida', 'cancelada'].includes(t.status)).map((t) => t.cliente_id ?? null))
+    const alvo = (p.clientes === 'todos' ? clientes.filter((c) => c.estado_ciclo === 'ativo') : p.clientes.length ? clientes.filter((c) => c.estado_ciclo === 'ativo' && (p.clientes as string[]).includes(c.id)) : [null]).filter((c) => !jaTem.has(c?.id ?? null))
+    if (!alvo.length) return loja.toast(`Nada a gerar em “${p.nome}”: quem participa já tem a tarefa aberta.`)
     executar(
       () => {
-        const alvo = p.clientes === 'todos' ? clientes.filter((c) => c.estado_ciclo === 'ativo') : p.clientes.length ? clientes.filter((c) => (p.clientes as string[]).includes(c.id)) : [null]
-        alvo.forEach((c) => criarTarefa({ atividade_id: p.atividade, titulo: p.nome, setor_id: p.setor, cliente_id: c?.id ?? null, origem: 'pessoa', origem_ref: p.id, prazo_interno: `2026-12-${String(p.dia).padStart(2, '0')}`, checklist: p.checklist.map((item) => ({ item, feito: false })), extras: { processo_nome: p.nome, processo_id: p.id, ...(c ? {} : { cliente_nome: '' }) } }))
+        alvo.forEach((c) => criarTarefa({ atividade_id: p.atividade, titulo: p.nome, setor_id: p.setor, cliente_id: c?.id ?? null, origem: 'pessoa', origem_ref: p.id, prazo_interno: prazo, checklist: p.checklist.map((item) => ({ item, feito: false })), extras: { processo_nome: p.nome, processo_id: p.id, ...(c ? {} : { cliente_nome: '' }) } }))
         gravarGestao((x) => ({ processos: x.processos.map((y) => (y.id === p.id ? { ...y, geradas: y.geradas + alvo.length } : y)) }))
         return alvo.length
       },
-      { sucesso: `Tarefas de “${p.nome}” geradas com o checklist padrão` },
+      { sucesso: `“${p.nome}”: ${plural(alvo.length, 'tarefa gerada', 'tarefas geradas')} com o checklist padrão` },
     )
+  }
   return (
     // P-4: o molde é um campo só e vem primeiro; embaixo da lista, ficava cortado pela altura do widget.
     <div className="flex flex-col gap-3">

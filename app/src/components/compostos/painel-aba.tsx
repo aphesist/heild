@@ -22,7 +22,7 @@ import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { comArtigo, plural, faltam } from '@/lib/plural'
-import { decimal, dinheiro, porcento } from '@/lib/numeros'
+import { confianca, dinheiro, porcento } from '@/lib/numeros'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -209,7 +209,7 @@ const iconeNivel: Record<NivelAcao, ReactNode> = {
  * E. Ações: o rótulo traz o nível do contrato, sem exceção (03, 5).
  * Com pré-requisito faltando, o botão vira "falta X".
  */
-export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: number }) {
+export function AcoesAba({ itens, naCarteira }: { itens: AcaoCfg[]; naCarteira?: boolean }) {
   const ctx = useContext(AbaCtx)
   const fluxos = useFluxos()
   const loja = useLoja()
@@ -217,12 +217,14 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
   const trabalhar = useAgenteS02()
   const gestor = usuario.papel !== 'colaborador'
   if (ctx.somenteLeitura) return <p className="text-muted-foreground text-sm">Cliente só para leitura: nenhuma ação nova.</p>
+  // Quem é do Contábil: a contagem da linha e o lote são os mesmos (cliente só de BPO não está no Painel).
+  const doPainel = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil')).map((c) => c.nome)
   const executar = (a: AcaoCfg) => {
-    const alvo = ctx.cliente ?? `${plural(carteira ?? 0, 'cliente', 'clientes')} da carteira`
+    const alvo = ctx.cliente ?? `${plural(doPainel.length, 'cliente', 'clientes')} da carteira`
     if (a.nivel === 'preparar') return fluxos.preparar({ cliente: ctx.cliente ?? 'Carteira', setor: ctx.setor, documento: a.rotulo })
     if (a.nivel === 'executar com aprovação') {
       // Na carteira: um cartão em lote, um item por cliente (03, 3.3); com cliente, um cartão dele.
-      const clientes = ctx.cliente ? [ctx.cliente] : loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil')).map((c) => c.nome)
+      const clientes = ctx.cliente ? [ctx.cliente] : doPainel
       trabalhar({
         setor: ctx.setor,
         titulo: a.rotulo,
@@ -265,7 +267,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
                 <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{a.falta ? <WarningIcon className="text-warning" /> : iconeNivel[a.nivel]}</span>
                 <span className="min-w-0 grow basis-40">
                   <TextoLinha className={cn(a.falta && 'text-muted-foreground')}>{a.rotulo}</TextoLinha>
-                  {carteira ? <TextoLinha className="text-muted-foreground text-xs">{plural(carteira, 'cliente', 'clientes')} da carteira</TextoLinha> : null}
+                  {naCarteira && doPainel.length > 0 ? <TextoLinha className="text-muted-foreground text-xs">{plural(doPainel.length, 'cliente', 'clientes')} da carteira</TextoLinha> : null}
                 </span>
                 {a.falta ? <Badge variant="destaque">{faltam(a.falta)}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
               </button>
@@ -446,7 +448,7 @@ export function Confianca({ valor }: { valor: number }) {
         <span className="bg-sunken h-1.5 w-12 overflow-hidden rounded-full" aria-hidden>
           <span className="block h-full rounded-full" style={{ width: `${valor * 100}%`, background: baixa ? 'var(--warning)' : 'color-mix(in oklab, var(--foreground) 60%, transparent)' }} />
         </span>
-        <span className={cn('text-xs tabular-nums', baixa && 'font-medium')}>{decimal(valor, 2)}</span>
+        <span className={cn('text-xs tabular-nums', baixa && 'font-medium')}>{confianca(valor)}</span>
       </span>
     </Tooltip>
   )

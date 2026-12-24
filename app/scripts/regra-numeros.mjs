@@ -4,7 +4,8 @@
 //      e a leitura do campo à mão (`.replace(/\./g, '').replace(',', '.')`, que é `lerNumero`);
 //   2. o número cru colado na unidade: `${n}%`, `{n} h`, `${n} min`, `${n} KB`, mesmo com a unidade em
 //      variável (`{n} {unidade}`). O tipo diz o que é número; medida de
-//      CSS (`style`, `width: ${n}%`, `calc(…)`) não é texto e passa.
+//      CSS (`style`, `width: ${n}%`, `calc(…)`), atributo e caminho de SVG não são texto e passam, também quando
+//      passam antes por uma variável que só vai para lá.
 //   3. valor em dinheiro ou porcentagem posto num campo com `String(…)`: "1234.56" volta como 123456 (`paraCampo`).
 // Exceção é por linha, com o porquê: `// numero: <motivo>` (em JSX, `{/* numero: … */}`), na linha ou na de cima.
 //
@@ -68,10 +69,36 @@ function ler(p) {
     if (/numero: \S/.test(linhas[linha - 1]) || /^\s*(?:\/\/|\{?\/\*).*numero: \S/.test(linhas[linha - 2] ?? '')) return
     achados.push({ arquivo: rel, linha, ini: n.getStart(sf), fim: n.end, porque, expr: trecho(n).replace(/\s+/g, ' ').slice(0, 90) })
   }
-  /** Dentro de `style`, de atributo de desenho ou de um texto de CSS. */
-  const deCss = (n) => {
+  const DESENHO = /^(?:style|className|width|height|x|y|x1|x2|y1|y2|cx|cy|r|d|offset|points|transform|stroke\w*|grid\w*)$/
+  let nomes
+  /** Onde a variável é lida no arquivo (o nome de propriedade e o de atributo não contam). */
+  const leituras = (nome) => {
+    if (!nomes) {
+      nomes = new Map()
+      const juntar = (x) => {
+        if (is.isIdentifier(x)) {
+          const y = x.parent
+          const soNome = (is.isPropertyAccessExpression(y) && y.name === x) || ((is.isPropertyAssignment(y) || is.isJsxAttribute(y) || is.isVariableDeclaration(y)) && y.name === x)
+          if (!soNome) nomes.set(x.text, [...(nomes.get(x.text) ?? []), x])
+        }
+        x.forEachChild((c) => void juntar(c))
+      }
+      juntar(sf)
+    }
+    return nomes.get(nome) ?? []
+  }
+  /** Dentro de `style`, de atributo de desenho ou de um texto de CSS; ou numa variável que só é lida em lugar assim. */
+  const deCss = (n, vistas = []) => {
     for (let f = n, x = n.parent; x; f = x, x = x.parent) {
-      if (is.isJsxAttribute(x)) return /^(?:style|className|width|height|x|y|x1|x2|y1|y2|cx|cy|r|d|offset|points|transform|stroke\w*|grid\w*)$/.test(x.name.getText(sf))
+      if (is.isJsxAttribute(x)) return DESENHO.test(x.name.getText(sf))
+      if (is.isBinaryExpression(x) && f === x.right && /\.style\.\w+$/.test(trecho(x.left))) return true
+      if (is.isCallExpression(x) && f !== x.expression && (/\.style\.setProperty$/.test(trecho(x.expression)) || (/\.setAttribute$/.test(trecho(x.expression)) && DESENHO.test(x.arguments[0]?.text ?? '')))) return true
+      if (is.isTemplateExpression(x) && /^[Mm]\s?$/.test(x.head.text)) return true
+      if (is.isVariableDeclaration(x) && f === x.initializer && is.isIdentifier(x.name)) {
+        const nome = x.name.text
+        const usos = leituras(nome)
+        return !vistas.includes(nome) && usos.length > 0 && usos.every((u) => deCss(u, [...vistas, nome]))
+      }
       if (is.isPropertyAssignment(x) && f === x.initializer && /^['"]?(?:width|height|left|right|top|bottom|inset\w*|background\w*|flex\w*|transform|--[\w-]+|grid\w*|max\w+|min(?:Width|Height)|margin\w*|padding\w*)['"]?$/.test(x.name.getText(sf))) return true
       if (is.isTemplateExpression(x) && CSS.test(trecho(x))) return true
     }

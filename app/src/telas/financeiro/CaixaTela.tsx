@@ -10,6 +10,7 @@ import { ConectarConta } from './configuracao'
 import { projecaoCaixa, useFin, usePodeFin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
 import { FluxoMensal, SaldosContas, SeloTitular } from './pecas'
+import { lerNumero } from '@/lib/numeros'
 
 const presets = [
   { valor: 'base', rotulo: 'Como está', e: 0, s: 0, texto: 'Contratos vigentes, reajustes comunicados, 13º, saídas avisadas e a inadimplência de hoje.' },
@@ -37,7 +38,7 @@ export function CaixaTela() {
   const [livre, setLivre] = useState({ e: '0', s: '0' })
   const [nome, setNome] = useState('')
   const p = presets.find((x) => x.valor === preset)!
-  const aj = preset === 'livre' ? { e: Number(livre.e.replace(',', '.')) || 0, s: Number(livre.s.replace(',', '.')) || 0 } : { e: p.e, s: p.s }
+  const aj = preset === 'livre' ? { e: lerNumero(livre.e) || 0, s: lerNumero(livre.s) || 0 } : { e: p.e, s: p.s }
   const d = projecaoCaixa(fin, aj.e, aj.s)
   // Sem contrato nem conta recorrente, o gráfico seria só a régua dos meses.
   const temFluxo = [...d.entradas, ...d.saidas].some((v) => v > 0)

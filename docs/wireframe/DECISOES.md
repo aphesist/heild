@@ -1950,9 +1950,29 @@ Formato de cada registro:
 
 #### 2026-12-24 · WF-QA-A · O lote do PGDAS-D exige a conferência, como o botão do cliente
 
-- **Decisão (proposta):** "Transmitir em lote" só leva quem tem a conferência FIS-004 aprovada, nada faltando, nada parado, o Integra Contador no ar e nenhum cartão da mesma declaração esperando. O motivo de cada cliente de fora aparece na tabela e no cartão. Na aprovação o lote confere de novo: conferência reaberta ou declaração já transmitida não sai.
+- **Decisão:** "Transmitir em lote" só leva quem tem a conferência FIS-004 aprovada, nada faltando, nada parado, o Integra Contador no ar e nenhum cartão da mesma declaração esperando. O motivo de cada cliente de fora aparece na tabela e no cartão. Na aprovação o lote confere de novo: conferência reaberta ou declaração já transmitida não sai.
 - **Por quê:** o mapa pede a conferência para transmitir (S03-A06), e o lote (S03-A07) passava por cima: transmitia ao Fisco o que ninguém conferiu, com o cartão do cliente dizendo o contrário.
-- **À vista:** na demonstração ninguém começa conferido, então a carteira abre com "Nenhum PGDAS-D de outubro pronto; 3 de fora", sem o botão. Aprovar a conferência de um cliente o põe no lote. Alternativa, se a demonstração precisar abrir com o lote cheio: nascer com um cliente já conferido.
+- **À vista:** a demonstração abre com "1 cliente pronto; 2 de fora": o Café Central nasce com a conferência de outubro aprovada em 17/11, com o registro no histórico. Os outros dois dizem na linha o que os segura.
+- **Situação:** mantida pela coordenação, com o pedido de a demonstração não abrir com o lote vazio.
 - **Telas e ações:** Painel › Fiscal, carteira (S03-A07).
 - **Impacto no plano:** nenhum; o S03-A07 pode dizer "com as mesmas exigências do S03-A06".
 - **Arquivos compartilhados:** nenhum.
+
+#### 2026-12-24 · WF-QA-A · Precisão de cada número
+
+- **Decisão:** alíquota e taxa mostram as casas que o dado tem, sem arredondar. Medida calculada diz quantas casas quer. Confiança e contraste cortam em vez de arredondar para cima: 0,995 é 0,99, e só 1 diz 1,00. Zero nunca tem sinal. Dado que falta é "—".
+- **Por quê:** 7,625% de reajuste não é 7,63%; e "100% de confiança" ou "4,5:1" num contraste de 4,46 afirmam o que não é.
+- **Telas e ações:** todas as que mostram número; a lista das trocas, com antes e depois, está em `entregas/WF-QA-A.md`, seção 13.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/{numeros,tamanho,plural}.ts`.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-24 · WF-QA-A · Decisão que pede escolha não se decide em lote
+
+- **Decisão (proposta):** no Início, o aviso cuja pergunta tem opções ("Contrato de experiência 45+45 ou 90 dias?") fica fora de "Decidir em lote". Ele se decide um a um.
+- **Por quê:** o lote só sabe dizer sim, e sim não responde "A ou B".
+- **À vista:** na demonstração sobra uma decisão, então o botão do lote não aparece. Alternativa, se a demonstração precisar mostrar o lote: uma terceira decisão de sim ou não na semente.
+- **Telas e ações:** Início, avisos do time.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `dados/{tipos,exemplo}.ts` (campo `escolha`).
+- **Situação:** proposta desta trilha; espera a coordenação.

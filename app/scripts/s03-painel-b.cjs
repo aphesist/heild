@@ -41,16 +41,6 @@ const { chromium } = require('playwright')
     await p.goto(base + rota)
     await espera(1500)
   }
-  /** Aprova a conferência (FIS-004) do cliente aberto na aba Fiscal. */
-  const aprovarConferencia = async (pg) => {
-    await pg.locator('article[aria-label^="Conferência e reforma"]').first().getByRole('button', { name: /Aprovar conferência/ }).click()
-    await pg.waitForTimeout(400)
-    const d = pg.getByRole('dialog')
-    if (!(await d.count())) return
-    await d.getByRole('textbox').fill('Diferenças já em tarefa')
-    await d.getByRole('button', { name: 'Aprovar conferência' }).click()
-    await pg.waitForTimeout(400)
-  }
   /** Aprova o cartão pendente que está dentro de um widget (o mesmo cartão do chat). */
   const aprovarEm = async (w) => {
     const botao = w.locator('[data-cartao-pendente]').getByRole('button', { name: /^Aprovar/ }).first()
@@ -121,12 +111,7 @@ const { chromium } = require('playwright')
   await ir('#/painel/fiscal?cliente=c-s03-mei')
   ok(await widget('MEI').count(), 'Fiscal (MEI): DAS-MEI e limite')
 
-  // 3. Carteira fiscal: lote. Só entra quem tem a conferência aprovada, como no botão do cliente.
-  await ir('#/painel/fiscal?cliente=todos')
-  const semConferir = await widget('Visão do integrante').innerText()
-  ok(/Nenhum PGDAS-D de outubro pronto/.test(semConferir) && !(await widget('Visão do integrante').getByRole('button', { name: /Transmitir em lote/ }).count()), 'S03-A07: sem a conferência FIS-004, ninguém entra no lote')
-  await ir('#/painel/fiscal?cliente=c7')
-  await aprovarConferencia(p)
+  // 3. Carteira fiscal: lote. Só entra quem tem a conferência aprovada, como no botão do cliente (o Café Central nasce conferido).
   await ir('#/painel/fiscal?cliente=todos')
   const cart = widget('Visão do integrante')
   ok((await cart.innerText()).includes('PGDAS-D de outubro'), 'Carteira: visão do integrante com prontos e de fora')

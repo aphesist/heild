@@ -349,7 +349,7 @@ export class RepositorioFilaBpo extends Repositorio<'bpo_item_fila'> {
   completar(id: Id, item: string, op: OpcoesEscrita = {}) {
     const f = this.exigir(id)
     const faltando = f.faltando.filter((x) => x !== item)
-    return this.atualizar(id, { faltando, ...(faltando.length === 0 ? { sla_inicio: agora(), bola: 'bpo' as const } : {}) }, { ...op, ferramenta: 'fila.atualizar', texto: `Chegou “${item}” para “${f.texto}”${faltando.length ? '' : ': pedido completo, o SLA começou'}` })
+    return this.atualizar(id, { faltando, ...(faltando.length === 0 ? { sla_inicio: agora(), bola: 'bpo' as const } : {}) }, { ...op, ferramenta: 'fila.atualizar', texto: `${faltam(item, ['Chegou', 'Chegaram'], ([x]) => `“${x}”`)} para “${f.texto}”${faltando.length ? '' : ': pedido completo, o SLA começou'}` })
   }
 
   passarBola(id: Id, para: BolaBpo, motivo: string, op: OpcoesEscrita = {}) {

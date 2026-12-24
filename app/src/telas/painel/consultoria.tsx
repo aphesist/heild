@@ -494,8 +494,8 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
         {cen.slice(0, tamanho === 'G' ? 4 : 8).map((c) => (
           <tr key={c.ano} className={cn(c.ano === ano && 'bg-sunken/60')}>
             <td className="py-1 pr-2 tabular-nums">{c.ano}</td>
-            <td className="py-1 pr-2 tabular-nums">{pct(c.cbs)}</td>
-            <td className="py-1 pr-2 tabular-nums">{pct(c.ibs)}</td>
+            <td className="py-1 pr-2 tabular-nums">{porcento(c.cbs * 100)}</td>
+            <td className="py-1 pr-2 tabular-nums">{porcento(c.ibs * 100)}</td>
             <td className={cn('py-1 pr-2 text-right tabular-nums', c.carga > c.atual && 'text-warning-text')}>{brl0(c.carga)}</td>
             <td className="text-muted-foreground py-1 pr-2 text-right tabular-nums">{brl0(c.atual)}</td>
             <td className="py-1 text-right">
