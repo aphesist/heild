@@ -4,7 +4,7 @@ import { Aviso } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { Orb } from '@/components/ui/orb'
-import { rotuloSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
+import { nomeDoSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
 import { useAparencia } from '@/hooks/useAparencia'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -12,7 +12,7 @@ import { numeroDaConversa, numeroNoAr, numeroProprioDe, type CanalNumero } from 
 import { saudeDoCanal } from './CartaoNumero'
 import { avisoDeTransferencia } from './motor'
 
-const nomeSetor = (s: SetorIntegrante) => rotuloSetor[s] ?? s
+const nomeSetor = (s: SetorIntegrante) => nomeDoSetor[s] ?? s
 
 /** Em que ponto está a conversa que ainda não chegou a um setor. */
 export const rotuloNoFluxo: Record<NonNullable<ConversaCrm['no_fluxo']>, string> = { triagem: 'em triagem', menu: 'no chatbot', aguardando_abertura: 'espera abrir' }

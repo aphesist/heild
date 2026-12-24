@@ -817,7 +817,7 @@ export const conversasPorIntegrante: Record<string, Mensagem[]> = {
       id: 'fi1',
       autor: { tipo: 'integrante', setor: 'financeiro_escritorio' },
       hora: '08:20',
-      texto: 'Bom dia. A fatura de novembro da Loja Bela Vista (R$ 4.736, com 48 notas acima da faixa) venceu na segunda, 16/11, e segue sem pagamento. Os dois avisos foram lidos; amanhã sai o D+3 cordial pelo WhatsApp, como manda a régua.',
+      texto: 'Bom dia. A fatura de novembro da Loja Bela Vista (R$ 6.116, com 48 notas acima da faixa) venceu no domingo, 15/11, e segue sem pagamento. Os dois avisos foram lidos; hoje às 09:00 sai a 2ª via pelo WhatsApp (D+3), como manda a régua.',
     },
     {
       id: 'fi2',

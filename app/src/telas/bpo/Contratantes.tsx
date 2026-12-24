@@ -870,7 +870,7 @@ function EntregasContratantes({ contratantes }: { contratantes: ContratanteVista
   const umSo = contratantes.length === 1
   const { enviarDireto } = useEnvioDireto()
   const fechar = async (c: ContratanteVista, id: string) => {
-    if (!(await enviarDireto('bpo.relatorio_contratante', { titulo: `Fechar e enviar o relatório a ${c.nome}?`, acao: 'Fechar e enviar', envio: aosConvidados(c, (n) => `Oi, ${n}! O relatório de outubro de ${c.nome} está no portal.`, { anexos: [{ nome: `Relatório ${c.nome} 10-2026.pdf`, tipo: 'relatorio' }] }) }))) return false
+    if (!(await enviarDireto('bpo.relatorio_contratante', { titulo: `Fechar e enviar o relatório a ${c.nome}?`, acao: 'Fechar e enviar', envio: aosConvidados(c, (n) => `Oi, ${n}! O relatório de outubro de ${c.nome} está no portal.`, { anexos: [{ nome: `Relatório ${c.nome} 10-2026.pdf`, tipo: 'relatório' }] }) }))) return false
     return !!executar(() => repos.bpo.entregas.atualizar(id, { situacao: 'enviado', enviado_em: agoraBpo(), enviado_por: usuario.nome }, { texto: `Relatório de outubro enviado a ${c.nome}, com a marca dele` }), { sucesso: `Relatório no portal de ${c.nome}` })
   }
   const garantir = (c: ContratanteVista) => c.entregas.find((e) => e.tipo === 'relatorio_contratante' && e.competencia === COMPETENCIA_FECHAR) ?? executar(() => repos.bpo.entregas.criar({ subinquilino_id: c.id, competencia: COMPETENCIA_FECHAR, tipo: 'relatorio_contratante', situacao: 'pendente' }))

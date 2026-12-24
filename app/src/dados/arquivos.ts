@@ -204,7 +204,7 @@ function base(): Documento[] {
     const pf = c.regime === 'Pessoa física'
     // BPO (10): relatório do mês em Entregáveis; a empresa só de BPO não tem os documentos da contabilidade.
     if (c.servicos?.includes('bpo'))
-      add({ clienteId: c.id, nome: 'Relatório financeiro 10-2026.pdf', pasta: P.bpo, tipo: 'relatorio', competencia: '10/2026', origem: 'gerado_plataforma', tamanho: kb(320), quando: '05/11/2026', por: 'BPO (integrante)' })
+      add({ clienteId: c.id, nome: 'Relatório financeiro 10-2026.pdf', pasta: P.bpo, tipo: 'relatorio', competencia: '10/2026', origem: 'gerado_plataforma', tamanho: kb(320), quando: '04/11/2026', por: 'BPO (integrante)' })
     if (c.servicos && !c.servicos.includes('contabil')) {
       add({ clienteId: c.id, nome: 'Contrato de BPO financeiro.pdf', pasta: ['permanentes'], tipo: 'contrato', origem: 'nuvem_escritorio', tamanho: kb(410), quando: '01/09/2026', por: 'Marina Teixeira', dados: { partes: contato } })
       continue
@@ -342,6 +342,14 @@ function base(): Documento[] {
   add({ clienteId: 'c1', nome: 'Balancete 09-2026 (cópia de conflito de Rafael Nunes).pdf', pasta: P.contabil, tipo: 'balancete', competencia: '09/2026', origem: 'nuvem_escritorio', tamanho: kb(214), quando: '06/11/2026', por: 'Rafael Nunes', s09: { conflito: { original: 'Balancete 09-2026.pdf', quando: '06/11/2026 15:42' } } })
   add({ clienteId: 'c5', nome: 'Livro razão 2025.pdf', pasta: ['2025', 'Contábil'], tipo: 'balancete', competencia: '2025', origem: 'core', tamanho: kb(3900), quando: '28/02/2026', por: 'João Pereira', s09: { indisponivelDesde: '03/11/2026' } })
   add({ clienteId: 'c1', nome: 'Cartão CNPJ (1).pdf', pasta: P.interno(), tipo: 'cadastro', origem: 'upload_equipe', tamanho: kb(96), quando: '05/11/2026', por: 'Bruno Costa' })
+  // Anexos das mensagens que saíram antes de a demonstração abrir (conversas cv12 a cv18).
+  const boletoDe = (clienteId: string, nome: string, quando: string, quem: string, acao: 'visto' | 'enviado') =>
+    add({ clienteId, nome, pasta: P.interno('2026-11'), tipo: 'outro', competencia: '11/2026', origem: 'gerado_plataforma', tamanho: kb(74), quando: `${quando}/2026`, por: 'Financeiro (integrante)', forcarVisivel: true, entregas: [{ quem, acao, quando: `${quando} 09:00` }] })
+  boletoDe('c1', 'Boleto FAT-202611-0420.pdf', '15/11', 'Rita Campos', 'visto')
+  boletoDe('c3', 'Boleto FAT-202611-0457.pdf', '10/11', 'Sérgio Prates', 'visto')
+  boletoDe('c3', 'Boleto FAT-202611-0457 (2ª via).pdf', '18/11', 'Sérgio Prates', 'enviado')
+  add({ clienteId: 'c7', nome: 'Prévia da folha 11-2026.pdf', pasta: P.folha, tipo: 'folha', competencia: '11/2026', origem: 'gerado_plataforma', tamanho: kb(52), quando: '17/11/2026', por: 'DP (integrante)', entregas: [{ quem: 'João Batista', acao: 'enviado', quando: '17/11 16:30' }] })
+  add({ clienteId: 'c9', nome: 'Fechamento 10-2026.pdf', pasta: P.bpo, tipo: 'relatorio', competencia: '10/2026', origem: 'gerado_plataforma', tamanho: kb(240), quando: '06/11/2026', por: 'Marina Teixeira', entregas: [{ quem: 'Beatriz Forma', acao: 'visto', quando: '06/11 17:00' }] })
   const original = l.find((d) => d.clienteId === 'c1' && d.nome === 'Cartão CNPJ.pdf')
   const repetido = l.find((d) => d.clienteId === 'c1' && d.nome === 'Cartão CNPJ (1).pdf')
   if (original && repetido) repetido.hash = original.hash

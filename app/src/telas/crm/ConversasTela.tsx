@@ -1,5 +1,6 @@
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import type { ContatoCliente } from '@/ambiente/clientes'
+import { primeiroNome as primeiroNomeDe } from '@/ambiente/envios'
 import { mesmoCnpj, normalizarCnpj } from '@/nucleo/cnpj'
 import { AvisoRemetente, confirmarRemetente, contatoAOferecer, GavetaContato, OfertaContato, pedidoDeConfirmacao, pendenciaDe, porQueTravou, SeloRemetente, TRAVA_REMETENTE } from './remetente'
 import {
@@ -38,7 +39,7 @@ import { Button } from '@/components/ui/button'
 import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip } from '@/components/ui/tooltip'
-import { equipeCrm, lateralCliente, modelosForaDaJanela, respostasRapidas, rotuloCanal, rotuloSetor, rotuloStatus, type CanalCrm, type ConversaCrm, type ItemConversa } from '@/dados/crm'
+import { equipeCrm, lateralCliente, modelosForaDaJanela, respostasRapidas, nomeDoSetor, rotuloCanal, rotuloSetor, rotuloStatus, type CanalCrm, type ConversaCrm, type ItemConversa } from '@/dados/crm'
 import type { AoCliente, Tarefa } from '@/dados/tipos'
 import { useMedia } from '@/hooks/useMedia'
 import { TextoFixo } from '@/components/ui/formulario'
@@ -125,7 +126,7 @@ const ordem = (a: ConversaCrm, b: ConversaCrm) => {
 export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, tarefas, conversaInicial, onAbrirLead }: Props) {
   const loja = useLoja()
   const { usuario, permissoes } = useSessao()
-  const usuarioCrm = { nome: usuario.nome, setores: permissoes.setores.filter((s) => s !== 'financeiro_escritorio') as Exclude<SetorIntegrante, 'financeiro_escritorio'>[] }
+  const usuarioCrm = { nome: usuario.nome, setores: permissoes.setores }
   // As conversas vêm da loja do escritório: o que se faz aqui fica gravado e aparece nos outros módulos.
   const conversas = iniciais
   // Abrindo uma conversa específica (ex.: vinda do quadro de leads), o filtro segue a dela.
@@ -141,7 +142,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
   const lateralFixa = useMedia('(min-width: 1536px)')
 
   const doCliente = conversas.filter((c) => !clienteId || c.clienteId === clienteId)
-  const meus = doCliente.filter((c) => (usuarioCrm.setores as SetorIntegrante[]).includes(c.setor) || c.responsavel === usuarioCrm.nome)
+  const meus = doCliente.filter((c) => usuarioCrm.setores.includes(c.setor) || c.responsavel === usuarioCrm.nome)
   const porVisao: Record<Visao, ConversaCrm[]> = {
     // Em triagem (ou no chatbot) ainda não falta responsável: o integrante está com o cliente.
     sem: meus.filter((c) => !c.responsavel && c.status !== 'resolvida' && !c.no_fluxo),
@@ -243,13 +244,13 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                   align="end"
                   gatilho={
                     <Button size="sm" variant="outline" className="rounded-full">
-                      {rotuloSetor[setorSel]} <CaretDownIcon />
+                      {nomeDoSetor[setorSel]} <CaretDownIcon />
                     </Button>
                   }
                 >
                   {usuarioCrm.setores.map((s) => (
                     <ItemMenu key={s} onClick={() => setSetorSel(s)}>
-                      {rotuloSetor[s]}
+                      {nomeDoSetor[s]}
                     </ItemMenu>
                   ))}
                 </Menu>
@@ -294,7 +295,7 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
                     <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                       <span className="min-w-0 truncate">{c.lead ? c.pessoa.papel : `${c.pessoa.nome} · ${c.pessoa.papel}`}</span>
                       <span>·</span>
-                      <span className="shrink-0">{rotuloSetor[c.setor]}</span>
+                      <span className="shrink-0">{nomeDoSetor[c.setor]}</span>
                     </span>
                     <span className="flex items-center gap-1.5 text-xs">
                       <IconeCanal canal={c.canal} className="text-muted-foreground" />
@@ -328,9 +329,9 @@ export function ConversasTela({ conversas: iniciais, clientes, clienteInicial, t
             marco={marco}
             conversas={conversas}
             onMover={(ids, destino) => {
-              const itens = aberta.itens.filter((i) => 'id' in i && ids.includes(i.id))
+              const itens = aberta.itens.filter((i) => 'id' in i && ids.includes(i.id ?? ''))
               const nomeDestino = conversas.find((x) => x.id === destino)
-              atualizar(aberta.id, (x) => ({ ...x, itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && ids.includes(i.id) ? { ...i, movidaPara: `${nomeDestino?.cliente ?? 'outra conversa'} · ${rotuloSetor[nomeDestino?.setor ?? aberta.setor]}` } : i)), marco(`${ids.length} ${ids.length === 1 ? 'mensagem movida' : 'mensagens movidas'} para ${nomeDestino?.cliente ?? 'outra conversa'} · ${rotuloSetor[nomeDestino?.setor ?? aberta.setor]} por ${usuario.nome}`)] }))
+              atualizar(aberta.id, (x) => ({ ...x, itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && ids.includes(i.id) ? { ...i, movidaPara: `${nomeDestino?.cliente ?? 'outra conversa'} · ${nomeDoSetor[nomeDestino?.setor ?? aberta.setor]}` } : i)), marco(`${ids.length} ${ids.length === 1 ? 'mensagem movida' : 'mensagens movidas'} para ${nomeDestino?.cliente ?? 'outra conversa'} · ${nomeDoSetor[nomeDestino?.setor ?? aberta.setor]} por ${usuario.nome}`)] }))
               atualizar(destino, (x) => ({ ...x, itens: [...x.itens, marco(`chegou de outra conversa da mesma pessoa, movida por ${usuario.nome}`), ...itens.map((i) => ({ ...i, id: `${'id' in i ? i.id : 'm'}-mv` }) as ItemConversa)] }))
               loja.toast('Mensagem movida para a conversa certa.', { modulo: 'crm', aba: 'conversas', conversa: destino }, 'Abrir')
             }}
@@ -420,7 +421,7 @@ function Conversa({
   const fluxosConv = useFluxos()
   const somenteLeitura = !!c.transferidaPara
   const foraDaJanela = canal === 'whatsapp' && !c.janelaAberta
-  const primeiroNome = c.lead ? 'o lead' : c.pessoa.nome.split(' ')[0]
+  const primeiroNome = c.lead ? 'o lead' : primeiroNomeDe(c.pessoa.nome)
   // Número único (04, adendo): por onde a conversa corre, se ele está no ar e se a mensagem precisa dizer quem fala.
   const nav = useNavegacao()
   const [numeros] = useNumeros()
@@ -461,7 +462,7 @@ function Conversa({
   const passarPara = (s: SetorIntegrante, op: { manter_numero: boolean; avisar: boolean; motivo: string }) => {
     const id = transferir(lojaConv, lerConversa(c.id) ?? c, s, { quem: eu, ...op })
     setDestinoTransf(null)
-    lojaConv.toast(`${c.no_fluxo ? 'Repassada' : 'Transferida'} para ${rotuloSetor[s]}${op.avisar ? '; o cliente foi avisado' : ''}.`, { modulo: 'crm', aba: 'conversas', conversa: id }, 'Abrir')
+    lojaConv.toast(`${c.no_fluxo ? 'Repassada' : 'Transferida'} para ${nomeDoSetor[s]}${op.avisar ? '; o cliente foi avisado' : ''}.`, { modulo: 'crm', aba: 'conversas', conversa: id }, 'Abrir')
   }
 
   useEffect(() => {
@@ -513,7 +514,7 @@ function Conversa({
     }
     // C2-07: o nome de quem atende entra na mensagem ao cliente (nota interna não leva).
     // No número compartilhado, diz também o setor, e só quando muda quem fala (A.6).
-    const t = modo === 'nota' ? t0 : identifica ? comIdentificacao(c, t0, { tipo: 'pessoa', nome: eu, setor: c.setor }) : assinar(t0, eu, rotuloSetor[c.setor] ?? '', cfgAtend.assinatura)
+    const t = modo === 'nota' ? t0 : identifica ? comIdentificacao(c, t0, { tipo: 'pessoa', nome: eu, setor: c.setor }) : assinar(t0, eu, nomeDoSetor[c.setor] ?? '', cfgAtend.assinatura)
     const id = `e${Date.now()}`
     if (modo === 'nota') {
       onAtualizar((x) => ({ ...x, itens: [...x.itens, { tipo: 'nota', id, autor: eu, hora: hora(), texto: t }] }))
@@ -526,6 +527,8 @@ function Conversa({
         ...saiDaTriagem(x),
         responsavel: x.responsavel ?? eu,
         status: x.status === 'nova' || x.status === 'resolvida' ? 'em_atendimento' : x.status,
+        // "resolvida ontem" deixa de valer quando a conversa volta a andar.
+        ...(x.status === 'resolvida' ? { prazoTexto: 'aguardando cliente' } : {}),
         prazoMin: x.prazoMin,
         naoLidas: 0,
         previa: `${eu.split(' ')[0]}: ${t.replace(/^\*[^*]+:\*\s*/, '')}`,
@@ -609,7 +612,7 @@ function Conversa({
               )}
             </h2>
             <p className="text-muted-foreground truncate text-xs">
-              {c.lead ? c.pessoa.papel : `${c.pessoa.nome} · ${c.pessoa.papel}`} · {rotuloSetor[c.setor]} · {c.responsavel ? `com ${c.responsavel}` : 'sem responsável'} · {rotuloStatus[c.status]}
+              {c.lead ? c.pessoa.papel : `${c.pessoa.nome} · ${c.pessoa.papel}`} · {nomeDoSetor[c.setor]} · {c.responsavel ? `com ${c.responsavel}` : 'sem responsável'} · {rotuloStatus[c.status]}
             </p>
           </div>
           <Prazo c={c} />
@@ -652,7 +655,7 @@ function Conversa({
               <RotuloMenu>Outro setor, com o histórico; o cliente não troca de número</RotuloMenu>
               {outrosSetores.map((s) => (
                 <ItemMenu key={s} detalhe={fichaResp[s] ? `com ${fichaResp[s]}` : undefined} onClick={() => setDestinoTransf(s)}>
-                  {rotuloSetor[s]}
+                  {nomeDoSetor[s]}
                 </ItemMenu>
               ))}
             </Menu>
@@ -726,7 +729,7 @@ function Conversa({
                         hora: hora(),
                         setor: x.setor,
                         titulo: 'Nova tarefa a partir desta conversa',
-                        detalhe: `${x.cliente ?? 'Lead'} · ${rotuloSetor[x.setor]} · prazo sugerido em 2 dias úteis · responsável ${x.responsavel ?? eu}`,
+                        detalhe: `${x.cliente ?? 'Lead'} · ${nomeDoSetor[x.setor]} · prazo sugerido em 2 dias úteis · responsável ${x.responsavel ?? eu}`,
                         acoes: ['Criar tarefa', 'Editar antes'],
                       },
                     ],
@@ -752,7 +755,7 @@ function Conversa({
                   setResumoAberto(true)
                   onAtualizar((x) => ({
                     ...x,
-                    resumo: x.resumo ?? `${x.pessoa.nome.split(' ')[0]} falou sobre ${x.etiquetas.join(', ') || 'um assunto do setor'}; ${x.responsavel ? `${x.responsavel} está cuidando` : 'ninguém assumiu ainda'}.`,
+                    resumo: x.resumo ?? `${primeiroNomeDe(x.pessoa.nome)} falou sobre ${x.etiquetas.join(', ') || 'um assunto do setor'}; ${x.responsavel ? `${x.responsavel} está cuidando` : 'ninguém assumiu ainda'}.`,
                   }))
                 }}
               >
@@ -859,7 +862,7 @@ function Conversa({
                   para: [c.pessoa.nome, c.cliente].filter(Boolean).join(', '),
                   canal: canalNovo,
                   endereco,
-                  texto: `Reenviando ${m.anexos?.length ? 'o documento' : 'a mensagem'} por aqui, ${c.pessoa.nome.split(' ')[0]}.${texto ? `\n\n${texto}` : ''}`,
+                  texto: `Reenviando ${m.anexos?.length ? 'o documento' : 'a mensagem'} por aqui, ${primeiroNomeDe(c.pessoa.nome)}.${texto ? `\n\n${texto}` : ''}`,
                   anexos: m.anexos,
                 }
                 onAtualizar((x) => ({ ...x, itens: [...x.itens, { tipo: 'cartao', id: `reenv-${id}-${Date.now()}`, hora: hora(), setor: 'gestao_atendimento', titulo: `Reenviar por ${outro}`, detalhe: 'Nada sai sem você aprovar.', ao_cliente, acoes: ['Reenviar', 'Agora não'] }] }))
@@ -873,7 +876,7 @@ function Conversa({
                   const para = cartao.transferir_para
                   onAtualizar((x) => ({ ...x, itens: x.itens.map((it) => (it.tipo === 'cartao' && it.id === id ? { ...it, decidido: acao } : it)) }))
                   if (acao === cartao.acoes[0]) passarPara(para, { manter_numero: true, avisar: true, motivo: c.sugestao_integrante ? `o cliente falou de ${c.sugestao_integrante.assunto}` : '' })
-                  else registrar(`${eu} manteve a conversa com ${c.pessoa.nome} em ${rotuloSetor[c.setor]}: o assunto não era de ${rotuloSetor[para]}`, 'conversa.triagem_divergir', { cliente_id: c.clienteId, setor_id: c.setor })
+                  else registrar(`${eu} manteve a conversa com ${c.pessoa.nome} em ${nomeDoSetor[c.setor]}: o assunto não era de ${nomeDoSetor[para]}`, 'conversa.triagem_divergir', { cliente_id: c.clienteId, setor_id: c.setor })
                   return
                 }
                 if (id.startsWith('lig-') && acao === 'Ligar à empresa') {
@@ -1011,10 +1014,10 @@ function Conversa({
                 </span>
               )}
               {modo === 'responder' && !identifica && cfgAtend.assinatura.modo !== 'desligado' && (
-                <span className="text-muted-foreground px-1.5 text-xs">sai assinada: {assinar('…', eu, rotuloSetor[c.setor] ?? '', cfgAtend.assinatura).replace(/\n/g, ' ').replace(/\*/g, '')}</span>
+                <span className="text-muted-foreground px-1.5 text-xs">sai assinada: {assinar('…', eu, nomeDoSetor[c.setor] ?? '', cfgAtend.assinatura).replace(/\n/g, ' ').replace(/\*/g, '')}</span>
               )}
               {comSugestao ? (
-                <div ref={refSugestao} role="group" aria-label={`Sugestão do integrante ${rotuloSetor[c.setor] ?? ''}`.trim()} className="px-1.5">
+                <div ref={refSugestao} role="group" aria-label={`Sugestão do integrante ${nomeDoSetor[c.setor] ?? ''}`.trim()} className="px-1.5">
                   <RascunhoComLacunas
                     partes={sugestao.partes}
                     valores={sugestao.valores}
@@ -1024,7 +1027,7 @@ function Conversa({
                     cabecalho={
                       <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <SparkleIcon className="size-3.5 shrink-0" aria-hidden />
-                        <span className="min-w-0 flex-1">Sugestão do integrante {rotuloSetor[c.setor]}: o que ele não sabe ficou em branco.</span>
+                        <span className="min-w-0 flex-1">Sugestão do integrante {nomeDoSetor[c.setor]}: o que ele não sabe ficou em branco.</span>
                         <Button size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={descartarSugestao}>
                           <XIcon /> Descartar
                         </Button>
@@ -1169,6 +1172,8 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
   const loja = useLoja()
   const lat0 = c.clienteId ? lateralCliente[c.clienteId] : undefined
   const ficha = loja.fichaDe(c.clienteId)
+  // Financeiro e BPO têm módulo próprio, fora do Painel.
+  const moduloDoSetor = c.setor === 'financeiro_escritorio' ? ({ modulo: 'financeiro', nome: 'Financeiro' } as const) : c.setor === 'bpo_financeiro' ? ({ modulo: 'bpo', nome: 'BPO' } as const) : undefined
   const lat = lat0 && ficha ? { ...lat0, responsavel: ficha.responsaveis } : lat0
   const abertas = tarefas.filter((t) => t.cliente === c.cliente && t.setor === c.setor && t.status !== 'concluida')
   return (
@@ -1191,7 +1196,7 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
             <ul className="text-xs">
               {Object.entries(lat.responsavel).map(([s, p]) => (
                 <li key={s} className={cn(s === c.setor ? 'font-medium' : 'text-muted-foreground')}>
-                  {rotuloSetor[s as SetorIntegrante] ?? s}: {p}
+                  {nomeDoSetor[s as SetorIntegrante] ?? s}: {p}
                 </li>
               ))}
             </ul>
@@ -1206,9 +1211,9 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
               size="sm"
               variant="outline"
               className="h-7 rounded-full px-2.5 text-xs"
-              onClick={() => nav.irPara({ modulo: 'painel', aba: c.setor === 'consultor' ? 'consultoria' : c.setor === 'gestao_atendimento' ? 'gestao' : c.setor, cliente: c.clienteId })}
+              onClick={() => nav.irPara(moduloDoSetor ? { modulo: moduloDoSetor.modulo } : { modulo: 'painel', aba: c.setor === 'consultor' ? 'consultoria' : c.setor === 'gestao_atendimento' ? 'gestao' : c.setor, cliente: c.clienteId })}
             >
-              Abrir no Painel
+              Abrir no {moduloDoSetor?.nome ?? 'Painel'}
             </Button>
             <Button size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-xs" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: integranteDoSetor(c.setor), cliente: c.clienteId })}>
               Falar com o integrante
@@ -1232,7 +1237,7 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
         {lat?.outrasEmpresas && <p className="text-muted-foreground text-xs">Também fala por: {lat.outrasEmpresas.join(', ')}</p>}
       </Bloco>
       {!c.lead && (
-        <Bloco titulo={`Tarefas abertas no ${rotuloSetor[c.setor]} (${abertas.length})`}>
+        <Bloco titulo={`Tarefas abertas no ${nomeDoSetor[c.setor]} (${abertas.length})`}>
           {abertas.length ? (
             <ul className="flex flex-col gap-1">
               {abertas.slice(0, 4).map((t) => (

@@ -875,7 +875,7 @@ export const respostasProntas: { re: RegExp; texto: string }[] = [
   { re: /altera[çc][ãa]o contratual/i, texto: 'Minuta revisada; falta a assinatura dos dois sócios pelo app. Depois vai à Junta (prazo de 5 dias úteis).' },
   { re: /sem resposta h[áa] mais de 1 hora/i, texto: 'Duas: Rita Campos (ISS, 38 min fora do SLA) e um lead do site. Assumi o lead; a da Rita está com o Rafael.' },
   { re: /funil de leads/i, texto: 'Novembro: 11 leads, 4 em proposta, 2 fechados (R$ 2.900 de honorário somado). O site trouxe 6.' },
-  { re: /honor[áa]rio vencido/i, texto: 'Loja Bela Vista (R$ 6.116, 3 dias) e a parcela do acordo da Padaria. A régua segue; o D+3 da Loja sai amanhã.' },
+  { re: /honor[áa]rio vencido/i, texto: 'Loja Bela Vista (R$ 6.116, 3 dias) e a parcela do acordo da Padaria. A régua segue: a 2ª via da Loja saiu hoje, às 09:00.' },
   { re: /caixa at[ée] o fim do m[êe]s/i, texto: 'Sobra projetada de R$ 41 mil no fim de novembro, com as cobranças de dezembro saindo dia 01. O ponto mais baixo é dia 20 (folha e impostos).' },
   { re: /no vermelho/i, texto: 'Duas: Loja Bela Vista (Bling parado há 26 h e caixa abaixo do mínimo) e AutoPeças Rota 9 (credencial do Conta Azul vencida).' },
   { re: /vence hoje sem aprova/i, texto: 'O lote da Padaria (R$ 13.940) vence hoje às 17h e ainda espera o João Batista. O lembrete sai pelo WhatsApp dele antes do corte.' },

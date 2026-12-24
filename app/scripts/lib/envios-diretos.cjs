@@ -64,6 +64,9 @@ const ENVIO_DIRETO = {
 
 /** Textos que dizem "enviado", "avisei", "cobrei"… onde o código ao redor não manda nada a cliente. Arquivo › começo do texto: motivo. */
 const DIZEM_ENVIADO = {
+  'nucleo/semente/s08.ts › João mandou áudio': 'quem mandou foi o cliente',
+  'nucleo/semente/s08b.ts › Estorno da tarifa': 'lançamento do banco',
+  'nucleo/semente/s08b.ts › Extrato do Sicoob': 'vai ao setor Contábil, dentro do escritório',
   'ambiente/documentos.tsx › … enviado para a impressora': 'impressão',
   'telas/arquivos/acoes-documento.tsx › Mudança de cliente enviada para conferência': 'vai ao Gestor',
   'telas/bpo/Contratantes.tsx › Pedido enviado ao BPO': 'do contratante para o BPO',
@@ -87,18 +90,10 @@ const DIZEM_ENVIADO = {
   'cliente/motor.ts › Conferi o registro de entrega: enviado': 'estado da entrega que a pessoa contestou',
   'cliente/servicos.tsx › PIX enviado · R$ 1.200,00': 'lançamento do banco',
   'components/compostos/novo-integrante.tsx › No dia 3, veja quem não mandou': 'exemplo de instrução',
-  'dados/bpo.ts › link enviado ao Wagner Lima': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
   'dados/crm.ts › Fernanda, mandei os do Itaú': 'fala do cliente',
   'dados/crm.ts › João, o balanço que o contador antigo mandou': 'fala entre a equipe',
-  'dados/exemplo.ts › Metalúrgica Andrade pediu admissão de 2 pessoas pelo app. Validei, pedi os documentos': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
   'dados/exemplo.ts › Capturei 212 notas': 'pediu ao fornecedor, que não é cliente do escritório',
-  'dados/exemplo.ts › Duas coisas precisam de alguém do escritório': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
   'dados/exemplo.ts › Seis boletos vencem até sexta': 'lembrete a clientes da Padaria, fora do CRM do escritório',
-  'dados/financeiro.ts › Boleto enviado pelo WhatsApp': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
-  'dados/financeiro.ts › Lembrete D-3 enviado': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
-  'dados/financeiro.ts › Aviso no vencimento enviado': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
-  'dados/financeiro.ts › D+10: cobrança firme enviada': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
-  'dados/painel.ts › prévia enviada ao João Batista': 'história: saiu antes de a demonstração abrir, e a semente não guarda a conversa',
   'dados/painel.ts › lote enviado às 09:10': 'vai ao sistema contábil',
   'dados/simulacao.ts › Nada mudou nas alíquotas': 'avisa o Fiscal, na equipe',
   'dados/simulacao.ts › Lote de sexta montado': 'o aviso ao João é o trabalho seguinte (atd-lote), que grava a mensagem',
@@ -134,4 +129,25 @@ const DIZEM_ENVIADO = {
   'telas/tarefas/modelo.ts › … mandou … para revisão': 'vai a quem revisa',
 }
 
-module.exports = { ENVIO_DIRETO, DIZEM_ENVIADO }
+/**
+ * O histórico da demonstração: o texto que diz que algo saiu antes de ela abrir e a
+ * mensagem que ele conta. A regra confere que ela existe em `dados/crm.ts`, dita pelo
+ * escritório, no cliente certo e com o dia do histórico; anexo citado existe em Arquivos.
+ */
+const MENSAGEM_DO_HISTORICO = {
+  'dados/bpo.ts › link enviado ao Wagner Lima': ['c10', 'cv16-m1'],
+  'dados/exemplo.ts › Metalúrgica Andrade pediu admissão de 2 pessoas pelo app. Validei, pedi os documentos': ['c1', 'cv8-a2'],
+  'dados/exemplo.ts › Duas coisas precisam de alguém do escritório': ['c10', 'cv16-m1'],
+  'dados/financeiro.ts › Boleto enviado pelo WhatsApp': ['c1', 'cv12-m1', '15/11'],
+  'dados/financeiro.ts › Lembrete D-5 enviado': ['c3', 'cv13-m1', '10/11'],
+  'dados/financeiro.ts › Aviso no vencimento enviado': ['c3', 'cv13-m2', '15/11'],
+  'dados/financeiro.ts › D+3: 2ª via atualizada enviada': ['c3', 'cv13-m3', 'hoje'],
+  'dados/financeiro.ts › D+10: cobrança firme enviada': ['c2', 'cv14-m1', '30/10'],
+  'dados/painel.ts › prévia enviada ao João Batista': ['c7', 'cv15-m1'],
+  'nucleo/semente/s07.ts › Lembrete D-5 enviado': ['c3', 'cv13-m1', '10/11'],
+  'nucleo/semente/s07.ts › Aviso no vencimento enviado': ['c3', 'cv13-m2', '15/11'],
+  'nucleo/semente/s07.ts › D+3: 2ª via atualizada enviada': ['c3', 'cv13-m3', 'hoje'],
+  'nucleo/semente/s07.ts › D+10: cobrança firme enviada': ['c2', 'cv14-m1', '30/10'],
+}
+
+module.exports = { ENVIO_DIRETO, DIZEM_ENVIADO, MENSAGEM_DO_HISTORICO }

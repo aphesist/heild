@@ -1,4 +1,4 @@
-import { rotuloSetor } from '@/dados/crm'
+import { nomeDoSetor } from '@/dados/crm'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -115,7 +115,7 @@ export function proximoPasso(falas: string[], perguntas: number, ctx: CtxTriagem
     // Número desconhecido: antes de repassar, falta saber quem é (uma pergunta).
     if (!ctx.nome && !ctx.empresa && perguntas === 0) return { acao: 'perguntar', texto: 'Oi! Já entendi o assunto. Com quem eu falo, e de qual empresa?' }
     const responsavel = ctx.responsavel(r.setor)
-    const setor = rotuloSetor[r.setor] ?? r.setor
+    const setor = nomeDoSetor[r.setor] ?? r.setor
     return {
       acao: 'rotear',
       setor: r.setor,
@@ -149,7 +149,7 @@ export const NOME_TRIAGEM = 'Integrante de Atendimento'
 
 /** O nome que vai na mensagem: "DP · Ana", "Integrante de Atendimento (IA)" ou o nome do escritório. */
 export function nomeDeQuemFala(q: QuemFala): string {
-  if (q.tipo === 'pessoa') return `${rotuloSetor[q.setor] ?? q.setor} · ${q.nome.split(' ')[0]}`
+  if (q.tipo === 'pessoa') return `${nomeDoSetor[q.setor] ?? q.setor} · ${q.nome.split(' ')[0]}`
   if (q.tipo === 'integrante') return `${q.nome} (IA)`
   return q.escritorio
 }

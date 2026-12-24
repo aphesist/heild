@@ -22,6 +22,9 @@ export const rotuloSetor: Partial<Record<SetorIntegrante, string>> = {
   bpo_financeiro: 'BPO Financeiro',
 }
 
+/** O nome do setor de uma conversa: os do atendimento e o Financeiro, que manda a cobrança e não entra na triagem. */
+export const nomeDoSetor: Partial<Record<SetorIntegrante, string>> = { ...rotuloSetor, financeiro_escritorio: 'Financeiro' }
+
 export const rotuloStatus: Record<StatusConversa, string> = {
   nova: 'nova',
   em_atendimento: 'em atendimento',
@@ -34,7 +37,7 @@ export const rotuloCanal: Record<CanalCrm, string> = { whatsapp: 'WhatsApp', ema
 
 /** Um item do histórico unificado da conversa (04, 4.2). */
 export type ItemConversa =
-  | { tipo: 'dia'; texto: string }
+  | { tipo: 'dia'; id?: string; texto: string }
   | {
       tipo: 'mensagem'
       id: string
@@ -388,6 +391,9 @@ export const conversasCrm: ConversaCrm[] = [
     previa: 'Helena: Perfeito, obrigada!',
     janelaAberta: true,
     itens: [
+      { tipo: 'dia', texto: 'ontem · app' },
+      { tipo: 'mensagem', id: 'a1', de: 'cliente', autor: 'Helena', hora: '07:41', canal: 'app', texto: 'Vamos contratar duas pessoas: Rafael Moura, soldador, e Juliana Prado, auxiliar administrativa. As duas começam em 23/11.' },
+      { tipo: 'mensagem', id: 'a2', de: 'integrante', autor: 'DP', setor: 'dp', hora: '07:52', canal: 'app', texto: 'Oi, Helena! Recebi os dois pedidos de admissão. Para seguir, mande por aqui ou em Pendências os documentos de cada um: RG, CPF, CTPS e exame admissional.', entrega: 'lida' },
       { tipo: 'dia', texto: 'ontem · WhatsApp' },
       { tipo: 'mensagem', id: 'm1', de: 'cliente', autor: 'Helena', hora: '14:10', canal: 'whatsapp', texto: 'As férias do Carlos podem ser em dezembro?' },
       { tipo: 'marco', id: 'x1', hora: '14:12', texto: 'Ana Souza assumiu' },
@@ -477,11 +483,152 @@ export const conversasCrm: ConversaCrm[] = [
       { tipo: 'mensagem', id: 'm2', de: 'integrante', autor: 'Integrante de Atendimento', setor: 'gestao_atendimento', hora: '11:12', canal: 'whatsapp', texto: '*Integrante de Atendimento (IA):*\nOi, Bruno! Me conta: do que você precisa?', entrega: 'entregue' },
     ],
   },
+  // O que o histórico da demonstração diz que saiu antes de ela abrir: a mensagem está aqui, com a data e o autor.
+  {
+    id: 'cv12',
+    clienteId: 'c1',
+    cliente: 'Metalúrgica Andrade Ltda',
+    pessoa: { nome: 'Rita Campos', papel: 'financeiro', contato: '+55 11 98123-4410' },
+    setor: 'financeiro_escritorio',
+    status: 'aguardando_cliente',
+    canal: 'whatsapp',
+    responsavel: 'Fernanda Lima',
+    prazoMin: null,
+    prazoTexto: 'vence em 20/11',
+    etiquetas: [],
+    previa: 'Financeiro: Oi, Rita! A fatura de nov/26 vence em 20/11. Seguem o boleto e o Pix.',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: '15/11 · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'integrante', autor: 'Financeiro', setor: 'financeiro_escritorio', hora: '09:00', canal: 'whatsapp', texto: 'Oi, Rita! A fatura de nov/26 vence em 20/11. Seguem o boleto e o Pix.', anexos: [{ nome: 'Boleto FAT-202611-0420.pdf', tipo: 'boleto' }], entrega: 'lida' },
+    ],
+  },
+  {
+    id: 'cv13',
+    clienteId: 'c3',
+    cliente: 'Loja Bela Vista Eireli',
+    pessoa: { nome: 'Sérgio Prates', papel: 'titular', contato: '+55 11 97333-8820' },
+    setor: 'financeiro_escritorio',
+    status: 'aguardando_cliente',
+    canal: 'whatsapp',
+    responsavel: 'Fernanda Lima',
+    prazoMin: null,
+    prazoTexto: 'venceu em 15/11',
+    etiquetas: [],
+    previa: 'Financeiro: Não localizamos o pagamento de nov/26. Mandamos a 2ª via atualizada.',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: '10/11 · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'integrante', autor: 'Financeiro', setor: 'financeiro_escritorio', hora: '09:00', canal: 'whatsapp', texto: 'Oi, Sérgio! A fatura de nov/26 vence em 15/11. Seguem o boleto e o Pix.', anexos: [{ nome: 'Boleto FAT-202611-0457.pdf', tipo: 'boleto' }], entrega: 'lida' },
+      { tipo: 'dia', texto: '15/11 · WhatsApp' },
+      { tipo: 'mensagem', id: 'm2', de: 'integrante', autor: 'Financeiro', setor: 'financeiro_escritorio', hora: '09:00', canal: 'whatsapp', texto: 'Hoje vence a fatura de nov/26. Se já pagou, desconsidere.', entrega: 'lida' },
+      { tipo: 'dia', texto: 'hoje · WhatsApp' },
+      { tipo: 'mensagem', id: 'm3', de: 'integrante', autor: 'Financeiro', setor: 'financeiro_escritorio', hora: '09:00', canal: 'whatsapp', texto: 'Não localizamos o pagamento de nov/26. Mandamos a 2ª via atualizada.', anexos: [{ nome: 'Boleto FAT-202611-0457 (2ª via).pdf', tipo: 'boleto' }], entrega: 'entregue' },
+    ],
+  },
+  {
+    id: 'cv14',
+    clienteId: 'c2',
+    cliente: 'Padaria Pão Quente ME',
+    pessoa: { nome: 'João Batista', papel: 'sócio', contato: '+55 11 97440-1022' },
+    setor: 'financeiro_escritorio',
+    status: 'resolvida',
+    canal: 'whatsapp',
+    responsavel: 'Fernanda Lima',
+    prazoMin: null,
+    prazoTexto: 'em 03/11',
+    etiquetas: [],
+    previa: 'João: Podemos sim. Em duas vezes eu consigo.',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: '30/10 · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'integrante', autor: 'Financeiro', setor: 'financeiro_escritorio', hora: '09:00', canal: 'whatsapp', texto: 'A fatura de out/26 segue em aberto. Podemos combinar um parcelamento?', entrega: 'lida' },
+      { tipo: 'mensagem', id: 'm2', de: 'cliente', autor: 'João', hora: '11:26', canal: 'whatsapp', texto: 'Podemos sim. Em duas vezes eu consigo.' },
+      { tipo: 'dia', texto: '03/11' },
+      { tipo: 'marco', id: 'x1', hora: '10:20', texto: 'Acordo em 2 parcelas, aprovado por Fernanda Lima' },
+    ],
+  },
+  {
+    id: 'cv15',
+    clienteId: 'c7',
+    cliente: 'Café Central ME',
+    pessoa: { nome: 'João Batista', papel: 'sócio', contato: '+55 11 97440-1022' },
+    setor: 'dp',
+    status: 'aguardando_cliente',
+    canal: 'whatsapp',
+    responsavel: 'Ana Souza',
+    prazoMin: null,
+    prazoTexto: 'aguardando cliente',
+    etiquetas: [],
+    previa: 'Ana Souza: Oi, João! A prévia da folha de 11/2026 está pronta para a sua conferência…',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: 'ontem · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'atendente', autor: 'Ana Souza', hora: '16:30', canal: 'whatsapp', texto: 'Oi, João! A prévia da folha de 11/2026 está pronta para a sua conferência, com 3 empregados. Se estiver tudo certo, responda por aqui; se algo mudou, conte o quê.', anexos: [{ nome: 'Prévia da folha 11-2026.pdf', tipo: 'folha' }], entrega: 'entregue' },
+    ],
+  },
+  {
+    id: 'cv16',
+    clienteId: 'c10',
+    cliente: 'AutoPeças Rota 9 Ltda',
+    pessoa: { nome: 'Wagner Lima', papel: 'sócio', contato: '+55 11 97710-2299' },
+    setor: 'bpo_financeiro',
+    status: 'aguardando_cliente',
+    canal: 'whatsapp',
+    responsavel: 'Lucas Prado',
+    prazoMin: null,
+    prazoTexto: 'aguardando cliente',
+    etiquetas: [],
+    previa: 'BPO: Oi, Wagner! O acesso ao Conta Azul de AutoPeças Rota 9 Ltda precisa ser autorizado de novo…',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: '15/11 · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'integrante', autor: 'BPO', setor: 'bpo_financeiro', hora: '10:20', canal: 'whatsapp', texto: 'Oi, Wagner! O acesso ao Conta Azul de AutoPeças Rota 9 Ltda precisa ser autorizado de novo. Abra o link em Pendências, no app.', entrega: 'lida' },
+    ],
+  },
+  {
+    id: 'cv17',
+    clienteId: 'c4',
+    cliente: 'Clínica Sorriso Ltda',
+    pessoa: { nome: 'Dra. Lívia Mendes', papel: 'sócia', contato: '+55 11 99610-5521' },
+    setor: 'bpo_financeiro',
+    status: 'resolvida',
+    canal: 'app',
+    responsavel: 'Marina Teixeira',
+    prazoMin: null,
+    prazoTexto: 'em 04/11',
+    etiquetas: [],
+    previa: 'Marina Teixeira: Oi, Dra. Lívia! O relatório financeiro de outubro de Clínica Sorriso Ltda está pronto.',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: '04/11 · app' },
+      { tipo: 'mensagem', id: 'm1', de: 'atendente', autor: 'Marina Teixeira', hora: '10:00', canal: 'app', texto: 'Oi, Dra. Lívia! O relatório financeiro de outubro de Clínica Sorriso Ltda está pronto.', anexos: [{ nome: 'Relatório financeiro 10-2026.pdf', tipo: 'relatório' }], entrega: 'lida' },
+    ],
+  },
+  {
+    id: 'cv18',
+    clienteId: 'c9',
+    cliente: 'Studio Forma Arquitetura Ltda',
+    pessoa: { nome: 'Beatriz Forma', papel: 'sócia', contato: '+55 11 99330-4410' },
+    setor: 'bpo_financeiro',
+    status: 'resolvida',
+    canal: 'whatsapp',
+    responsavel: 'Marina Teixeira',
+    prazoMin: null,
+    prazoTexto: 'em 06/11',
+    etiquetas: [],
+    previa: 'Marina Teixeira: Oi, Beatriz! O fechamento de 10/2026 de Studio Forma Arquitetura Ltda está pronto…',
+    janelaAberta: false,
+    itens: [
+      { tipo: 'dia', texto: '06/11 · WhatsApp' },
+      { tipo: 'mensagem', id: 'm1', de: 'atendente', autor: 'Marina Teixeira', hora: '17:00', canal: 'whatsapp', texto: 'Oi, Beatriz! O fechamento de 10/2026 de Studio Forma Arquitetura Ltda está pronto. Encaminhe ao contador da empresa: vai anexo, já classificado.', anexos: [{ nome: 'Fechamento 10-2026.pdf', tipo: 'fechamento' }], entrega: 'lida' },
+    ],
+  },
 ]
 
 // S05: os itens de exemplo repetiam ids ("m1", "m2") entre conversas; no banco, a mensagem
 // tem id próprio por escritório, então uma conversa sobrescrevia a outra. Prefixo com a conversa.
-for (const c of conversasCrm) for (const i of c.itens) if ('id' in i && /^[a-z]\d+$/.test(i.id)) i.id = `${c.id}-${i.id}`
+for (const c of conversasCrm) for (const i of c.itens) if ('id' in i && i.id && /^[a-z]\d+$/.test(i.id)) i.id = `${c.id}-${i.id}`
 
 /** Cadastro projetado na lateral da conversa (04, 4.2). */
 export const lateralCliente: Record<string, { perfil: string; responsavel: Partial<Record<SetorIntegrante, string>>; outrasEmpresas?: string[]; pendencias: string[]; historico: number; outrosSetores: number }> = {

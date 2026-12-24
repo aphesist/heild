@@ -30,6 +30,12 @@ export function publicarAviso(loja: Pick<Loja, 'lembrar'>, clienteId: string, a:
 
 const areaVisivel = (ctx: Ctx, a: AvisoApp) => (!a.area || ctx.areas.includes(a.area as never) || (a.area === 'guias' && ctx.areas.includes('financeiro'))) && (!a.para?.length || a.para.includes(ctx.pessoa))
 
+/** O dia do divisor acima da mensagem ("15/11 · WhatsApp" vira "15/11"). */
+function diaDaMensagem(itens: ItemConversa[], m: ItemConversa) {
+  const dia = itens.slice(0, itens.indexOf(m)).findLast((i) => i.tipo === 'dia')
+  return dia?.tipo === 'dia' ? dia.texto.split(' · ')[0].toLowerCase() : 'hoje'
+}
+
 /** Avisos da pessoa nesta empresa, os mais novos primeiro (guardados + respostas nas conversas). */
 export function useCentral(ctx: Ctx) {
   const loja = useLoja()
@@ -51,7 +57,7 @@ export function useCentral(ctx: Ctx) {
             titulo: `${i.de === 'auto' ? 'Mensagem automática' : `Resposta de ${quemFala(i, c.setor)}${i.de === 'integrante' ? ' (assistente)' : ''}`} · ${nomeSetor[c.setor] ?? c.setor}`,
             // O texto vai inteiro: a lista mostra tudo (data, prazo e valor) e só o aviso que desce do topo corta.
             corpo: i.texto ?? (i.audio ? 'Mensagem de áudio' : 'Anexo'),
-            quando: `hoje ${i.hora}`,
+            quando: `${diaDaMensagem(c.itens, i)} ${i.hora}`,
             destino: { tela: 'conversa', item: c.setor },
           })),
       )

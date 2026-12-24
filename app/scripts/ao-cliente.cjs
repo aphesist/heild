@@ -488,6 +488,33 @@ function diferenca(m, pessoa, x) {
     const respondeu = await p.evaluate((T) => JSON.parse(localStorage.getItem(T + 'mensagem') ?? '[]').some((m) => m.extras?.item?.de === 'cliente' && /Mando tudo junto de manhã/.test(m.extras.item.texto ?? '')), T)
     ok(respondeu, 'depois que a cobrança sai, o João responde na conversa')
   }])
+  provas.push(['historico', async ({ p, ok, espera, shot, abrir }) => {
+    // O que saiu antes de a demonstração abrir está na lista, com o Financeiro, e o que sai hoje não fica sob a data antiga.
+    const itens = (id) => p.evaluate(([T, id]) => JSON.parse(localStorage.getItem(T + 'mensagem') ?? '[]').filter((m) => m.conversa_id === id).sort((a, b) => a.ordem - b.ordem).map((m) => m.extras.item).map((i) => (i.tipo === 'dia' ? `— ${i.texto}` : i.texto)), [T, id])
+    const cartao = await abrir(CARTOES.aditivo_assinatura)
+    await cartao.getByRole('button', { name: /^Aprovar/ }).click()
+    await espera(1500)
+    const daRita = await itens('cv12')
+    ok(daRita[0] === '— 15/11 · WhatsApp' && daRita[2] === '— Hoje' && /aditivo/.test(daRita[3] ?? ''), `o que o cartão manda hoje entra sob "Hoje", na conversa que já existia (${daRita.length} itens)`)
+    await p.goto(`${base}#/crm/conversas?conversa=cv13`)
+    await p.reload() // fecha a central de aprovações
+    await espera(900)
+    await shot('historico')
+    const lista = p.locator('main')
+    ok(/Sérgio Prates · titular\s*·\s*Financeiro/.test((await lista.innerText()).replace(/\n+/g, ' ')), 'a conversa do Financeiro aparece na lista do CRM')
+    ok(!/financeiro_escritorio/.test(await lista.innerText()), 'com o nome do setor, não o código')
+    await p.goto(`${base}#/crm/conversas?conversa=cv17`)
+    await espera(900)
+    const campo = p.getByPlaceholder(/^Responder Dra\. Lívia por App/)
+    for (const t of ['Ficou alguma dúvida no relatório?', 'Se preferir, ligo amanhã.']) {
+      await campo.fill(t)
+      await p.getByRole('button', { name: 'Enviar', exact: true }).click()
+      await espera(900)
+    }
+    const fio = await itens('cv17')
+    const hoje = fio.indexOf('— Hoje')
+    ok(hoje > 0 && fio.filter((x) => x === '— Hoje').length === 1 && /Ficou alguma dúvida/.test(fio[hoje + 1]) && fio.slice(hoje).some((x) => /ligo amanhã/.test(x)), `a resposta de hoje entra sob "Hoje", uma vez só (${fio.length} itens)`)
+  }])
   provas.push(['recusar', async ({ p, ok, espera, abrir }) => {
     const cartao = await abrir(guia)
     const antes = (await doBanco(p)).mensagens.length

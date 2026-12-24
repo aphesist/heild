@@ -1,5 +1,5 @@
 import type { useLoja } from '@/ambiente/loja'
-import { rotuloSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
+import { nomeDoSetor, type ConversaCrm, type ItemConversa } from '@/dados/crm'
 import { argumentosParaGuardar } from '@/ambiente/cartoes-aprovacao'
 import { banco } from '@/nucleo/banco'
 import { mesmoCnpj } from '@/nucleo/cnpj'
@@ -43,7 +43,7 @@ let seq = 0
 const novo = (p: string) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`
 const marco = (texto: string): ItemConversa => ({ tipo: 'marco', id: novo('x'), hora: horaAgora(), texto })
 const guardado = <T,>(chave: string, padrao: T): T => (banco.obter('registro_tela', chave)?.valor as T | undefined) ?? padrao
-const nomeSetor = (s: SetorIntegrante) => rotuloSetor[s] ?? s
+const nomeSetor = (s: SetorIntegrante) => nomeDoSetor[s] ?? s
 const idDaPessoa = (nome?: string) => (nome ? banco.ler('usuario').find((u) => u.nome === nome)?.id : undefined)
 
 /* ---------- Leitura do estado mais novo (as respostas chegam depois, com a tela em outro lugar) ---------- */

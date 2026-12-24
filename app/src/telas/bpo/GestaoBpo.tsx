@@ -115,7 +115,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
     const rel = relatorioDe(e)
     if (!rel) return false
     const resumo = revisto ?? (rel.extras?.resumo as string | undefined) ?? resumoPadraoEmpresa(e)
-    const envio = aoCliente(e.clienteId, (n) => `Oi, ${n}! O relatório financeiro de outubro de ${e.nome} está pronto. ${resumo}`, { canal: 'app', por: usuario.nome, anexos: [{ nome: 'Relatório financeiro 10-2026.pdf', tipo: 'relatorio', competencia: '10/2026' }] })
+    const envio = aoCliente(e.clienteId, (n) => `Oi, ${n}! O relatório financeiro de outubro de ${e.nome} está pronto. ${resumo}`, { canal: 'app', por: usuario.nome, anexos: [{ nome: 'Relatório financeiro 10-2026.pdf', tipo: 'relatório', competencia: '10/2026' }] })
     if (!(await enviarDireto('bpo.relatorio', { titulo: `Fechar e enviar o relatório de ${e.nome}?`, acao: 'Fechar e enviar', envio }))) return false
     return !!executar(() => {
       const doc = docDe(e) ?? loja.adicionarDocumento({ clienteId: e.clienteId, nome: 'Relatório financeiro 10-2026.pdf', pasta: P.bpo, tipo: 'relatorio', competencia: '10/2026', origem: 'gerado_plataforma', conector: 'a1', tamanho: '312 KB', quando: '18/11/2026', por: 'Gerencial (integrante)', dados: { caixa: brl(e.caixa), pagamentos: String(e.perfil.volume.pagamentos), resumo: resumo ?? resumoPadraoEmpresa(e) } })

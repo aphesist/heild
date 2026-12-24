@@ -265,6 +265,17 @@ const CHAVES_BPO = { alcadaProposta: 'loja:bpo.alcadaProposta', alcadas: 'loja:b
 const valorTela = <T,>(chave: string, padrao: T): T => (banco.obter('registro_tela', chave)?.valor as T | undefined) ?? padrao
 const consulta = (): Consulta => ({ clientes: banco.ler('cliente'), usuarios: banco.ler('usuario'), integrantes: banco.ler('integrante') })
 const menorOrdem = (t: 'tarefa' | 'conversa' | 'documento') => banco.ler(t).reduce((m, r) => Math.min(m, r.ordem ?? 0), 0) - 1
+// Mensagem nova em conversa de outro dia ganha o divisor "Hoje": sem ele, sairia com a data antiga.
+const diaDeHoje: ItemConversa = { tipo: 'dia', id: 'dia-hoje', texto: 'Hoje' }
+const ehHoje = (dia?: string) => /^hoje/i.test(dia ?? '')
+/** Os itens da conversa com o divisor antes da primeira mensagem nova, se o último dia já gravado não é hoje. */
+function comDiaDeHoje(c: ConversaCrm, nova: (item: ItemConversa, i: number) => boolean): ItemConversa[] {
+  const primeira = c.itens.findIndex((item, i) => item.tipo === 'mensagem' && nova(item, i))
+  const dia = primeira < 0 ? -1 : c.itens.slice(0, primeira).findLastIndex((item) => item.tipo === 'dia')
+  const item = c.itens[dia]
+  if (item?.tipo !== 'dia' || ehHoje(item.texto) || nova(item, dia)) return c.itens
+  return c.itens.toSpliced(primeira, 0, diaDeHoje)
+}
 const maiorOrdem = (t: 'notificacao' | 'mensagem' | 'mensagem_integrante') => banco.ler(t).reduce((m, r) => Math.max(m, r.ordem ?? 0), 0) + 1
 const statusDaDecisao = (d: string) => (d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado')
 
@@ -304,8 +315,12 @@ function aplicar(a: Acao): void {
       return
     case 'crmItem': {
       const conversa = banco.obter('conversa', a.conversa)
-      const m = linhaNova('mensagem', itemParaMensagem(a.conversa, a.item, maiorOrdem('mensagem')))
+      const ordem = maiorOrdem('mensagem')
+      const doDia = banco.ler('mensagem').filter((x) => x.conversa_id === a.conversa && (x.extras?.item as ItemConversa | undefined)?.tipo === 'dia').sort((x, y) => (x.ordem ?? 0) - (y.ordem ?? 0)).at(-1)
+      const novoDia = !!conversa && a.item.tipo === 'mensagem' && !!doDia && !ehHoje(doDia.corpo)
+      const m = linhaNova('mensagem', itemParaMensagem(a.conversa, a.item, novoDia ? ordem + 1 : ordem))
       banco.transacao((tx) => {
+        if (novoDia) tx.gravar('mensagem', linhaNova('mensagem', itemParaMensagem(a.conversa, diaDeHoje, ordem)))
         tx.gravar('mensagem', m)
         if (conversa) {
           const tela = (conversa.extras?.tela ?? {}) as Partial<ConversaCrm>
@@ -344,7 +359,7 @@ function aplicar(a: Acao): void {
       const linha = { ...conversaParaModelo(a.conversa, q, pessoa?.id ?? existente?.pessoa_id ?? undefined), ordem: existente?.ordem ?? menorOrdem('conversa') }
       banco.transacao((tx) => {
         tx.gravar('conversa', existente ? { ...existente, ...linha, atualizado_em: agora() } : linhaNova('conversa', linha))
-        a.conversa.itens.forEach((item, i) => {
+        comDiaDeHoje(a.conversa, (item, i) => !tx.obter('mensagem', idDaMensagem(a.conversa.id, item, i + 1))).forEach((item, i) => {
           const nova = itemParaMensagem(a.conversa.id, item, i + 1)
           const antes = tx.obter('mensagem', nova.id)
           tx.gravar('mensagem', antes ? { ...antes, ...nova, atualizado_em: agora() } : linhaNova('mensagem', nova))

@@ -14,7 +14,10 @@
 //   8. todo texto de aviso, evento, fala de integrante ou resposta da demonstração que diz
 //      "enviado", "avisei", "cobrei", "lembrei", "pedi"… fica ao lado do que manda de
 //      verdade (ou do aviso interno, quando é a equipe) ou tem o motivo escrito em
-//      lib/envios-diretos.cjs. Vale para o src/ inteiro, com os dados da demonstração.
+//      lib/envios-diretos.cjs. Vale para o src/ inteiro, com os dados e a semente da demonstração;
+//   9. o que o histórico da demonstração diz que saiu antes de ela abrir aponta a mensagem
+//      (`MENSAGEM_DO_HISTORICO`): ela existe na conversa do cliente, com o dia do histórico,
+//      e o anexo dela existe em Arquivos.
 //
 // Uso: node scripts/regra-ao-cliente.cjs   (roda também em `npm run build`)
 const fs = require('fs')
@@ -22,7 +25,7 @@ const path = require('path')
 const { parseSync } = require('vite')
 const { andar } = require('./lib/inventario-desfazer.cjs')
 const { MANDA, NAO_MANDA } = require('./lib/acoes-cartao.cjs')
-const { ENVIO_DIRETO, DIZEM_ENVIADO } = require('./lib/envios-diretos.cjs')
+const { ENVIO_DIRETO, DIZEM_ENVIADO, MENSAGEM_DO_HISTORICO } = require('./lib/envios-diretos.cjs')
 
 const raiz = path.join(__dirname, '..', 'src')
 const existem = new Map() // ação → onde
@@ -107,7 +110,7 @@ function conferirFalas(arquivo, program, onde) {
       return achou
     }
     if (chama(MANDAM) || (SO_AVISO.test(texto) && chama(AVISAM)) || (arquivo.startsWith('cliente/') && chama(CHEGA_AO_ESCRITORIO))) return
-    const chave = Object.keys(DIZEM_ENVIADO).find((k) => `${arquivo} › ${texto}`.startsWith(k))
+    const chave = [...Object.keys(DIZEM_ENVIADO), ...Object.keys(MENSAGEM_DO_HISTORICO)].find((k) => `${arquivo} › ${texto}`.startsWith(k))
     if (chave) dizem.add(chave)
     else achados.push(`${onde(n)}: “${texto.slice(0, 110)}” diz que algo saiu, e nada é enviado aqui`)
   })
@@ -144,10 +147,11 @@ function ids(e, programa) {
 
 for (const nome of fs.readdirSync(raiz, { recursive: true }).sort()) {
   const arquivo = nome.split(path.sep).join('/')
-  if (!/\.tsx?$/.test(arquivo) || /\.stories\.tsx$/.test(arquivo) || /^(?:lab|nucleo\/semente)\//.test(arquivo)) continue
+  if (!/\.tsx?$/.test(arquivo) || /\.stories\.tsx$/.test(arquivo) || /^(?:lab|nucleo\/semente\/cenarios)\//.test(arquivo)) continue
   const fonte = fs.readFileSync(path.join(raiz, nome), 'utf8')
   const onde = (n) => `src/${arquivo}:${fonte.slice(0, n.start).split('\n').length}`
   if (!/^site\/|Vitrine|(?:^|\/)lab[-.]/.test(arquivo) && DIZ_QUE_MANDOU.test(fonte)) conferirFalas(arquivo, parseSync(arquivo, fonte).program, onde)
+  if (arquivo.startsWith('nucleo/semente/')) continue
   const deTela = !/^(?:cliente|site)\//.test(arquivo) && !/Vitrine/.test(arquivo)
   if (!(deTela && /enviarDireto|mandar\(|mensagemCrm|toast|sucesso:/.test(fonte)) && !/aprovacao|registrar(?:Envio|Executor|EfeitoS04)|executar com aprovação|AcaoS03|AcaoCartao|PayloadCartao|mensagemCrm|useEfeitosCartao/.test(fonte)) continue
   const { program } = parseSync(arquivo, fonte)
@@ -214,6 +218,25 @@ for (const envio of comEnvio) if (!registrados.has(envio)) achados.push(`${exist
 for (const [chave, onde] of registrados) if (!comEnvio.has(chave)) achados.push(`${onde}: registrarEnvio de “${chave}”, que não está entre as que mandam`)
 
 for (const id of Object.keys(ENVIO_DIRETO)) if (!diretos.has(id)) achados.push(`lib/envios-diretos.cjs: “${id}” não existe mais no código`)
+// O histórico da demonstração: cada texto com a mensagem que ele conta.
+const doPassado = new Map()
+andar(parseSync('crm.ts', fs.readFileSync(path.join(raiz, 'dados/crm.ts'), 'utf8')).program, (n) => {
+  const itens = n.type === 'ObjectExpression' ? prop(n, 'itens') : undefined
+  if (itens?.type !== 'ArrayExpression') return
+  let dia = ''
+  for (const i of itens.elements) {
+    if (literal(prop(i, 'tipo')) === 'dia') dia = literal(prop(i, 'texto')).split(' · ')[0].toLowerCase()
+    else if (literal(prop(i, 'tipo')) === 'mensagem') doPassado.set(`${literal(prop(n, 'id'))}-${literal(prop(i, 'id'))}`, { cliente: literal(prop(n, 'clienteId')), dia, de: literal(prop(i, 'de')), anexos: (prop(i, 'anexos')?.elements ?? []).map((a) => literal(prop(a, 'nome'))) })
+  }
+})
+const arquivos = fs.readFileSync(path.join(raiz, 'dados/arquivos.ts'), 'utf8')
+for (const [k, [cliente, id, dia]] of Object.entries(MENSAGEM_DO_HISTORICO)) {
+  const m = doPassado.get(id)
+  if (!dizem.has(k)) achados.push(`lib/envios-diretos.cjs: o histórico “${k}” não existe mais`)
+  else if (!m || m.de === 'cliente' || m.cliente !== cliente) achados.push(`dados/crm.ts: “${k}” diz que algo saiu, e a mensagem ${id} do cliente ${cliente} não existe`)
+  else if (dia && m.dia !== dia) achados.push(`dados/crm.ts: “${k}” é de ${dia}, e a mensagem ${id} está em ${m.dia}`)
+  else for (const nome of m.anexos) if (!arquivos.includes(`'${nome}'`)) achados.push(`dados/arquivos.ts: a mensagem ${id} leva “${nome}”, que não existe em Arquivos`)
+}
 for (const k of Object.keys(DIZEM_ENVIADO)) if (!dizem.has(k)) achados.push(`lib/envios-diretos.cjs: o aviso “${k}” não existe mais ou já manda`)
 
 if (achados.length) {

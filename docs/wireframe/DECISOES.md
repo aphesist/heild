@@ -1859,10 +1859,22 @@ Formato de cada registro:
 - **Escalonamento do lote:** cada passo manda e grava a mensagem (lembrete a quem aprova; substituto, com quem aprova avisado; véspera e vencido ao sócio, com a lista). "Avançar o relógio" mostra a mensagem antes. Quem não tem contato fica de fora, e o registro diz o que falta.
 - **Regra de build:** a `regra-ao-cliente` lê o `src/` inteiro, com os dados da demonstração. Texto de aviso, evento ou fala de integrante com "enviado", "avisei", "cobrei", "lembrei", "notificado", "pedi"… para o build se nada é mandado ali e o motivo não está em `scripts/lib/envios-diretos.cjs`.
 - **Assistente:** o cliente escrito no pedido vale mais que o do seletor; ele mostrava "Para Padaria" e perguntava "Para qual cliente?".
-- **Fica como está:** oito trechos da semente contam envios de antes da demonstração abrir (documentos da admissão da Metalúrgica, link ao Wagner Lima, prévia ao João e o histórico das cobranças) sem a mensagem na conversa. Estão na lista com esse motivo.
+- **Histórico da demonstração:** o que ele diz que saiu antes de a demonstração abrir agora tem a mensagem na conversa, com o dia, o autor e o anexo em Arquivos (decisão abaixo).
 - **Impacto no plano:** nenhum.
 - **Arquivos compartilhados:** `ambiente/loja.tsx`, `efeitos.tsx`, `agente-s02.ts`, `envios-fixos.ts`, `dados/simulacao.ts`, `telas/inicio/roteador.ts`.
 - **Situação:** pedido da coordenação.
+
+#### 2026-12-24 · WF-CRM · O histórico da demonstração tem a mensagem, e a conversa do Financeiro aparece na lista
+
+- **Decisão:** cada texto do histórico que diz que algo foi enviado aponta uma mensagem de verdade. Entraram sete conversas (`cv12` a `cv18`) e duas mensagens na da Helena: boleto da Rita, três avisos ao Sérgio, cobrança firme ao João, prévia da folha do Café Central, link do Conta Azul ao Wagner, relatório da Clínica e fechamento do Studio Forma.
+- **Lista do CRM:** a conversa do setor Financeiro aparece para quem tem acesso ao setor. Antes ficava gravada e escondida: a cobrança saía e sumia da vista. O Financeiro continua fora da triagem e dos destinos de transferência.
+- **Dia certo:** mensagem nova em conversa de outro dia entra sob "Hoje"; no app, o aviso de mensagem antiga mostra o dia dela, e não "hoje".
+- **Uma data só:** a fatura de novembro da Loja Bela Vista vence em 15/11 (contrato, dia 15) em todo lugar; o app, o sino e o chat diziam 16/11, e "amanhã" para a 2ª via que o Financeiro já registrava hoje.
+- **Regra de build:** `MENSAGEM_DO_HISTORICO`, em `scripts/lib/envios-diretos.cjs`, liga o texto à mensagem. Falta da mensagem, dia diferente ou anexo fora de Arquivos para o build.
+- **Sem conversa, por decisão anterior:** o relatório de outubro da Alfa, contratante do BPO, fica só no registro.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `ambiente/loja.tsx`, `nucleo/mapeadores/index.ts`, `dados/{crm,arquivos,financeiro,exemplo,avisos,simulacao}.ts`, `cliente/avisos.tsx`.
+- **Situação:** pedido da coordenação; mostrar o Financeiro na lista é proposta.
 
 #### 2026-12-24 · WF-CRM · Em todo módulo, o cartão mostra a mensagem que vai ao cliente, e só ela sai
 
