@@ -25,6 +25,8 @@ import {
 } from './estado'
 import { plural } from '@/lib/plural'
 import { porcento } from '@/lib/numeros'
+import { useConectorParado } from './pecas'
+import { porQueNaoSai } from './transmissao'
 
 /**
  * O integrante prepara; uma pessoa decide (01, 6.4). Cada cartão da S03 tem id
@@ -169,6 +171,7 @@ export function useEfeitosS03() {
   const loja = useLoja()
   const { usuario } = useSessao()
   const conversa = useConversaS03()
+  const conector = useConectorParado('integra_contador')
 
   return (id: string, decisao: string): boolean => {
     if (!id.startsWith('s03-')) return false
@@ -224,6 +227,13 @@ export function useEfeitosS03() {
       }
       case 'fiscal.transmitir': {
         const decl = d.nome as string
+        // O cartão ficou esperando: confere de novo o que o botão conferiu (outro cartão pode ter transmitido; o conector pode ter caído).
+        const impede = porQueNaoSai(loja.clientes.find((c) => c.id === p.clienteId), d.declId, lerEstado(loja, chaveFiscal(p.clienteId ?? ''), fiscalVazio), conector)
+        if (impede) {
+          loja.registrar(quem, `Aprovou a transmissão do ${decl} ${d.competencia} de ${p.cliente}, e nada saiu: ${impede}`)
+          loja.toastErro(`${decl} de ${p.cliente} não foi transmitido: ${impede}.`)
+          return true
+        }
         const tx = decl === 'EFD-Reinf' ? servicos.reinf.fechar({ documento: d.documento ?? '', competencia: d.competencia }).then((r) => ({ ...r, dados: { recibo: r.dados.recibo, protocolo: r.dados.protocolo } })) : servicos.integraContador.transmitir({ cnpj: d.documento ?? '', declaracao: (['PGDAS-D', 'DCTFWeb', 'DEFIS'].includes(decl) ? decl : 'DCTFWeb') as 'PGDAS-D', competencia: d.competencia, valor: d.valor })
         loja.toast(`Transmitindo ${decl} ${d.competencia} de ${p.cliente}…`)
         tx.then((r) => {
@@ -245,14 +255,13 @@ export function useEfeitosS03() {
       }
       case 'fiscal.lote': {
         const pedidos = (d.itens as { id: string; nome: string; declId: string; valor: number }[]) ?? []
-        // Entre o pedido e a aprovação a conferência pode ter sido reaberta, ou a declaração ter saído pela aba do cliente.
-        const itens = pedidos.filter((it) => {
-          const x = lerEstado(loja, chaveFiscal(it.id), fiscalVazio)
-          return x.conferido && !x.transmitidas[it.declId]
-        })
-        const sairam = pedidos.length - itens.length
+        const conferidos = pedidos.map((it) => ({ ...it, impede: porQueNaoSai(loja.clientes.find((c) => c.id === it.id), it.declId, lerEstado(loja, chaveFiscal(it.id), fiscalVazio), conector) }))
+        const itens = conferidos.filter((it) => !it.impede)
+        const fora = conferidos.filter((it) => it.impede)
+        const quemFicou = `${fora.slice(0, 3).map((it) => `${it.nome} (${it.impede})`).join('; ')}${fora.length > 3 ? ` e mais ${fora.length - 3}` : ''}`
         if (!itens.length) {
-          loja.toastErro('Nada foi transmitido: os clientes do lote já foram transmitidos ou tiveram a conferência reaberta.')
+          loja.registrar(quem, `Aprovou o lote do PGDAS-D 10/2026, e nada saiu: ${quemFicou}`)
+          loja.toastErro(`Nada foi transmitido: ${quemFicou}.`)
           return true
         }
         itens.forEach((it, i) => {
@@ -263,7 +272,7 @@ export function useEfeitosS03() {
         loja.lembrar('s03:fiscal:carteira', {}, (x: Record<string, unknown>) => ({ ...(x ?? {}), loteTransmitido: hojeCurto() }))
         loja.registrar(quem, `Aprovou${sufixo} a transmissão do PGDAS-D 10/2026 em lote: ${plural(itens.length, 'cliente', 'clientes')} (FIS-009)`)
         loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'fiscal', titulo: `${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}`, detalhe: 'os DAS saem pela régua de cada cliente; recibos na pasta de cada um', destino: { modulo: 'painel', aba: 'fiscal', cliente: null } })
-        loja.toast(`${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}. Os DAS saem pela régua de cada cliente.${sairam ? ` ${plural(sairam, 'cliente ficou', 'clientes ficaram')} de fora: já transmitido ou com a conferência reaberta.` : ''}`)
+        loja.toast(`${plural(itens.length, 'PGDAS-D transmitido', 'PGDAS-D transmitidos')}. Os DAS saem pela régua de cada cliente.${fora.length ? ` De fora: ${quemFicou}.` : ''}`)
         return true
       }
       case 'fiscal.guia.enviar': {

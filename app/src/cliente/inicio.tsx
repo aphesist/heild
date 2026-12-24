@@ -108,8 +108,8 @@ export function Inicio({ ctx, pessoa }: { ctx: Ctx; pessoa: PessoaApp }) {
         <Bloco titulo={`Implantação: ${implantacao.filter((i) => i.enviado).length} de ${plural(implantacao.length, 'item enviado', 'itens enviados')}`}>
           <Progresso valor={implantacao.filter((i) => i.enviado).length} total={implantacao.length} rotulo="Itens da implantação enviados" />
           <ul className="flex flex-col gap-1 text-xs">
-            {implantacao.map((i) => (
-              <li key={i.item} className="flex items-center gap-1.5">
+            {implantacao.map((i, k) => (
+              <li key={`${k}-${i.item}`} className="flex items-center gap-1.5">
                 {i.enviado ? <CheckCircleIcon className="text-success size-3.5 shrink-0" weight="fill" /> : <span className="border-muted-foreground size-3.5 shrink-0 rounded-full border" aria-hidden />}
                 <span className={i.enviado ? 'text-muted-foreground' : ''}>{i.item}</span>
               </li>

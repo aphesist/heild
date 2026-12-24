@@ -8,7 +8,7 @@
 // celular de 390 px e tema escuro. Termina restaurando a demonstração.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s08-bpo.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

@@ -61,7 +61,7 @@ export interface Consulta {
 
 const regimeModelo: Record<ClienteTela['regime'], Regime> = { 'Simples Nacional': 'simples', 'Lucro Presumido': 'presumido', 'Lucro Real': 'real', MEI: 'mei', 'Pessoa física': 'pf' }
 const regimeTela = Object.fromEntries(Object.entries(regimeModelo).map(([k, v]) => [v, k])) as Record<Regime, ClienteTela['regime']>
-const cicloModelo = { ativo: 'ativo', implantacao: 'em_implantacao', saida: 'em_saida' } as const
+const cicloModelo = { proposta: 'proposta', ativo: 'ativo', implantacao: 'em_implantacao', saida: 'em_saida', encerrado: 'encerrado' } as const
 
 export function clienteParaModelo(c: ClienteTela, ficha?: FichaCliente): SemRegistro<Cliente> {
   return {
@@ -78,8 +78,21 @@ export function clienteParaModelo(c: ClienteTela, ficha?: FichaCliente): SemRegi
   }
 }
 
+const SITUACAO_NA_TELA: Partial<Record<Cliente['estado_ciclo'], ClienteTela['situacao']>> = {
+  prospect: 'proposta',
+  proposta: 'proposta',
+  aceito: 'proposta',
+  em_implantacao: 'implantacao',
+  em_saida: 'saida',
+  em_baixa: 'saida',
+  inativo: 'encerrado',
+  encerrado: 'encerrado',
+  arquivado: 'encerrado',
+  eliminado: 'encerrado',
+}
+
 export function clienteParaTela(c: Cliente): ClienteTela {
-  const situacao = c.estado_ciclo === 'em_implantacao' ? 'implantacao' : c.estado_ciclo === 'em_saida' ? 'saida' : 'ativo'
+  const situacao = SITUACAO_NA_TELA[c.estado_ciclo] ?? 'ativo'
   return { id: c.id, codigo: c.codigo, nome: c.nome, documento: c.documento, regime: regimeTela[c.regime] ?? 'Simples Nacional', situacao, ...(c.extras?.servicos_definidos ? { servicos: c.servicos_contratados as ('contabil' | 'bpo')[] } : {}) }
 }
 

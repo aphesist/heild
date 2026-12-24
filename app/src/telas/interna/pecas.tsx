@@ -148,8 +148,8 @@ export function ListaAnexos({ m }: { m: MensagemInterna }) {
   if (!anexos.length) return null
   return (
     <div className="flex flex-wrap gap-2">
-      {anexos.map((a) => (
-        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex max-w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
+      {anexos.map((a, i) => (
+        <button key={`${i}-${a.nome}`} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex max-w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
           <PaperclipIcon className="text-muted-foreground size-3.5 shrink-0" />
           <span className="max-w-48 truncate font-medium">{a.nome}</span>
           <span className="text-muted-foreground shrink-0 whitespace-nowrap">{a.tamanho}</span>
@@ -665,8 +665,8 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
       )}
       {arquivos.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {arquivos.map((f) => (
-            <span key={f.name} className="bg-sunken flex items-center gap-1.5 rounded-full py-1 pr-1 pl-3 text-xs">
+          {arquivos.map((f, i) => (
+            <span key={`${i}-${f.name}`} className="bg-sunken flex items-center gap-1.5 rounded-full py-1 pr-1 pl-3 text-xs">
               <PaperclipIcon className="size-3" /> <span className="max-w-40 truncate">{f.name}</span>
               <button type="button" aria-label={`Tirar ${f.name}`} className="hover:bg-raised cursor-pointer rounded-full p-0.5" onClick={() => setArquivos((x) => x.filter((y) => y !== f))}>
                 <XIcon className="size-3" />

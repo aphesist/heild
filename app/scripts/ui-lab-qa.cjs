@@ -32,7 +32,8 @@
 // Prints: <pasta>/<componente>/<estado>__<itens>__<texto>__<tamanho>__<tema>__<largura>.png
 //         <pasta>/telas/<rota>/<variante>__<largura>.png
 // Relatório: <pasta>/ui-lab-qa.json e <pasta>/resumo.md.
-const { chromium } = require('playwright')
+const { chromium, vigiar, avisosDoReact, semResumo } = require('./lib/navegador.cjs')
+semResumo()
 const fs = require('fs')
 const path = require('path')
 const { detectar, regras } = require('./lib/detector.cjs')
@@ -343,7 +344,7 @@ async function frenteLab(navegador) {
     larguras.map(async (largura) => {
       const { ctx, p } = await novoContexto(navegador, largura)
       const erros = []
-      p.on('pageerror', (e) => erros.push(e.message))
+      vigiar(p, erros)
       await p.goto(base + '#/lab/ui?isolado=1')
       await p.waitForFunction(() => Array.isArray(window.__fichasLab), null, { timeout: 60000 })
       for (const c of porLargura[largura]) {
@@ -376,7 +377,7 @@ async function frenteLab(navegador) {
         const arquivo = path.join(pasta, c.ficha, nome)
         await fotografar(p, arquivo, largura)
         for (const a of achados) resultado.lab.achados.push({ ficha: c.ficha, ...c, print: path.relative(pasta, arquivo), ...a })
-        if (erros.length) resultado.errosDePagina.push({ ficha: c.ficha, hash, erros: [...new Set(erros)].slice(0, 5) })
+        if (erros.length) resultado.errosDePagina.push({ ficha: c.ficha, hash, largura, erros: [...new Set(erros)].slice(0, 5) })
         resultado.lab.casos++
         if (++feitos % 50 === 0) console.log(`  Lab: ${feitos}/${total}`)
       }
@@ -427,7 +428,7 @@ async function frenteTelas(navegador) {
         const [tipo, cenario, modo] = variante.split(':')
         const { ctx, p } = await novoContexto(navegador, largura, variante === 'escuro' || modo === 'escuro' ? { colorScheme: 'dark' } : {})
         const erros = []
-        p.on('pageerror', (e) => erros.push(e.message))
+        vigiar(p, erros)
         if (tipo === 'cen') await p.addInitScript(naoGuardarCenario)
         let contexto = null
         try {
@@ -519,7 +520,7 @@ async function frenteTelas(navegador) {
 
 /* ---------- Frente 3: os widgets reais com os cenários de dados ---------- */
 
-const PESO = { sobreposicao: 4, 'conversa-no-topo': 4, 'corpo-sem-linha': 4, 'dado-some': 4, 'lista-sem-teto': 3, 'dado-cru': 4, plural: 2, 'botao-editar': 2, 'corte-livre': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'corte-esconde-dado': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
+const PESO = { sobreposicao: 4, 'conversa-no-topo': 4, 'corpo-sem-linha': 4, 'dado-some': 4, 'lista-sem-teto': 3, 'casas-demais': 3, 'dado-cru': 4, plural: 2, 'botao-editar': 2, 'corte-livre': 4, 'colunas-desalinhadas': 4, 'fora-do-card': 4, 'corte-esconde-dado': 4, 'rolagem-lateral': 3, 'texto-espremido': 3, 'rolagem-sem-esmaecido': 3, 'texto-cortado': 2, vao: 2, toque: 1, contraste: 1, erro: 5 }
 
 async function frenteWidgets(navegador) {
   const { ctx, p } = await novoContexto(navegador, 1440)
@@ -637,7 +638,7 @@ async function frenteWidgets(navegador) {
       const abrir = async () => {
         if (s) await s.ctx.close().catch(() => {})
         s = { ...(await novoContexto(navegador, largura)), erros: [] }
-        s.p.on('pageerror', (e) => s.erros.push(e.message))
+        vigiar(s.p, s.erros)
         await s.p.goto(base + '#/lab/ui/widget?isolado=1')
         await s.p.waitForFunction(() => Array.isArray(window.__widgetsLab), null, { timeout: 60000 })
         desdeRecarga = 0
@@ -713,7 +714,7 @@ function resumo() {
           '',
         ]
       : []),
-    `Erros de página (JavaScript): ${resultado.errosDePagina.length}. Casos sem medir: ${(telas.naoMedidas ?? []).length}.`,
+    `Casos com erro de página ou de console: ${resultado.errosDePagina.length}. Casos sem medir: ${(telas.naoMedidas ?? []).length}.`,
   ].join('\n')
 }
 
@@ -758,6 +759,18 @@ function resumo() {
   const naoMedidas = resultado.telas.naoMedidas ?? []
   if (naoMedidas.length) {
     console.error(`\nFALHA: o app do cliente não abriu e ${naoMedidas.length} ${naoMedidas.length === 1 ? 'caso ficou' : 'casos ficaram'} sem medir:\n${naoMedidas.map((x) => '  ' + x).join('\n')}`)
+    process.exitCode = 1
+  }
+  if (resultado.errosDePagina.length) {
+    const porTexto = new Map()
+    for (const x of resultado.errosDePagina) for (const e of x.erros) porTexto.set(e, [...(porTexto.get(e) ?? []), `${x.rota ?? x.hash ?? '?'} · ${x.variante ?? ''} · ${x.largura ?? ''}`])
+    console.error(`\nFALHA: erro de página ou de console em ${resultado.errosDePagina.length} ${resultado.errosDePagina.length === 1 ? 'caso' : 'casos'}:`)
+    for (const [e, onde] of [...porTexto].slice(0, 30)) console.error(`  ${onde.length} × ${e}\n      ${onde.slice(0, 3).join(' | ')}`)
+    process.exitCode = 1
+  }
+  // Sem o React em modo de desenvolvimento, "0 erros de console" não quer dizer nada: chave repetida não avisa.
+  if (!somenteResumo && !avisosDoReact()) {
+    console.error('\nFALHA: build de produção. Os avisos do React não aparecem nele: rode num build de desenvolvimento (ver scripts/lib/navegador.cjs) ou no servidor de desenvolvimento.')
     process.exitCode = 1
   }
   if (escreverDoc) {

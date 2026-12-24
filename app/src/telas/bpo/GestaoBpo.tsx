@@ -8,7 +8,7 @@ import { BarraUso } from '@/components/compostos/blocos'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { P } from '@/dados/arquivos'
 import { tributacaoServico } from '@/dados/financeiro'
 import { custoHora as custoEscritorio, custoHoraPacoteBpo } from '@/dados/timesheet'
@@ -172,8 +172,8 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
             <ListaRolavel className="max-h-40">
             <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
               {e.perfil.sla.desvios.length === 0 && <li>sem desvios no mês</li>}
-              {e.perfil.sla.desvios.map((d) => (
-                <li key={d.texto}>
+              {e.perfil.sla.desvios.map((d, i) => (
+                <li key={`${i}-${d.texto}`}>
                   desvio {d.de === 'bpo' ? 'do BPO' : 'do cliente'}: {d.texto}
                 </li>
               ))}
@@ -338,7 +338,7 @@ function RevisarSla({ e, gestor, onFechar }: { e: EmpresaVista; gestor: boolean;
       {desvios.length === 0 && <p className="text-muted-foreground text-sm">Sem desvios no mês.</p>}
       <ul className="flex flex-col gap-3" aria-label="Desvios do mês">
         {desvios.map((d, i) => (
-          <li key={d.texto} className="flex flex-col gap-1.5 text-sm">
+          <li key={`${i}-${d.texto}`} className="flex flex-col gap-1.5 text-sm">
             <span>{d.texto}</span>
             {gestor ? (
               <Segmentado
@@ -537,10 +537,10 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
 
 /** Gaveta de contestação do extrato de volume (unidade, quantidade e motivo). */
 export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo: string; v: BpoVolume; onFechar: () => void; aoRegistrar: (c: { unidade: string; quantidade: number; motivo: string }) => boolean | undefined }) {
-  const [r, setR] = useState({ unidade: v.itens[0]?.unidade ?? 'lançamentos', quantidade: '10', motivo: '' })
+  const [r, setR] = useState({ unidade: v.itens[0]?.unidade ?? 'lançamentos', quantidade: 10 as number | null, motivo: '' })
   const max = v.itens.find((i) => i.unidade === r.unidade)?.quantidade ?? 0
-  const q = Number(r.quantidade)
-  const erroQ = !(q > 0) ? 'Informe quantos.' : q > max ? `O extrato tem ${max}.` : undefined
+  const q = r.quantidade
+  const erroQ = !q ? 'Informe quantos.' : q > max ? `O extrato tem ${comMilhar(max)}.` : undefined
   return (
     <GavetaFormulario
       aberta
@@ -550,12 +550,12 @@ export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo
       acao="Registrar contestação"
       acaoDesabilitada={!!erroQ || !r.motivo.trim()}
       onAcao={() => {
-        if (aoRegistrar({ unidade: r.unidade, quantidade: q, motivo: r.motivo.trim() })) onFechar()
+        if (q && aoRegistrar({ unidade: r.unidade, quantidade: q, motivo: r.motivo.trim() })) onFechar()
       }}
     >
       <Campo rotulo="Item do extrato">{(id) => <CampoEscolha id={id} valor={r.unidade} onMudar={(x) => setR((y) => ({ ...y, unidade: x }))} opcoes={v.itens.map((i) => ({ valor: i.unidade, rotulo: `${i.unidade} (${comMilhar(i.quantidade)})` }))} />}</Campo>
       <Campo rotulo="Quantos contestar" erro={erroQ}>
-        {(id) => <CampoTexto id={id} tipo="number" min={1} valor={r.quantidade} onMudar={(x) => setR((y) => ({ ...y, quantidade: x }))} />}
+        {(id) => <CampoNumero id={id} tipo="quantidade" min={1} fracao={!Number.isInteger(max)} valor={r.quantidade} onMudar={(x) => setR((y) => ({ ...y, quantidade: x }))} />}
       </Campo>
       <Campo rotulo="Motivo">{(id) => <CampoTexto id={id} valor={r.motivo} onMudar={(x) => setR((y) => ({ ...y, motivo: x }))} placeholder="Ex.: dez lançamentos duplicados no ERP" />}</Campo>
       <Falta itens={[!!erroQ && 'a quantidade', !r.motivo.trim() && 'o motivo']} />
@@ -959,8 +959,8 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
               <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${comMilhar(Math.round(capSemanal))} h).`}>Carga por semana</TituloBloco>
               <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${comMilhar(s.total)} h`).join('; ')}; capacidade ${comMilhar(Math.round(capSemanal))} h`}>
                 <span className="border-destructive/60 pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${(capSemanal / maxSemana) * 100 * 0.78 + 18}px` }} aria-hidden />
-                {semanas.map((s) => (
-                  <div key={s.rotulo} className="flex flex-1 flex-col items-center gap-1">
+                {semanas.map((s, k) => (
+                  <div key={`${k}-${s.rotulo}`} className="flex flex-1 flex-col items-center gap-1">
                     <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{comMilhar(s.total)} h</span>
                     <span className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(s.total / maxSemana) * 78}px` }}>
                       {pessoas.map((p, i) => (
@@ -1048,8 +1048,8 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
               <TituloBloco descricao="GES-056: o que os integrantes fizeram, pela duração padrão de cada atividade. Série separada: não entra no custo nem na margem.">Horas poupadas pelos integrantes</TituloBloco>
               <span className="text-2xl font-light tabular-nums">{comMilhar(poupadas.horas)} h</span>
               <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
-                {poupadas.linhas.map((l) => (
-                  <li key={l.rotulo} className="flex gap-2">
+                {poupadas.linhas.map((l, i) => (
+                  <li key={`${i}-${l.rotulo}`} className="flex gap-2">
                     <span className="flex-1">{semQuebrarCodigo(l.rotulo)}</span>
                     <span className="shrink-0 tabular-nums">
                       {comMilhar(l.n)} × {comMilhar(l.min)} min

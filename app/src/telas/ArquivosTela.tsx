@@ -36,6 +36,7 @@ const igual = (a: string[], b: string[]) => a.length === b.length && a.every((x,
 const comeca = (a: string[], prefixo: string[]) => prefixo.every((x, i) => a[i] === x)
 const dataDe = (q: string) => {
   const m = q.match(/(\d{2})\/(\d{2})(?:\/(\d{4}))?/)
+  // numero: data virando chave de ordem
   return m ? Number(`${m[3] ?? '2026'}${m[2]}${m[1]}`) : q === 'hoje' ? 99999999 : 0
 }
 

@@ -7,7 +7,7 @@ import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { SeloDemonstracao, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, Passos } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, Passos } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BpoPerfil } from '@/nucleo/modelo/entidades'
@@ -153,8 +153,8 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
   const nav = useNavegacao()
   const { usuario } = useSessao()
   const x = extrasS08a(perfil)
-  const [r, setR] = useState({ faixa: x.contrato?.faixa ?? faixas[1].valor, mensalidade: String(x.contrato?.mensalidade ?? (perfil.honorario || faixas[1].sugestao)), assinadas: x.contrato?.alcadas_assinadas ?? false })
-  const erro = !(Number(r.mensalidade) > 0) ? 'Informe a mensalidade.' : undefined
+  const [r, setR] = useState({ faixa: x.contrato?.faixa ?? faixas[1].valor, mensalidade: (x.contrato?.mensalidade ?? (perfil.honorario || faixas[1].sugestao)) as number | null, assinadas: x.contrato?.alcadas_assinadas ?? false })
+  const erro = !r.mensalidade ? 'Informe a mensalidade.' : undefined
   if (feito && x.contrato) return <Feito>{`Item BPO no contrato: ${x.contrato.faixa}, ${brl(x.contrato.mensalidade)} por mês${x.contrato.alcadas_assinadas ? ', alçadas assinadas' : ''}.`}</Feito>
   if (!pode) return <p className="text-muted-foreground text-xs">O Gestor do BPO grava o item no contrato com o sócio.</p>
   return (
@@ -165,13 +165,13 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
             <CampoEscolha
               id={id}
               valor={r.faixa}
-              onMudar={(v) => setR((s) => ({ ...s, faixa: v, mensalidade: String(faixas.find((f) => f.valor === v)?.sugestao ?? s.mensalidade) }))}
+              onMudar={(v) => setR((s) => ({ ...s, faixa: v, mensalidade: faixas.find((f) => f.valor === v)?.sugestao ?? s.mensalidade }))}
               opcoes={faixas.map((f) => ({ valor: f.valor, rotulo: f.valor }))}
             />
           )}
         </Campo>
         <Campo rotulo="Mensalidade do BPO (R$)" erro={erro}>
-          {(id) => <CampoTexto id={id} tipo="number" valor={r.mensalidade} onMudar={(v) => setR((s) => ({ ...s, mensalidade: v }))} />}
+          {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Mensalidade" valor={r.mensalidade} onMudar={(v) => setR((s) => ({ ...s, mensalidade: v }))} />}
         </Campo>
       </div>
       <label className="flex cursor-pointer items-center gap-2 text-xs">
@@ -184,7 +184,8 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
           disabled={!!erro}
           onClick={() => {
             const f = faixas.find((v) => v.valor === r.faixa) ?? faixas[1]
-            const mensalidade = Number(r.mensalidade)
+            const mensalidade = r.mensalidade
+            if (!mensalidade) return
             gravarS08a(perfil.id, (s) => ({ ...s, contrato: { faixa: r.faixa, mensalidade, alcadas_assinadas: r.assinadas, por: usuario.nome, em: agoraBpo() } }), {}, { ferramenta: 'bpo.onboarding', texto: `Item BPO gravado no contrato (${r.faixa}, ${brl(mensalidade)})` })
             onConcluir(`${r.faixa}, ${brl(mensalidade)}`, { honorario: mensalidade, volume: { ...perfil.volume, faixa: r.faixa, limite: f.limite } })
           }}
@@ -262,7 +263,7 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
   const trabalhando = useTrabalhandoS08a('preparar_convite', perfil.cliente_id)
   const contatos = e?.ficha?.contatos ?? []
   const [escolhidos, setEscolhidos] = useState<string[]>(() => contatos.filter((c) => (c.alcadaPagamento ?? 0) > 0).map((c) => c.nome))
-  const [novo, setNovo] = useState({ nome: '', papel: 'Sócio', alcada: '20000' })
+  const [novo, setNovo] = useState({ nome: '', papel: 'Sócio', alcada: 20_000 as number | null })
   const [extras, setExtras] = useState<ConviteApp[]>([])
   const convites = x.convites ?? []
   const enviados = convites.filter((c) => c.situacao === 'enviado' || c.situacao === 'aceito')
@@ -278,8 +279,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
       {enviados.length > 0 ? (
         <>
           <ul className="flex flex-col gap-1 text-xs">
-            {enviados.map((c) => (
-              <li key={c.nome} className="flex items-center gap-2">
+            {enviados.map((c, i) => (
+              <li key={`${i}-${c.nome}`} className="flex items-center gap-2">
                 <span className="flex-1">
                   {c.nome} · {c.papel} · aprova até {brl(c.alcada)}
                 </span>
@@ -322,8 +323,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
           <p className="text-muted-foreground text-xs">Quem entra no app com alçada de pagamento (vem da ficha do cliente). O integrante prepara a mensagem; uma pessoa aprova antes de sair.</p>
           {contatos.length > 0 && (
             <ul className="flex flex-col gap-1" aria-label="Pessoas do cliente para o convite">
-              {contatos.map((c) => (
-                <li key={c.nome}>
+              {contatos.map((c, i) => (
+                <li key={`${i}-${c.nome}`}>
                   <label className="flex cursor-pointer items-center gap-2 text-xs">
                     <input type="checkbox" className="accent-foreground size-4" checked={escolhidos.includes(c.nome)} onChange={(ev) => setEscolhidos((v) => (ev.target.checked ? [...v, c.nome] : v.filter((n) => n !== c.nome)))} aria-label={`Convidar ${c.nome}`} />
                     <span className="flex-1">
@@ -335,8 +336,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
               ))}
             </ul>
           )}
-          {extras.map((c) => (
-            <p key={c.nome} className="text-xs">
+          {extras.map((c, i) => (
+            <p key={`${i}-${c.nome}`} className="text-xs">
               {c.nome} · {c.papel} · até {brl(c.alcada)}
             </p>
           ))}
@@ -344,15 +345,17 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
             <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_auto] items-end gap-2">
               <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={novo.nome} onMudar={(v) => setNovo((s) => ({ ...s, nome: v }))} />}</Campo>
               <Campo rotulo="Papel">{(id) => <CampoEscolha id={id} valor={novo.papel} onMudar={(v) => setNovo((s) => ({ ...s, papel: v }))} opcoes={['Sócio', 'Financeiro'].map((v) => ({ valor: v, rotulo: v }))} />}</Campo>
-              <Campo rotulo="Alçada (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={novo.alcada} onMudar={(v) => setNovo((s) => ({ ...s, alcada: v }))} />}</Campo>
+              <Campo rotulo="Alçada (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" nome="Alçada" valor={novo.alcada} onMudar={(v) => setNovo((s) => ({ ...s, alcada: v }))} />}</Campo>
               <Button
                 size="sm"
                 variant="outline"
                 className="mb-0.5 rounded-full"
-                disabled={!novo.nome.trim()}
+                disabled={!novo.nome.trim() || novo.alcada === null}
                 onClick={() => {
-                  setExtras((v) => [...v, { nome: novo.nome.trim(), papel: novo.papel, alcada: Number(novo.alcada) || 0, situacao: 'preparado' }])
-                  setNovo({ nome: '', papel: 'Financeiro', alcada: '3000' })
+                  const alcada = novo.alcada
+                  if (alcada === null) return
+                  setExtras((v) => [...v, { nome: novo.nome.trim(), papel: novo.papel, alcada, situacao: 'preparado' }])
+                  setNovo({ nome: '', papel: 'Financeiro', alcada: 3000 })
                 }}
               >
                 Incluir
@@ -511,8 +514,8 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
           <span className="text-sm">
             {c.iguais} de {plural(c.preparadas, 'igual', 'iguais')} · o cliente pagou {c.pagas_pelo_cliente}
           </span>
-          {c.divergencias.map((d) => (
-            <span key={d} className="flex items-start gap-1.5">
+          {c.divergencias.map((d, i) => (
+            <span key={`${i}-${d}`} className="flex items-start gap-1.5">
               <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" /> {d}
             </span>
           ))}

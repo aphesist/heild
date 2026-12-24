@@ -1,7 +1,7 @@
 // Teste de ponta a ponta da S03 (Painel B: Fiscal, Contábil, Consultoria).
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s03-painel-b.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

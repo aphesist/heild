@@ -208,8 +208,8 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
             ) : (
               <span className="whitespace-pre-line">{m.texto}</span>
             )}
-            {m.anexos?.map((a) => (
-              <span key={a.nome} className="mt-1 flex items-center gap-1 text-xs opacity-80">
+            {m.anexos?.map((a, i) => (
+              <span key={`${i}-${a.nome}`} className="mt-1 flex items-center gap-1 text-xs opacity-80">
                 <PaperclipIcon className="size-3" /> {a.nome}
               </span>
             ))}
@@ -312,8 +312,8 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
       {anexar && (
         <Folha titulo="Anexar" onFechar={() => setAnexar(false)}>
           {pend.length > 0 && <p className="text-muted-foreground text-xs">Se o arquivo for o que o escritório pediu, a pendência baixa sozinha.</p>}
-          {[...pend.flatMap((t) => (defDoItem(t).amostras ?? []).filter((a) => a.legivel !== false).map((a) => ({ nome: a.nome, para: oQueMandar(t) }))), { nome: 'foto-documento.jpg', para: '' }, { nome: 'comprovante.pdf', para: '' }].map((a) => (
-            <button key={a.nome} type="button" onClick={() => anexarArquivo(a.nome)} className="bg-sunken flex cursor-pointer flex-col rounded-md px-3 py-2 text-left text-sm">
+          {[...pend.flatMap((t) => (defDoItem(t).amostras ?? []).filter((a) => a.legivel !== false).map((a) => ({ nome: a.nome, para: oQueMandar(t) }))), { nome: 'foto-documento.jpg', para: '' }, { nome: 'comprovante.pdf', para: '' }].map((a, i) => (
+            <button key={`${i}-${a.nome}`} type="button" onClick={() => anexarArquivo(a.nome)} className="bg-sunken flex cursor-pointer flex-col rounded-md px-3 py-2 text-left text-sm">
               {a.nome}
               {a.para && <span className="text-muted-foreground text-xs">casa com: {a.para}</span>}
             </button>

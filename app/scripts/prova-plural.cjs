@@ -2,7 +2,7 @@
 // que tem de deixar passar, no texto corrido e no número com a legenda em elementos vizinhos.
 //
 // Uso: node scripts/prova-plural.cjs
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { detectar } = require('./lib/detector.cjs')
 const { singulares } = require('./lib/singulares.cjs')
 

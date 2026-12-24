@@ -371,6 +371,7 @@ export function iniciarFluxo(f: FluxoAtendimento, ctx: CtxFluxo): PassoFluxo {
 export function opcaoDoTexto(b: Extract<BlocoFluxo, { tipo: 'menu' }>, texto: string): number | null {
   const t = semAcento(texto).replace(/[.!)]+$/, '')
   if (/^\d{1,2}$/.test(t)) {
+    // numero: só dígitos, conferido na linha de cima
     const n = Number(t)
     return n >= 1 && n <= b.opcoes.length + 1 ? n - 1 : null
   }

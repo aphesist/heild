@@ -92,7 +92,7 @@ No celular o arrasto não existe de propósito: o toque longo brigaria com a rol
 - se Esc fecha e devolve o foco;
 - se há erro no console.
 
-Rodada final (onda 2, com hora, limpar na data e cor livre): 258 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit. Depois, uma varredura de todos os campos de número achou que, dentro de uma gaveta, o foco abria em "Menos 1" e não no campo; o foco agora abre no que se edita (`foco.ts`), em qualquer lugar, e a `prova-numeros.cjs` confere.
+Rodada final (onda 2, com hora, limpar na data e cor livre): 258 casos, nenhuma falha. A rodada anterior achou que a folha de baixo não devolvia o foco ao valor, o que foi corrigido no kit. Depois, uma varredura de todos os campos de número achou que, dentro de uma gaveta, o foco abria em "Menos 1" e não no campo; o foco agora abre no que se edita (`foco.ts`), em qualquer lugar, e a `prova-numeros.cjs` confere. Na escolha de vários itens sem busca, o foco abre no "Pronto". O número editado no lugar segue a mesma leitura do `CampoNumero`: o que não dá para ler, ou passa da faixa, não grava e diz por quê.
 
 ### Editar, desfazer, sair e voltar (telas reais)
 

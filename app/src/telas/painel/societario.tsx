@@ -204,11 +204,11 @@ function PessoasDoCliente({ t }: { t: TamanhoWidget }) {
   return (
     <div className="flex flex-col gap-2">
       <ul className={cn('divide-border/70 grid divide-y', t === 'XL' && 'grid-cols-2 gap-x-6 divide-y-0')}>
-        {contatos.map((p) => {
+        {contatos.map((p, i) => {
           const app = appAcessos.find((a) => a.pessoa === p.nome)
           return (
             <Linha
-              key={p.nome}
+              key={`${i}-${p.nome}`}
               className="py-2 first:pt-0"
               inicio={
                 <span className="bg-sunken text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium">

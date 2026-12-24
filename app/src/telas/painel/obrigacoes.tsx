@@ -688,8 +688,8 @@ function Prerequisitos({ tamanho }: { tamanho: TamanhoWidget }) {
         </li>
       ))}
       {tamanho !== 'M' &&
-        fixos.map((p) => (
-          <li key={p.item} className="flex items-center gap-2 text-sm">
+        fixos.map((p, i) => (
+          <li key={`${i}-${p.item}`} className="flex items-center gap-2 text-sm">
             <ChecksIcon className="text-success size-4 shrink-0" />
             <TextoLinha className="flex-1">{p.item}</TextoLinha>
             <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{p.detalhe}</TextoLinha>
@@ -988,6 +988,7 @@ function SemanaCarteira() {
       </div>
       <Tabela colunas={[{ rotulo: 'Cliente' }, ...nomes.map((n) => ({ rotulo: n, centro: true }))]} minimo={Math.max(520, 160 + nomes.length * 86)}>
         {clientes.map((c) => (
+          // chave: os nomes vêm de um Set
           <tr key={c}>
             <td className="py-1.5 pr-2 whitespace-nowrap">{c}</td>
             {nomes.map((n) => {

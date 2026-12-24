@@ -75,8 +75,8 @@ export function CodigosRecuperacao({ codigos }: { codigos: string[] }) {
   return (
     <div className="bg-sunken/60 flex min-w-0 flex-col gap-2 rounded-lg p-3">
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-1" data-codigos-recuperacao>
-        {codigos.map((c) => (
-          <li key={c} className="font-mono text-sm tabular-nums">
+        {codigos.map((c, i) => (
+          <li key={`${i}-${c}`} className="font-mono text-sm tabular-nums">
             {c}
           </li>
         ))}

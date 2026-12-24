@@ -256,8 +256,8 @@ export function IntegrantesTela() {
         <Caixa>
           <TituloBloco descricao="Criados por cada pessoa no Time. Novos ficam 14 dias em observação: o que fariam sozinhos vira cartão.">Criados pelas pessoas</TituloBloco>
           <ul className="flex flex-col gap-2 text-sm">
-            {criadosPorUsuarios.map((c) => (
-              <li key={c.nome} className="flex flex-wrap items-center gap-3">
+            {criadosPorUsuarios.map((c, i) => (
+              <li key={`${i}-${c.nome}`} className="flex flex-wrap items-center gap-3">
                 <span className="min-w-0 grow basis-40">
                   {c.nome}{' '}
                   <span className="text-muted-foreground">

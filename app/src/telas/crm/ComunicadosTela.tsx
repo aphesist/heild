@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { comunicados as iniciais, reguas as reguasIniciais, segmentoExemplo as seg, type Comunicado, type Regua } from '@/dados/crm'
 import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
@@ -132,7 +132,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                 </div>
                 <ol className="flex flex-wrap items-center gap-1 text-xs">
                   {r.etapas.map((e, i) => (
-                    <li key={e} className="flex items-center gap-1">
+                    <li key={`${i}-${e}`} className="flex items-center gap-1">
                       <span className="bg-sunken rounded-full px-2 py-0.5">{e}</span>
                       {i < r.etapas.length - 1 && <span className="text-muted-foreground">→</span>}
                     </li>
@@ -204,7 +204,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
         <p className="text-muted-foreground -mt-1 text-xs">Dia relativo ao gatilho (negativo = antes do vencimento).</p>
         {etapas.map((e, i) => (
           <div key={i} className="bg-sunken/60 grid grid-cols-[4.5rem_1fr_auto] items-start gap-2 rounded-md p-2.5 sm:grid-cols-[4.5rem_1fr_1fr_auto]">
-            <CampoTexto tipo="number" valor={String(e.dia)} onMudar={(v) => set(i, { dia: Number(v) || 0 })} className="tabular-nums" />
+            <CampoNumero solto aria-label={`Dia da etapa ${i + 1}`} tipo="dias" min={-365} max={365} valor={e.dia} onMudar={(v) => v !== null && set(i, { dia: v })} />
             <CampoTexto valor={e.descricao} onMudar={(v) => set(i, { descricao: v })} placeholder="o que diz" />
             <span className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-1 sm:col-start-3">
               <CampoEscolha valor={e.para} onMudar={(v) => set(i, { para: v })} opcoes={['pessoa com o assunto', 'sócio', 'Gestor do setor', 'responsável do cliente'].map((p) => ({ valor: p, rotulo: p }))} />
@@ -347,8 +347,8 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
         </div>
         {alcance === 'segmento' && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {seg.filtros.map((f) => (
-              <Badge key={f} variant="outline">
+            {seg.filtros.map((f, i) => (
+              <Badge key={`${i}-${f}`} variant="outline">
                 {f}
               </Badge>
             ))}
@@ -425,8 +425,8 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
 
       {exemplos && (
         <div className="grid gap-2 sm:grid-cols-3">
-          {seg.exemplos.map((e) => (
-            <div key={e.nome} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
+          {seg.exemplos.map((e, i) => (
+            <div key={`${i}-${e.nome}`} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
               <div className="text-muted-foreground text-xs">para {e.nome}</div>
               {preencher(e)}
               {pdf && (

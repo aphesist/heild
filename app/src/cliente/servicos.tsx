@@ -5,7 +5,7 @@ import { fichas } from '@/ambiente/clientes'
 import { useConversaDe } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { Button } from '@/components/ui/button'
-import { CampoEscolha } from '@/components/ui/formulario'
+import { CampoEscolha, CampoNumero } from '@/components/ui/formulario'
 import { dpDe, fiscalDe } from '@/dados/painel'
 import { catalogoServicos, certidoesDe, emissorDe, painelSocioDe, rotuloEstadoServico, type EstadoServico, type ServicoExtra } from '@/dados/servicos-extras'
 import { cn } from '@/lib/utils'
@@ -17,7 +17,7 @@ import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { plural } from '@/telas/financeiro/comum'
-import { dinheiro, lerNumero, paraCampo, porcento, variacao } from '@/lib/numeros'
+import { dinheiro, porcento, valorNoTexto, variacao } from '@/lib/numeros'
 
 const brl = (v: number) => dinheiro(v)
 const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
@@ -170,7 +170,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
   const notas = loja.notasDe(ctx.clienteId)
   const [tomador, setTomador] = useState(cad.tomadores[0].nome)
   const [servico, setServico] = useState(cad.servicos[0].id)
-  const [valor, setValor] = useState('')
+  const [valor, setValor] = useState<number | null>(null)
   const [descricao, setDescricao] = useState('')
   const [conferir, setConferir] = useState(false)
   const [substitui, setSubstitui] = useState<number | null>(null)
@@ -180,7 +180,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
   const [erro, setErro] = useState<string | null>(null)
   const [ultima, setUltima] = useState<{ numero: number; chave: string; fonte: string } | null>(null)
   const sv = cad.servicos.find((x) => x.id === servico)!
-  const v = lerNumero(valor) || 0
+  const v = valor ?? 0
   const cert = fichas[ctx.clienteId] ? 'certificado A1 no cofre' : 'certificado'
   const resp = idDoUsuario(fichas[ctx.clienteId]?.responsaveis.notas) ?? 'u7'
   const emitir = () => {
@@ -206,7 +206,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
         setUltima({ numero, chave: r.dados.chave, fonte: r.fonte })
         setConferir(false)
         setSubstitui(null)
-        setValor('')
+        setValor(null)
         setDescricao('')
       })
       .catch((e: Error) => setErro(e.message))
@@ -233,7 +233,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
       <Bloco titulo={substitui ? `Substituir a NFS-e ${substitui}` : 'Nova nota'} acao={substitui ? <button type="button" className="text-muted-foreground cursor-pointer text-xs" onClick={() => setSubstitui(null)}>desistir</button> : undefined}>
         <CampoEscolha rotulo="Tomador" valor={tomador} onMudar={setTomador} opcoes={cad.tomadores.map((t) => ({ valor: t.nome, rotulo: t.nome }))} />
         <CampoEscolha rotulo="Serviço" valor={servico} onMudar={setServico} opcoes={cad.servicos.map((x) => ({ valor: x.id, rotulo: x.descricao }))} />
-        <input aria-label="Valor" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor (R$)" className={campo} />
+        <CampoNumero opcional tipo="dinheiro" aria-label="Valor" valor={valor} onMudar={(n) => (setValor(n), setConferir(false))} placeholder="Valor (R$)" />
         <input aria-label="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Descrição na nota (opcional)" className={campo} />
         <p className="text-muted-foreground flex items-start gap-1 text-xs">
           <LockSimpleIcon className="mt-0.5 size-3 shrink-0" /> Travado pelo escritório: {sv.codigo}, ISS {porcento(sv.iss)}{v ? ` (${brl((v * sv.iss) / 100)})` : ''}, retenções e IBS/CBS pela regra do cadastro. Emite com o {cert}.
@@ -286,7 +286,7 @@ function Emissor({ ctx }: { ctx: Ctx }) {
                     onClick={() => {
                       setSubstitui(n.numero)
                       setTomador(cad.tomadores.find((t) => t.nome === n.tomador)?.nome ?? cad.tomadores[0].nome)
-                      setValor(paraCampo(n.valor))
+                      setValor(n.valor)
                       setConferir(false)
                     }}
                   >
@@ -422,8 +422,8 @@ function Consultor({ ctx }: { ctx: Ctx }) {
               {escrevendo?.id !== m.id && m.cartao && (
                 <span className="bg-sunken mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-2 text-xs">
                   <span className="font-medium"><SemQuebra>{m.cartao.titulo}</SemQuebra></span>
-                  {m.cartao.linhas.map(([r, v]) => (
-                    <span key={r} className="flex gap-2">
+                  {m.cartao.linhas.map(([r, v], i) => (
+                    <span key={`${i}-${r}`} className="flex gap-2">
                       <span className="text-muted-foreground min-w-0 flex-1">{r}</span>
                       <span className="tabular-nums">{v}</span>
                     </span>
@@ -562,9 +562,9 @@ function PainelSocio({ ctx }: { ctx: Ctx }) {
 function SimuladorFolha({ ctx }: { ctx: Ctx }) {
   const loja = useLoja()
   const conversaDe = useConversaDe()
-  const [salario, setSalario] = useState('2500')
+  const [salario, setSalario] = useState<number | null>(2500)
   const [tipo, setTipo] = useState<'contratar' | 'aumentar' | 'desligar'>('contratar')
-  const s = lerNumero(salario) || 0
+  const s = salario ?? 0
   const simples = ['c2', 'c3', 'c7'].includes(ctx.clienteId)
   const encargos = simples ? 0.08 : 0.358
   const provisoes = 0.0833 + 0.1111
@@ -581,7 +581,7 @@ function SimuladorFolha({ ctx }: { ctx: Ctx }) {
         ))}
       </div>
       <Bloco titulo={tipo === 'aumentar' ? 'Aumento mensal' : 'Salário'}>
-        <input aria-label="Salário" inputMode="decimal" value={salario} onChange={(e) => setSalario(e.target.value)} className={campo} />
+        <CampoNumero tipo="dinheiro" aria-label="Salário" valor={salario} onMudar={setSalario} />
         {tipo !== 'desligar' ? (
           <p className="text-sm">
             Custo para a empresa: <strong className="font-medium">{brl(mensal)}/mês</strong> ({brl(mensal * 12)} no ano), com {simples ? 'FGTS (Simples: INSS patronal no DAS)' : 'INSS patronal, RAT, terceiros e FGTS'}, 13º e férias.
@@ -596,6 +596,7 @@ function SimuladorFolha({ ctx }: { ctx: Ctx }) {
           size="sm"
           variant="outline"
           className="w-fit rounded-full"
+          disabled={!s}
           onClick={() => {
             const conversa = conversaDe(ctx.clienteNome, 'dp', ctx.contato.nome)
             loja.mensagemCrm(conversa, {
@@ -622,8 +623,8 @@ function Irpf({ ctx }: { ctx: Ctx }) {
   return (
     <>
       <Bloco titulo="IRPF 2027 · checklist">
-        {itens.map((i) => (
-          <label key={i} className="flex cursor-pointer items-center gap-2 text-sm">
+        {itens.map((i, k) => (
+          <label key={`${k}-${i}`} className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={feitos.includes(i)} onChange={(e) => setFeitos((x) => (e.target.checked ? [...x, i] : x.filter((y) => y !== i)))} className="accent-foreground size-4" />
             <span className={cn(feitos.includes(i) && 'text-muted-foreground line-through')}>{i}</span>
           </label>
@@ -654,7 +655,7 @@ function Recalculo({ ctx }: { ctx: Ctx }) {
     <Bloco titulo="Escolha a guia">
       {guias.length === 0 && <p className="text-muted-foreground text-sm">Nenhuma guia para recalcular.</p>}
       {guias.map((g) => {
-        const base = lerNumero(g.valor) || 0
+        const base = valorNoTexto(g.valor)
         return (
           <div key={g.id} className="flex items-center gap-2 text-sm">
             <span className="min-w-0 flex-1">
@@ -663,7 +664,7 @@ function Recalculo({ ctx }: { ctx: Ctx }) {
               </span>
               <span className="text-muted-foreground block text-xs">{feitas[g.id] ?? `${g.valor} · vence ${g.vencimento}${g.paga ? ' · paga' : ''}`}</span>
             </span>
-            {!g.paga && !feitas[g.id] && (
+            {!g.paga && !feitas[g.id] && base !== null && (
               <Button
                 size="sm"
                 variant="outline"
@@ -724,8 +725,8 @@ function Licitacao({ ctx }: { ctx: Ctx }) {
   const vencidas = certs.filter((c) => c.dias < 15)
   return (
     <Bloco titulo="Pacote para licitação">
-      {['Contrato social consolidado', 'Balanço 2025 e índices (liquidez, endividamento)', 'Cartão CNPJ', ...certs.map((c) => c.nome)].map((i) => (
-        <p key={i} className="flex items-center gap-2 text-sm">
+      {['Contrato social consolidado', 'Balanço 2025 e índices (liquidez, endividamento)', 'Cartão CNPJ', ...certs.map((c) => c.nome)].map((i, k) => (
+        <p key={`${k}-${i}`} className="flex items-center gap-2 text-sm">
           {vencidas.some((v) => v.nome === i) ? <WarningIcon className="text-warning size-4" /> : <CheckCircleIcon className="text-success size-4" weight="fill" />} {i}
         </p>
       ))}
@@ -865,20 +866,21 @@ function Conciliacao({ ctx }: { ctx: Ctx }) {
 function CobrancaClientes({ ctx }: { ctx: Ctx }) {
   const registrar = useRegistro(ctx)
   const [quem, setQuem] = useState('')
-  const [valor, setValor] = useState('')
+  const [valor, setValor] = useState<number | null>(null)
   return (
     <Bloco titulo="Nova cobrança">
       <input aria-label="Cliente a cobrar" value={quem} onChange={(e) => setQuem(e.target.value)} placeholder="Nome ou CNPJ do seu cliente" className={campo} />
-      <input aria-label="Valor da cobrança" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor (R$)" className={campo} />
+      <CampoNumero opcional tipo="dinheiro" aria-label="Valor da cobrança" valor={valor} onMudar={setValor} placeholder="Valor (R$)" />
       <Button
         size="sm"
         className="w-fit rounded-full"
-        disabled={!quem.trim() || !valor.trim()}
+        disabled={!quem.trim() || !valor}
         onClick={() => {
-          registrar(`Gerou boleto/Pix de R$ ${valor} para ${quem}`)
+          if (!valor) return
+          registrar(`Gerou boleto/Pix de ${brl(valor)} para ${quem}`)
           ctx.avisarApp('Boleto e Pix gerados e enviados. A régua lembra antes do vencimento.')
           setQuem('')
-          setValor('')
+          setValor(null)
         }}
       >
         Gerar boleto e Pix
@@ -960,8 +962,8 @@ function PainelPorPedido({ ctx }: { ctx: Ctx }) {
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2">
-                {caixas.map(([r, v, f]) => (
-                  <div key={r} className="bg-surface shadow-cartao flex flex-col rounded-lg p-3">
+                {caixas.map(([r, v, f], i) => (
+                  <div key={`${i}-${r}`} className="bg-surface shadow-cartao flex flex-col rounded-lg p-3">
                     <span className="text-muted-foreground text-xs">{r}</span>
                     <span className="text-lg font-light tabular-nums">{v}</span>
                     <span className="text-muted-foreground text-xs">{f}</span>

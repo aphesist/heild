@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { FUSO } from '@/dados/timesheet-tempo'
 import { agoraDaDemonstracao } from '@/nucleo/repositorios/equipe'
 import { copiar } from '@/telas/login/VerificacaoDuasEtapas'
+import { semQuebrarCodigo } from '@/lib/siglas'
 
 /**
  * O cartão do código de acesso (adendo de 15/11): o código aparece uma vez,
@@ -70,7 +71,7 @@ export function CartaoCodigoAcesso({ email, estado, codigo, expiraEm, liberaEm, 
           <p className="text-muted-foreground text-sm text-pretty">Entregue por um canal seu (em pessoa, por telefone ou mensagem). Ele vale uma vez e não aparece de novo depois que você fechar.</p>
         </>
       ) : (
-        <p className="text-muted-foreground text-sm text-pretty">{explicacao[estado]}</p>
+        <p className="text-muted-foreground text-sm text-pretty">{semQuebrarCodigo(explicacao[estado])}</p>
       )}
       {expiraEm && estado !== 'ativa' && (
         <p className={cn('text-sm', vencido && 'text-destructive-text')} data-validade>

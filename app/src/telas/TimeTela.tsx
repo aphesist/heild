@@ -207,8 +207,8 @@ function Vazio({ integrante, onPedir }: { integrante: Integrante; onPedir: (s: s
       </div>
       {integrante.sugestoes && (
         <div className="flex flex-wrap justify-center gap-2">
-          {integrante.sugestoes.map((s) => (
-            <button key={s} type="button" onClick={() => onPedir(s)} className="bg-raised hover:bg-sunken shadow-contorno cursor-pointer rounded-full px-3.5 py-1.5 text-xs transition-colors">
+          {integrante.sugestoes.map((s, i) => (
+            <button key={`${i}-${s}`} type="button" onClick={() => onPedir(s)} className="bg-raised hover:bg-sunken shadow-contorno cursor-pointer rounded-full px-3.5 py-1.5 text-xs transition-colors">
               {s}
             </button>
           ))}

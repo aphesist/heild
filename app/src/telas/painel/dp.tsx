@@ -30,6 +30,7 @@ import { EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/componen
 import { VazioWidget } from '@/components/widgets/widget'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CampoNumero } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
 import { dpDe } from '@/dados/painel'
 import { cn } from '@/lib/utils'
@@ -174,8 +175,8 @@ function quadro(id: string): DefWidget {
           {t === 'G' && (
             <>
               <ul className="flex flex-col gap-1 text-sm">
-                {d.estabelecimentos.map((e) => (
-                  <li key={e.nome} className="flex justify-between gap-2">
+                {d.estabelecimentos.map((e, i) => (
+                  <li key={`${i}-${e.nome}`} className="flex justify-between gap-2">
                     <span className="min-w-0">{e.nome}</span>
                     <span className="shrink-0 tabular-nums">{e.ativos}</span>
                   </li>
@@ -272,8 +273,8 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
         {s2200?.feito ? <Badge variant="sucesso">S-2200 {a.recibo}</Badge> : <Contagem dias={dias(prazo)} rotulo={`S-2200 até ${a.prazoS2200}`} />}
       </div>
       <div className="flex flex-wrap gap-1">
-        {a.etapas.map((x) => (
-          <button key={x.rotulo} type="button" title={x.feito ? 'feito' : 'marcar como feito'} onClick={() => x.rotulo !== 'S-2200' && x.rotulo !== 'Contrato' && etapa(x.rotulo, !x.feito)} className="max-w-full min-w-0 cursor-pointer">
+        {a.etapas.map((x, i) => (
+          <button key={`${i}-${x.rotulo}`} type="button" title={x.feito ? 'feito' : 'marcar como feito'} onClick={() => x.rotulo !== 'S-2200' && x.rotulo !== 'Contrato' && etapa(x.rotulo, !x.feito)} className="max-w-full min-w-0 cursor-pointer">
             <Selo feito={x.feito} alerta={x.decisao}>
               {x.rotulo}
             </Selo>
@@ -358,8 +359,8 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
   return (
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col gap-1.5">
-        {e.variaveis.map((v) => (
-          <li key={v.item} className="flex items-center gap-3 text-sm">
+        {e.variaveis.map((v, i) => (
+          <li key={`${i}-${v.item}`} className="flex items-center gap-3 text-sm">
             <Selo feito={v.recebido} alerta={!v.recebido}>
               {v.recebido ? 'recebida' : 'falta'}
             </Selo>
@@ -399,6 +400,10 @@ function Folha({ id, t }: { id: string; t: TamanhoWidget }) {
 }
 registrarEfeitoS04('dp.importar', (c, ctx) => {
   const d = c.extras?.dados as { cliente: string }
+  // O botão continua na tela enquanto o cartão espera: dois pedidos dão dois cartões, e o segundo não importa de novo.
+  const agora = lerDP(d.cliente)
+  if (agora.importada) return ctx.loja.toast(`A folha de ${nomeCliente(d.cliente)} já foi importada no core. Nada mudou.`)
+  if (agora.previa !== 'ciente') return ctx.loja.toastErro(`A folha de ${nomeCliente(d.cliente)} não foi importada: a ciência do cliente na prévia foi desfeita.`)
   gravarDP(d.cliente, () => ({ importada: true }))
   ctx.loja.toast('Folha importada no core: 42 rubricas, totais conferem.')
 })
@@ -484,8 +489,8 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
     <div className={cn('flex flex-col gap-3', t === 'XL' && '@3xl:grid @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-6')}>
       <div className="flex flex-col gap-1.5">
         <Lista vazio="Sem guias nesta competência.">
-          {e.guias.map((g) => (
-            <Linha key={g.nome} titulo={g.nome} detalhe={`${g.valor} · vence ${g.vence}`} fim={<Selo feito={g.enviada || e.pacote === 'enviado'}>{g.enviada || e.pacote === 'enviado' ? 'enviada' : 'no pacote'}</Selo>} />
+          {e.guias.map((g, i) => (
+            <Linha key={`${i}-${g.nome}`} titulo={g.nome} detalhe={`${g.valor} · vence ${g.vence}`} fim={<Selo feito={g.enviada || e.pacote === 'enviado'}>{g.enviada || e.pacote === 'enviado' ? 'enviada' : 'no pacote'}</Selo>} />
           ))}
         </Lista>
         <p className="text-muted-foreground text-xs">
@@ -546,15 +551,15 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
   const integrante = useIntegranteDP()
   const [programando, setProgramando] = useState<string | null>(null)
   const [inicio, setInicio] = useState('2026-12-07')
-  const [qtd, setQtd] = useState(30)
+  const [qtd, setQtd] = useState<number | null>(30)
   const [abono, setAbono] = useState(false)
   const cliente = nomeCliente(id)
   const lista = t === 'M' ? e.ferias.filter((f) => f.alerta) : e.ferias
   return (
     <div className="flex flex-col gap-2">
       <Lista vazio="Nenhum período vencendo nem afastamento.">
-        {lista.map((f) => (
-          <li key={f.nome} className="flex flex-col gap-1.5 py-2 first:pt-0">
+        {lista.map((f, i) => (
+          <li key={`${i}-${f.nome}`} className="flex flex-col gap-1.5 py-2 first:pt-0">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
                 <TextoLinha className="text-sm">{f.nome}</TextoLinha>
@@ -567,6 +572,7 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
                 className="bg-raised flex flex-wrap items-center gap-2 rounded-md p-2 text-xs"
                 onSubmit={(ev) => {
                   ev.preventDefault()
+                  if (qtd === null) return
                   gravarDP(id, (x) => ({ ferias: x.ferias.map((y) => (y.nome === f.nome ? { ...y, alerta: false, programada: { inicio, dias: qtd, abono } } : y)) }))
                   setProgramando(null)
                 }}
@@ -574,14 +580,14 @@ function Ferias({ id, t }: { id: string; t: TamanhoWidget }) {
                 <label className="flex items-center gap-1">
                   início <input type="date" value={inicio} onChange={(ev) => setInicio(ev.target.value)} className="bg-background rounded border px-1" />
                 </label>
-                <label className="flex items-center gap-1">
-                  dias <input type="number" min={5} max={30} value={qtd} onChange={(ev) => setQtd(+ev.target.value)} className="bg-background w-14 rounded border px-1" />
+                <label className="flex flex-wrap items-center gap-1">
+                  dias <CampoNumero solto tipo="dias" min={5} max={30} nome="Férias" valor={qtd} onMudar={setQtd} className="h-7 w-14 px-1.5 text-xs" />
                 </label>
                 <label className="flex items-center gap-1">
                   <input type="checkbox" checked={abono} onChange={(ev) => setAbono(ev.target.checked)} /> abono (1/3)
                 </label>
                 <span className={cn(inicio > '2026-12-28' ? 'text-destructive-text' : 'text-muted-foreground')}>{inicio > '2026-12-28' ? 'depois do limite: férias em dobro' : 'sem risco de dobra'}</span>
-                <Button type="submit" size="sm" className="h-7 rounded-full">
+                <Button type="submit" size="sm" className="h-7 rounded-full" disabled={qtd === null}>
                   Programar e avisar o cliente
                 </Button>
               </form>
@@ -668,8 +674,8 @@ function Convencoes({ id, t }: { id: string; t: TamanhoWidget }) {
           <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-xs">
             <span className="font-medium">Resumo da CCT {e.cct.resumo === 'publicado' ? '(publicado aos clientes)' : '(para revisar)'}</span>
             <ul className="list-disc pl-4">
-              {e.cct.texto.map((l) => (
-                <li key={l}>{l}</li>
+              {e.cct.texto.map((l, i) => (
+                <li key={`${i}-${l}`}>{l}</li>
               ))}
             </ul>
             {e.cct.resumo === 'preparado' && (
@@ -681,8 +687,8 @@ function Convencoes({ id, t }: { id: string; t: TamanhoWidget }) {
         )}
       </div>
       <Lista vazio="Sem benefícios cadastrados.">
-        {e.beneficios.map((b) => (
-          <Linha key={b.nome} titulo={b.nome} detalhe={b.detalhe} />
+        {e.beneficios.map((b, i) => (
+          <Linha key={`${i}-${b.nome}`} titulo={b.nome} detalhe={b.detalhe} />
         ))}
       </Lista>
     </div>
@@ -779,8 +785,8 @@ function Simulados({ id, t }: { id: string; t: TamanhoWidget }) {
             </div>
             {s.linhas && (
               <dl className="grid grid-cols-[1fr_auto] gap-x-3 text-xs">
-                {s.linhas.map(([k, v]) => (
-                  <div key={k} className="contents">
+                {s.linhas.map(([k, v], i) => (
+                  <div key={`${i}-${k}`} className="contents">
                     <dt className="text-muted-foreground">{k}</dt>
                     <dd className="text-right tabular-nums">{v}</dd>
                   </div>

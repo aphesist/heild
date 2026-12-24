@@ -419,8 +419,8 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
           <EstadoVazio compacto icone={UsersThreeIcon} titulo="Ninguém com tarefa aberta" />
         ) : (
           <ul className="flex flex-col gap-2">
-            {carga.map(([nome, c]) => (
-              <li key={nome} className="flex flex-col gap-1 text-sm">
+            {carga.map(([nome, c], i) => (
+              <li key={`${i}-${nome}`} className="flex flex-col gap-1 text-sm">
                 <span className="flex justify-between">
                   <TextoLinha>{nome}</TextoLinha>
                   <span className="text-muted-foreground shrink-0 text-xs tabular-nums">

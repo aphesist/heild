@@ -13,7 +13,7 @@
 // Variável URL_APP (padrão http://localhost:6300/). Sai com código 1 se achar falha.
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 const { conferirRoteiro } = require('./lib/desfazer-e-voltar.cjs')
 

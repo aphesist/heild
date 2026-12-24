@@ -1,4 +1,4 @@
-import { SemQuebra } from '@/lib/siglas'
+import { SemQuebra, semQuebrarCodigo } from '@/lib/siglas'
 import { concorda, plural } from '@/lib/plural'
 import { ArrowLeftIcon, ClockCounterClockwiseIcon, KeyIcon, LockKeyIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
@@ -33,7 +33,7 @@ export function AvisoRecusa({ recusa, onEntrada }: { recusa: Recusa; onEntrada: 
     <div role="alert" data-recusa={recusa.motivo} className="bg-warning/15 flex min-w-0 items-start gap-2 rounded-md px-3 py-2.5 text-sm">
       <Icone className="text-warning mt-0.5 size-4 shrink-0" />
       <span className="flex min-w-0 flex-col items-start gap-1">
-        <span className="text-pretty">{textos[recusa.motivo]}</span>
+        <span className="text-pretty">{semQuebrarCodigo(textos[recusa.motivo])}</span>
         {recusa.motivo === 'CODIGO_JA_USADO' && (
           <button type="button" className="cursor-pointer font-medium underline underline-offset-2" onClick={onEntrada}>
             Ir para a entrada

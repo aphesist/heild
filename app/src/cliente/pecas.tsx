@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { CampoForm } from './dados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { lerNumero } from '@/lib/numeros'
+import { conferirNumero } from '@/lib/numeros'
 import { plural } from '@/lib/plural'
 
 /**
@@ -155,8 +155,8 @@ export function Escolha({ rotulo, valor, onMudar, opcoes }: { rotulo: string; va
       <span className="text-muted-foreground text-xs">{rotulo}</span>
       <select aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value)} className={classeCampo}>
         <option value="">Escolha…</option>
-        {opcoes.map((o) => (
-          <option key={o} value={o}>
+        {opcoes.map((o, i) => (
+          <option key={`${i}-${o}`} value={o}>
             {o}
           </option>
         ))}
@@ -165,7 +165,8 @@ export function Escolha({ rotulo, valor, onMudar, opcoes }: { rotulo: string; va
   )
 }
 
-const soNumero = (t: string) => /^[\d.,\s-]+$/.test(t) && !Number.isNaN(lerNumero(t))
+/** O que não vale no campo de número ou de dinheiro, com o porquê; o pedido leva o texto como a pessoa escreveu. */
+const erroDoNumero = (c: CampoForm, t = '') => (c.tipo === 'numero' || c.tipo === 'moeda' ? conferirNumero(t, c.faixa ?? { tipo: c.tipo === 'moeda' ? 'dinheiro' : 'quantidade' }, c.rotulo).erro : undefined)
 
 /** Formulário tipado (pedido, variáveis da folha, férias, admissão): valida obrigatórios depois de tentar enviar. */
 export function useFormularioApp(campos: CampoForm[], inicial: Record<string, string> = {}) {
@@ -175,10 +176,9 @@ export function useFormularioApp(campos: CampoForm[], inicial: Record<string, st
   const erroDe = (c: CampoForm) => {
     if (!tentou) return null
     if (c.obrigatorio && !(valores[c.id] ?? '').trim()) return 'Preencha este campo.'
-    if ((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && !soNumero(valores[c.id])) return 'Use só números.'
-    return null
+    return erroDoNumero(c, valores[c.id]) ?? null
   }
-  const valido = faltando.length === 0 && campos.every((c) => !((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && !soNumero(valores[c.id])))
+  const valido = faltando.length === 0 && campos.every((c) => !erroDoNumero(c, valores[c.id]))
   return {
     valores,
     definir: (id: string, v: string) => setValores((x) => ({ ...x, [id]: v })),
@@ -210,7 +210,7 @@ export function CamposForm({ campos, form }: { campos: CampoForm[]; form: Return
             valor={form.valores[c.id] ?? ''}
             onMudar={(v) => form.definir(c.id, v)}
             tipo={c.tipo === 'data' ? 'date' : 'text'}
-            inputMode={c.tipo === 'numero' ? 'numeric' : c.tipo === 'moeda' ? 'decimal' : undefined}
+            inputMode={c.tipo === 'numero' || c.tipo === 'moeda' ? 'decimal' : undefined}
             placeholder={c.tipo === 'moeda' ? 'R$' : undefined}
             ajuda={c.ajuda}
             erro={form.erroDe(c)}

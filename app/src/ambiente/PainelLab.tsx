@@ -262,9 +262,9 @@ export function PainelLab({
         {visao === 'cliente' && (
           <div className="flex flex-col gap-1">
             <span className="text-muted-foreground text-xs">Entrar no app como (pessoas dos clientes com acesso)</span>
-            {pessoasDoApp(loja.fichaDe).map((p) => (
+            {pessoasDoApp(loja.fichaDe).map((p, i) => (
               <button
-                key={p.nome}
+                key={`${i}-${p.nome}`}
                 type="button"
                 onClick={() => {
                   onPessoaApp(p.nome)

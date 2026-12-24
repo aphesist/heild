@@ -6,13 +6,13 @@ import { Caixa, TituloBloco } from '@/components/compostos/blocos'
 import { ListaComTeto, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, GavetaFormulario } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
 import { plural } from '@/telas/financeiro/comum'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { reais } from './comum-s09'
 import { precoComplemento, useComplementos, type Complementos } from './marca-branca'
-import { lerNumero, porcento } from '@/lib/numeros'
+import { porcento } from '@/lib/numeros'
 
 /**
  * Blocos novos de Configurações › Assinatura (S09-T10): pacotes de área com
@@ -123,15 +123,15 @@ export function Pacotes() {
 
 /** Configurador de preço do Jurídico (S09-A78; JU-12, 3). Esboço: a equação completa é da S11. */
 function ConfiguradorJuridico({ inicial, onFechar, onSalvar }: { inicial: { contratado: boolean; advogados: number; processos: number } | null; onFechar: () => void; onSalvar: (j: { contratado: boolean; advogados: number; processos: number }) => void }) {
-  const [adv, setAdv] = useState(String(inicial?.advogados ?? 3))
-  const [proc, setProc] = useState(String(inicial?.processos ?? 300))
-  const a = Math.max(0, lerNumero(adv) || 0)
-  const p = Math.max(0, lerNumero(proc) || 0)
+  const [adv, setAdv] = useState<number | null>(inicial?.advogados ?? 3)
+  const [proc, setProc] = useState<number | null>(inicial?.processos ?? 300)
+  const a = adv ?? 0
+  const p = proc ?? 0
   const preco = 490 + a * 89 + Math.ceil(p / 100) * 60
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Configurador do Jurídico" descricao="Base + por advogado + por faixa de 100 processos monitorados. Valores de demonstração; a equação final é a do JU-12." acao="Adicionar à assinatura" acaoDesabilitada={a < 1} onAcao={() => onSalvar({ contratado: true, advogados: a, processos: p })}>
-      <Campo rotulo="Advogados">{(id) => <CampoTexto id={id} valor={adv} onMudar={setAdv} mono />}</Campo>
-      <Campo rotulo="Processos monitorados">{(id) => <CampoTexto id={id} valor={proc} onMudar={setProc} mono />}</Campo>
+      <Campo rotulo="Advogados">{(id) => <CampoNumero id={id} tipo="quantidade" min={1} max={999} nome="Advogados" valor={adv} onMudar={setAdv} />}</Campo>
+      <Campo rotulo="Processos monitorados">{(id) => <CampoNumero id={id} tipo="quantidade" max={999_999} nome="Processos" valor={proc} onMudar={setProc} />}</Campo>
       <p className="text-sm">
         Preço estimado: <strong className="font-medium">{reais(preco)}/mês</strong>
       </p>

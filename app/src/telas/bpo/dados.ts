@@ -129,6 +129,8 @@ export const dataHora = (isoData?: string | null) => (isoData ? `${quando(format
 export function agoraBpo() {
   return `${HOJE_BPO}T${formatoHora.format(new Date())}:00-03:00`
 }
+/** O item da fila é desta empresa: pelo id gravado no pedido; o pedido antigo só tem o nome. */
+export const daEmpresaFinal = (item: BpoItemFila, empresa: { id: string; nome: string }) => (item.extras?.cliente_final_id ? item.extras.cliente_final_id === empresa.id : item.cliente_final === empresa.nome)
 export const brl = (v: number, centavos = false) => dinheiro(v, centavos ? 2 : 0)
 
 const abertas = new Set<BpoConta['etapa']>(['capturada', 'conferida', 'em_lote', 'aguardando_cliente'])

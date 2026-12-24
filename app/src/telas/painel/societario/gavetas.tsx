@@ -35,6 +35,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
   const trabalhar = useAgenteS02()
   const clientes = useTabela('cliente')
   const [cnpj, setCnpj] = useState('')
+  // numero: código do cadastro, para achar o próximo
   const [codigo, setCodigo] = useState(String(Math.max(0, ...clientes.map((c) => Number(c.codigo) || 0)) + 1))
   const [regime, setRegime] = useState<Regime>('simples')
   const [servicosC, setServicosC] = useState<string[]>(['contabil'])
@@ -317,6 +318,7 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
         onFechar()
       }}
     >
+      {/* numero: posição numa lista fechada */}
       <Campo rotulo="Órgão e serviço">{(id) => <CampoEscolha id={id} valor={String(i)} onMudar={(v) => setI(Number(v))} opcoes={orgaos.map((x, k) => ({ valor: String(k), rotulo: `${x.orgao} · ${x.servico}` }))} />}</Campo>
       {registrarFora ? (
         <Campo rotulo="Validade (mês/ano)">{(id) => <CampoTexto id={id} tipo="month" valor={validade} onMudar={setValidade} />}</Campo>
@@ -324,8 +326,8 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
         <div className="bg-sunken rounded-md p-3 text-sm">
           <p className="mb-1 font-medium">Passo a passo que o cliente vê no app</p>
           <ol className="text-muted-foreground list-decimal pl-4">
-            {o.passos.split(' › ').map((p) => (
-              <li key={p}>{p}</li>
+            {o.passos.split(' › ').map((p, i) => (
+              <li key={`${i}-${p}`}>{p}</li>
             ))}
           </ol>
         </div>
@@ -407,8 +409,8 @@ export function GavetaAbrirProcesso({ cliente, onFechar }: { cliente: Cliente; o
       <div className="bg-sunken rounded-md p-3 text-sm">
         <p className="mb-1 font-medium">Checklist ({uf})</p>
         <ul className="text-muted-foreground flex flex-col gap-0.5">
-          {itens.map((i) => (
-            <li key={i}>· {i}</li>
+          {itens.map((i, k) => (
+            <li key={`${k}-${i}`}>· {i}</li>
           ))}
         </ul>
       </div>
@@ -446,7 +448,7 @@ export function GavetaProcesso({ processo, cliente, onFechar }: { processo: Proc
       <section className="flex flex-col gap-1.5">
         <h3 className="text-sm font-medium">Checklist</h3>
         {atual.checklist.map((c, k) => (
-          <label key={c.item} className="flex cursor-pointer items-center gap-2 text-sm">
+          <label key={`${k}-${c.item}`} className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={c.feito} onChange={() => marcar(k)} className="accent-foreground size-4" />
             <span className={c.feito ? 'text-muted-foreground line-through' : ''}>{c.item}</span>
           </label>

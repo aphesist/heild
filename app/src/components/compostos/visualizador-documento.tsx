@@ -28,8 +28,8 @@ function Tabela({ linhas }: { linhas: [string, string][] }) {
   return (
     <table className="w-full text-xs">
       <tbody>
-        {linhas.map(([a, b]) => (
-          <tr key={a} className="border-b border-black/10">
+        {linhas.map(([a, b], i) => (
+          <tr key={`${i}-${a}`} className="border-b border-black/10">
             <td className="py-1.5 pr-2 text-black/55">{a}</td>
             <td className="py-1.5 text-right font-medium tabular-nums">{b}</td>
           </tr>

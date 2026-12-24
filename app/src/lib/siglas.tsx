@@ -9,15 +9,20 @@ import siglas from '@/lib/siglas.json'
 const CODIGO = new RegExp(`(\\p{Lu}{2,4}-\\d{2,4}(?!\\d)|R\\$\\s?[\\d.,]*\\d|(?<![\\p{L}\\d-])(?:${siglas.join('|')})s?(?![\\p{L}\\d]))`, 'u')
 export const temCodigo = (texto: string) => CODIGO.test(texto)
 
+/** Um elemento só em volta dos pedaços: dentro de um título ou botão flexível, cada pedaço solto viraria uma coluna. */
 const partir = (texto: string): ReactNode =>
-  !temCodigo(texto) ? texto : texto.split(CODIGO).map((p, i) =>
-    i % 2 ? (
-      <span key={i} className="whitespace-nowrap">
-        {p}
-      </span>
-    ) : (
-      p
-    ),
+  !temCodigo(texto) ? texto : (
+    <span className="min-w-0">
+      {texto.split(CODIGO).map((p, i) =>
+        i % 2 ? (
+          <span key={i} className="whitespace-nowrap">
+            {p}
+          </span>
+        ) : (
+          p
+        ),
+      )}
+    </span>
   )
 
 /** Aceita o texto ou os filhos de um elemento: só os pedaços de texto mudam, e só quando há o que segurar. */

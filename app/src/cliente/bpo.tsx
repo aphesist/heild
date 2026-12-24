@@ -26,7 +26,8 @@ import { dinheiro } from '@/lib/numeros'
  * entidades do BPO (lote, conta, alçada, fila), como a pessoa do cliente.
  */
 
-const brl = (v: number) => dinheiro(v, 0)
+/** Resumo arredonda; valor de conta e de lote, que a pessoa aprova, sai ao centavo. */
+const brl = (v: number, centavos = false) => dinheiro(v, centavos ? 2 : 0)
 
 /** Lote com as contas, no formato que o Início do app usa (`itens` com `valor`). */
 export type LoteApp = BpoLote & { itens: { conta: string; fornecedor: string; valor: number; vencimento: string; alerta?: string | null }[] }
@@ -100,7 +101,7 @@ export function AprovacoesApp({ ctx }: { ctx: Ctx }) {
         <div role="alert" className="bg-warning/15 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
           <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" weight="fill" />
           <span>
-            {vencidas.length === 1 ? `${vencidas[0].contraparte} (${brl(vencidas[0].valor)}) venceu sem aprovação.` : `${vencidas.length} contas venceram sem aprovação (${brl(vencidas.reduce((t, c) => t + c.valor, 0))}).`} Nada foi pago: o escritório nunca paga sem a sua aprovação. Fale com eles para combinar o que fazer.
+            {vencidas.length === 1 ? `${vencidas[0].contraparte} (${brl(vencidas[0].valor, true)}) venceu sem aprovação.` : `${vencidas.length} contas venceram sem aprovação (${brl(vencidas.reduce((t, c) => t + c.valor, 0), true)}).`} Nada foi pago: o escritório nunca paga sem a sua aprovação. Fale com eles para combinar o que fazer.
           </span>
         </div>
       )}
@@ -183,17 +184,17 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
     if (!depois) return
     setZap(null)
     const completo = depois.situacao === 'aprovado'
-    avisar(completo ? `${primeiroNome(eu)} aprovou o lote de ${brl(depois.total)}` : `${primeiroNome(eu)} aprovou; falta a segunda aprovação`)
+    avisar(completo ? `${primeiroNome(eu)} aprovou o lote de ${brl(depois.total, true)}` : `${primeiroNome(eu)} aprovou; falta a segunda aprovação`)
     ctx.avisarApp(completo ? (l.modo_pagamento === 'M1' ? 'Aprovado. Agora libere no seu banco; o escritório confere a baixa.' : 'Aprovado e registrado. O pagamento sai no vencimento.') : 'Aprovação registrada. Falta a segunda pessoa aprovar.')
   }
 
   return (
     <Bloco titulo={l.titulo}>
       <ul className="flex flex-col gap-2 text-sm">
-        {l.itens.map((i) => {
+        {l.itens.map((i, k) => {
           const tirado = tirados.includes(i.conta)
           return (
-            <li key={i.conta} className="flex items-start gap-2">
+            <li key={`${k}-${i.conta}`} className="flex items-start gap-2">
               <span className={cn('min-w-0 flex-1', tirado && 'text-muted-foreground line-through')}>
                 <span className="block">{i.fornecedor}</span>
                 <span className="text-muted-foreground block text-xs">
@@ -205,14 +206,14 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
                   </span>
                 )}
               </span>
-              <span className={cn('tabular-nums', tirado && 'text-muted-foreground line-through')}>{brl(i.valor)}</span>
+              <span className={cn('tabular-nums', tirado && 'text-muted-foreground line-through')}>{brl(i.valor, true)}</span>
             </li>
           )
         })}
       </ul>
       <div className="border-border/70 flex items-end gap-2 border-t pt-2 text-sm">
         <span className="flex-1">
-          Total <strong className="font-medium tabular-nums">{brl(total)}</strong>
+          Total <strong className="font-medium tabular-nums">{brl(total, true)}</strong>
           {podeTirar && l.itens.length > 1 && (
             <span className="text-muted-foreground">
               {' '}
@@ -220,7 +221,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
               <ValorEditavel
                 rotulo="Contas a pagar neste lote"
                 valor={mantidas}
-                config={{ tipo: 'multipla', outra: false, opcoes: l.itens.map((i) => ({ valor: i.conta, rotulo: `${i.fornecedor} · ${brl(i.valor)}` })) }}
+                config={{ tipo: 'multipla', outra: false, opcoes: l.itens.map((i) => ({ valor: i.conta, rotulo: `${i.fornecedor} · ${brl(i.valor, true)}` })) }}
                 formatar={(v) => `${v.length} de ${plural(l.itens.length, 'conta', 'contas')}`}
                 desfazer={false}
                 onMudar={(v) => {
@@ -231,7 +232,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
             </span>
           )}
           <span className="text-muted-foreground block text-xs">
-            saldo {brl(l.saldo)} · depois {brl(l.saldo - total)} · expira {quando(l.expira_em.slice(0, 10))}
+            saldo {brl(l.saldo, true)} · depois {brl(l.saldo - total, true)} · expira {quando(l.expira_em.slice(0, 10))}
           </span>
         </span>
       </div>
@@ -265,7 +266,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
           {total <= teto ? (
             <>
               <span>
-                “<SemQuebra>{l.titulo}</SemQuebra>: {brl(total)}. Para aprovar, responda com o código <strong className="font-mono font-medium">{zap.codigo}</strong> (vale uma vez, por 10 minutos).”
+                “<SemQuebra>{l.titulo}</SemQuebra>: {brl(total, true)}. Para aprovar, responda com o código <strong className="font-mono font-medium">{zap.codigo}</strong> (vale uma vez, por 10 minutos).”
               </span>
               <CampoTexto aria-label="Código de uso único" mono valor={zap.digitado} onMudar={(v) => setZap({ ...zap, digitado: v.replace(/\D/g, '').slice(0, 6) })} placeholder="000000" />
               <div className="flex gap-1.5">
@@ -279,7 +280,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
             </>
           ) : (
             <>
-              <span>“<SemQuebra>{l.titulo}</SemQuebra>: {brl(total)}. Acima de {brl(teto)} a aprovação é no app, com segundo fator. Toque para abrir.”</span>
+              <span>“<SemQuebra>{l.titulo}</SemQuebra>: {brl(total, true)}. Acima de {brl(teto)} a aprovação é no app, com segundo fator. Toque para abrir.”</span>
               <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setZap(null)}>
                 Abrir no app
               </Button>
@@ -380,8 +381,8 @@ function EscalonamentoApp({ l, e }: { l: LoteApp; e: NonNullable<ReturnType<type
         <ClockCountdownIcon className="size-3.5" /> Se ninguém responder
       </summary>
       <ol className="border-border mt-2 ml-1.5 flex flex-col gap-1.5 border-l pl-3" aria-label="Escalonamento do lote">
-        {passos.map((p) => (
-          <li key={p.texto}>
+        {passos.map((p, i) => (
+          <li key={`${i}-${p.texto}`}>
             <span className="text-muted-foreground">{p.quando} · </span>
             {p.texto}
           </li>
@@ -563,7 +564,7 @@ export function CaixaApp({ ctx }: { ctx: Ctx }) {
                 <span className="block truncate">{c.contraparte}</span>
                 <span className="text-muted-foreground block text-xs">vence {quando(c.vencimento)}</span>
               </span>
-              <span className="tabular-nums">{brl(c.valor)}</span>
+              <span className="tabular-nums">{brl(c.valor, true)}</span>
             </li>
           ))}
         </ul>

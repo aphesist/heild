@@ -92,9 +92,9 @@ export function BarraLote({ selecao, acoes, nome = ['item', 'itens'] }: { seleca
           <span className="pr-2 font-medium tabular-nums">
             {selecao.quantos} {selecao.quantos === 1 ? nome[0] : nome[1]}
           </span>
-          {acoes.map((a) => (
+          {acoes.map((a, i) => (
             <Button
-              key={a.rotulo}
+              key={`${i}-${a.rotulo}`}
               size="sm"
               variant="ghost"
               title={a.motivo}

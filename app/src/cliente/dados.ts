@@ -1,7 +1,7 @@
 import { painelSocioDe } from '@/dados/servicos-extras'
 import type { Tema } from '@/theme/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { dinheiro } from '@/lib/numeros'
+import { dinheiro, type FaixaNumero } from '@/lib/numeros'
 
 /**
  * Dados fixos do app do cliente (S10): o que o plano descreve e ainda não tem
@@ -139,6 +139,8 @@ export interface CampoForm {
   opcoes?: string[]
   obrigatorio?: boolean
   ajuda?: string
+  /** O que um campo de número aceita; sem isto, quantidade inteira ou dinheiro. */
+  faixa?: FaixaNumero
 }
 
 export interface DefItem {
@@ -186,7 +188,7 @@ export const itensPorCodigo: Record<string, DefItem> = {
   'DP-009': {
     tipo: 'informacao',
     campos: [
-      { id: 'horas_extras', rotulo: 'Horas extras no mês (total)', tipo: 'numero', obrigatorio: true, ajuda: 'Some as horas de todos; o DP divide pelo ponto.' },
+      { id: 'horas_extras', rotulo: 'Horas extras no mês (total)', tipo: 'numero', faixa: { tipo: 'horas' }, obrigatorio: true, ajuda: 'Some as horas de todos; o DP divide pelo ponto.' },
       { id: 'faltas', rotulo: 'Faltas sem atestado (quem e quantos dias)', tipo: 'texto' },
       { id: 'comissoes', rotulo: 'Comissões a pagar', tipo: 'moeda' },
       { id: 'adiantamento', rotulo: 'Houve adiantamento fora da folha?', tipo: 'escolha', opcoes: ['Não', 'Sim'], obrigatorio: true },

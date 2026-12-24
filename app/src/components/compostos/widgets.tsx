@@ -1,4 +1,4 @@
-import { SemQuebra } from '@/lib/siglas'
+import { SemQuebra, semQuebrarCodigo } from '@/lib/siglas'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useNavegacao, type Destino } from '@/ambiente/loja'
 import { WarningIcon, ArrowRightIcon, CheckIcon, PaperPlaneTiltIcon } from '@phosphor-icons/react'
@@ -119,18 +119,20 @@ export function PendenciasClientes({ itens, onCobrar: cobrarFora }: { itens: Pen
 /** Últimos eventos do cliente selecionado. */
 export function LinhaDoTempo({ itens }: { itens: EventoLinhaDoTempo[] }) {
   return (
-    <ol className="relative flex flex-col gap-4 pl-4">
+    <div className="relative">
       <span className="bg-border absolute top-1 bottom-1 left-[3px] w-px" aria-hidden />
+      <ol className="relative flex flex-col gap-4 pl-4">
       {itens.map((e) => (
         <li key={e.id} className="relative">
           <span className="bg-muted-foreground absolute top-1.5 -left-4 size-[7px] rounded-full" aria-hidden />
-          <div className="text-sm">{e.texto}</div>
+          <div className="text-sm">{semQuebrarCodigo(e.texto)}</div>
           <div className="text-muted-foreground text-xs">
             {e.hora} · {e.ator}
           </div>
         </li>
       ))}
-    </ol>
+      </ol>
+    </div>
   )
 }
 

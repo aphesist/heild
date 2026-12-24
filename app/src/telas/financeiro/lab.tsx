@@ -78,9 +78,9 @@ export function LabS07({ onFeito }: { onFeito: () => void }) {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-muted-foreground px-2 pt-1 text-xs">Financeiro do escritório (S07)</span>
-      {botoes.map(([icone, rotulo, fazer]) => (
+      {botoes.map(([icone, rotulo, fazer], i) => (
         <button
-          key={rotulo}
+          key={`${i}-${rotulo}`}
           type="button"
           onClick={() => {
             try {

@@ -696,8 +696,8 @@ function Rotinas() {
       {vendo && (
         <GavetaFormulario aberta onFechar={() => setVendo(null)} titulo={`Com erro · ${vendo.nome}`} descricao="O que a rotina não conseguiu na última execução. Reprocessar tenta de novo." acao="Fechar" onAcao={() => setVendo(null)}>
           <ul className="flex flex-col gap-2 text-sm">
-            {vendo.arquivos_com_erro.map((a) => (
-              <li key={a} className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2">
+            {vendo.arquivos_com_erro.map((a, i) => (
+              <li key={`${i}-${a}`} className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2">
                 <WarningIcon className="text-warning size-4" /> {a}
               </li>
             ))}
@@ -781,7 +781,7 @@ function Custo() {
           <ListaComTeto
             teto={8}
             itens={porCliente}
-            chave={(c) => c.cliente}
+            chave={(c, i) => `${i}-${c.cliente}`}
             titulo="Custo por cliente"
             vazio={null}
             classeLista="divide-border/70 flex flex-col divide-y text-sm"

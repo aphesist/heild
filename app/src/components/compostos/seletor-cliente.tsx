@@ -25,7 +25,7 @@ interface Props {
   semAtalho?: boolean
 }
 
-const situacaoRotulo: Record<NonNullable<Cliente['situacao']>, string> = { ativo: 'ativo', implantacao: 'em implantação', saida: 'em saída' }
+const situacaoRotulo: Record<NonNullable<Cliente['situacao']>, string> = { proposta: 'em proposta', ativo: 'ativo', implantacao: 'em implantação', saida: 'em saída', encerrado: 'encerrado' }
 
 /**
  * Seletor do cliente em contexto (S01-T10; 03, 3): busca por nome, CNPJ/CPF

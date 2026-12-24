@@ -5,7 +5,7 @@ import { Propriedade } from '@/components/compostos/blocos'
 import { EstadoErro, SeloDemonstracao, useAcao, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
 import { agoraDemo } from '@/dados/timesheet-tempo'
 import { cn } from '@/lib/utils'
 import { banco as bancoDeDados } from '@/nucleo/banco'
@@ -16,7 +16,7 @@ import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
 import { plural } from '@/lib/plural'
-import { dinheiro, lerNumero, paraPlanilha, porcento } from '@/lib/numeros'
+import { dinheiro, paraPlanilha, porcento } from '@/lib/numeros'
 
 /*
  * S07-T08 · Financeiro › Configurar (só Administrador): provedor de cobrança,
@@ -28,7 +28,6 @@ import { dinheiro, lerNumero, paraPlanilha, porcento } from '@/lib/numeros'
 
 type Fechar = { onFechar: () => void }
 const brl = (v: number) => dinheiro(v)
-const numero = (s: string) => lerNumero(s) || 0
 
 function usePolitica() {
   const fin = useFin()
@@ -583,7 +582,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
   const fin = useFin()
   const executar = useAcao()
   const confirmar = useConfirmar()
-  const [ed, setEd] = useState<{ atividade_id: string; nome: string; valor: string; unidade: 'ocorrencia' | 'hora' | 'por_empregado'; exige_aceite: boolean } | null>(null)
+  const [ed, setEd] = useState<{ atividade_id: string; nome: string; valor: number | null; unidade: 'ocorrencia' | 'hora' | 'por_empregado'; exige_aceite: boolean } | null>(null)
   const unidade = { ocorrencia: 'por vez', hora: 'por hora', por_empregado: 'por empregado' }
   const opcoesUnidade = (Object.keys(unidade) as (keyof typeof unidade)[]).map((x) => ({ valor: x, rotulo: unidade[x] }))
   const opcoesAceite = [
@@ -626,7 +625,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
             </li>
           ))}
         </ul>
-      <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => setEd({ atividade_id: '', nome: '', valor: '', unidade: 'ocorrencia', exige_aceite: true })}>
+      <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => setEd({ atividade_id: '', nome: '', valor: null, unidade: 'ocorrencia', exige_aceite: true })}>
         <PlusIcon /> Preço
       </Button>
       {ed && (
@@ -636,7 +635,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
             <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={ed.nome} onMudar={(v) => setEd({ ...ed, nome: v })} />}</Campo>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Campo rotulo="Preço (R$)">{(id) => <CampoTexto id={id} valor={ed.valor} onMudar={(v) => setEd({ ...ed, valor: v })} />}</Campo>
+            <Campo rotulo="Preço (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" nome="Preço" valor={ed.valor} onMudar={(v) => setEd({ ...ed, valor: v })} />}</Campo>
             <Campo rotulo="Unidade">{(id) => <CampoEscolha id={id} valor={ed.unidade} onMudar={(v) => setEd({ ...ed, unidade: v })} opcoes={opcoesUnidade} />}</Campo>
           </div>
           <Interruptor ligado={ed.exige_aceite} onMudar={(v) => setEd({ ...ed, exige_aceite: v })} rotulo="Exige aceite do cliente" />
@@ -644,9 +643,10 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
             <Button
               type="button"
               className="rounded-full"
-              disabled={!ed.nome.trim() || numero(ed.valor) <= 0 || !ed.atividade_id.trim()}
+              disabled={!ed.nome.trim() || !ed.valor || !ed.atividade_id.trim()}
               onClick={() => {
-                const dados = { atividade_id: ed.atividade_id, nome: ed.nome.trim(), valor_padrao: numero(ed.valor), unidade: ed.unidade, exige_aceite: ed.exige_aceite, ativo: true }
+                if (!ed.valor) return
+                const dados = { atividade_id: ed.atividade_id, nome: ed.nome.trim(), valor_padrao: ed.valor, unidade: ed.unidade, exige_aceite: ed.exige_aceite, ativo: true }
                 const ok = executar(() => repos.tabelaAvulsos.criar(dados), { sucesso: 'Preço na tabela de avulsos.' })
                 if (ok) setEd(null)
               }}

@@ -33,11 +33,13 @@ import { Campo, CampoArea, GavetaFormulario, Passos } from '@/components/ui/form
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
 import { brl, brl0, COMPETENCIA, ddmm, diasAte, fiscalS03, HOJE, pct, perfilS03, somarDias, type DeclaracaoS03, type GuiaS03 } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
+import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { servicos } from '@/servicos'
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
 import { Aprendizado, CartaoPendente, useConversaS03, usePostarS03 } from './s03/cartoes'
 import { chaveFiscal, fiscalVazio, hojeCurto, lerEstado, useDadosS03, useEstadoFiscal, type EstadoFiscal } from './s03/estado'
+import { impedimento } from './s03/transmissao'
 import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { Linha, Tabela } from './Tabela'
@@ -135,8 +137,8 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       )}
       {tamanho === 'XL' && (
         <Tabela colunas={[{ rotulo: 'Receita segregada (S03-A05)' }, { rotulo: 'Anexo' }, { rotulo: 'Valor', direita: true }, { rotulo: 'Origem do número' }]} minimo={520}>
-          {s.segregacao.map((x) => (
-            <tr key={x.rotulo}>
+          {s.segregacao.map((x, i) => (
+            <tr key={`${i}-${x.rotulo}`}>
               <td className="py-1.5 pr-2">{x.rotulo}</td>
               <td className="py-1.5 pr-2">{x.anexo}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{brl(x.receita)}</td>
@@ -330,9 +332,9 @@ function SituacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanh
     <div className="flex flex-col gap-2">
       <SaudeConectores ids={['integra_contador']} />
       <ul className="divide-border/70 flex flex-col divide-y">
-        {f.situacao.slice(0, tamanho === 'M' ? 2 : 4).map((x) => (
+        {f.situacao.slice(0, tamanho === 'M' ? 2 : 4).map((x, i) => (
           <Linha
-            key={x.orgao}
+            key={`${i}-${x.orgao}`}
             inicio={x.atual === 'regular' ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="regular" /> : <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="atenção" />}
             titulo={x.orgao}
             detalhe={`${x.atual}${x.mudou ? ` · antes: ${x.anterior}` : ''}${x.termo ? ` · ${x.termo}` : ''}`}
@@ -375,9 +377,6 @@ function useTransmitir(cliente: Cliente) {
       dados: { declId: d.id, nome: d.nome, competencia: d.competencia, valor: d.valor, documento: cliente.documento, atividade: d.nome === 'PGDAS-D' ? 'FIS-009' : d.nome === 'DCTFWeb' ? 'FIS-019' : d.nome === 'EFD-Reinf' ? 'FIS-020' : undefined },
     })
 }
-
-/** O que impede transmitir a declaração agora. A mesma conta vale no botão do cliente e no lote da carteira. */
-const impedimento = (d: DeclaracaoS03, e: EstadoFiscal, conector?: string) => ({ conferencia: e.conferido ? undefined : 'conferência FIS-004', falta: d.falta, parado: d.parado ?? conector })
 
 function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
   const { f, estado } = useFiscal(cliente)
@@ -881,8 +880,8 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
           <Campo rotulo="Texto da resposta">{(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={7} />}</Campo>
           <div className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground text-xs">Documentos anexados</span>
-            {intim.documentos.map((d) => (
-              <span key={d} className="flex items-center gap-1.5">
+            {intim.documentos.map((d, i) => (
+              <span key={`${i}-${d}`} className="flex items-center gap-1.5">
                 <CheckIcon className="text-success size-3.5" /> {d}
               </span>
             ))}
@@ -1087,8 +1086,8 @@ function CarneLeaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
       {tamanho === 'XL' && (
         <ul className="grid grid-cols-2 gap-1.5 text-xs">
           <li className="text-muted-foreground col-span-2">Receita Saúde: {pf.receitaSaude ? 'recibos emitidos pelo app da Receita entram sozinhos' : 'não se aplica (não é profissional de saúde)'}</li>
-          {pf.outros.map((o) => (
-            <li key={o.item} className="bg-raised flex items-center gap-2 rounded-sm px-2 py-1">
+          {pf.outros.map((o, i) => (
+            <li key={`${i}-${o.item}`} className="bg-raised flex items-center gap-2 rounded-sm px-2 py-1">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">{o.item}</span>
                 <span className="text-muted-foreground">{o.situacao}</span>
@@ -1106,7 +1105,7 @@ function CarneLeaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
 
 function useClientesFiscal() {
   const loja = useLoja()
-  return loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  return loja.clientes.filter(doContabil)
 }
 
 function CarteiraFiscal() {

@@ -4,7 +4,7 @@
 // Fulano vê?"), permissões de Membro, celular de 390px e os temas Condesp e Requinte.
 // Uso: app em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s04-painel-c.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

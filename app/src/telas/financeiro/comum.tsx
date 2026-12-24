@@ -338,8 +338,8 @@ export function BarrasReais({ dados }: { dados: { nome: string; h: number }[] })
   const total = Math.max(1, dados.reduce((s, d) => s + d.h, 0))
   return (
     <ul className="flex flex-col gap-2">
-      {dados.map((d) => (
-        <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
+      {dados.map((d, i) => (
+        <li key={`${i}-${d.nome}`} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
           <span className="truncate" title={d.nome}>{d.nome}</span>
           <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h)}`} />
           <span className="text-right tabular-nums">

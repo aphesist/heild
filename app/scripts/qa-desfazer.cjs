@@ -22,7 +22,7 @@ const vigia = path.join(__dirname, 'lib', 'vigia-desfazer.cjs')
 process.env.QA_DESFAZER = saida
 fs.writeFileSync(saida, '')
 require(vigia)
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 const PONTOS = require('./lib/pontos-desfazer.cjs')
 

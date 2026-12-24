@@ -25,6 +25,7 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { ListaComTeto, EstadoVazio, SeloDemonstracao, TetoDeFilhos, useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CampoNumero } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
 import { atividade, atividades, nomeCurtoAtividade } from '@/dados/atividades-s04'
 import type { UsuarioCfg } from '@/dados/configuracoes'
@@ -496,7 +497,7 @@ function Catalogo() {
                 <input type="checkbox" aria-label={`${a.id} ativa`} className="accent-primary" disabled={!admin} checked={c?.ativa !== false} onChange={(e) => mudar(a.id, { ativa: e.target.checked })} />
               </td>
               <td className="py-1 pr-2 text-right">
-                <input type="number" step={0.1} min={0} aria-label={`Horas de ${a.id}`} disabled={!admin} className="bg-background w-16 rounded border px-1 text-right text-xs" value={c?.horas ?? Math.max(0.1, +(a.horas / 100).toFixed(1))} onChange={(e) => mudar(a.id, { horas: +e.target.value })} />
+                <CampoNumero tipo="horas" max={744} aria-label={`Horas de ${a.id}`} disabled={!admin} className="ml-auto h-7 w-16 px-1.5 text-right text-xs" valor={c?.horas ?? Math.max(0.1, +(a.horas / 100).toFixed(1))} onMudar={(v) => v !== null && mudar(a.id, { horas: v })} />
               </td>
               <td className="py-1 text-xs">
                 {admin ? <input aria-label={`Equivalente de ${a.id}`} className="bg-background w-full rounded border px-1" placeholder="sem equivalente" value={c?.equivalente ?? ''} onChange={(e) => mudar(a.id, { equivalente: e.target.value })} /> : (c?.equivalente ?? '—')}
@@ -524,13 +525,18 @@ function Processos() {
   const [regra, setRegra] = useState('todo dia 10')
   const [setor, setSetor] = useState('contabil')
   const [itens, setItens] = useState('Conferir\nEnviar ao cliente')
+  // O dia sai do texto da regra; sem um dia do mês escrito, pergunta em vez de assumir um.
+  const dias = (regra.match(/\d+/g) ?? []).map(Number)
+  const dia = dias.length === 1 && dias[0] >= 1 && dias[0] <= 31 ? dias[0] : null
   const [molde, setMolde] = useState<IdMolde | ''>('')
   const gerar = (p: Processo) => {
-    // Só cliente ativo recebe, e clicar de novo não repete: quem já tem a tarefa deste processo aberta fica como está.
+    // Só cliente ativo recebe, e clicar de novo não repete: quem já tem a tarefa deste processo no mês, aberta ou concluída, fica como está. Só a cancelada volta.
     const prazo = `2026-12-${String(p.dia).padStart(2, '0')}`
-    const jaTem = new Set(repos.tarefas.listar((t) => t.origem_ref === p.id && t.prazo_interno === prazo && !['concluida', 'cancelada'].includes(t.status)).map((t) => t.cliente_id ?? null))
-    const alvo = (p.clientes === 'todos' ? clientes.filter((c) => c.estado_ciclo === 'ativo') : p.clientes.length ? clientes.filter((c) => c.estado_ciclo === 'ativo' && (p.clientes as string[]).includes(c.id)) : [null]).filter((c) => !jaTem.has(c?.id ?? null))
-    if (!alvo.length) return loja.toast(`Nada a gerar em “${p.nome}”: quem participa já tem a tarefa aberta.`)
+    const jaTem = new Set(repos.tarefas.listar((t) => t.origem_ref === p.id && t.prazo_interno === prazo && t.status !== 'cancelada').map((t) => t.cliente_id ?? null))
+    const ativos = p.clientes === 'todos' ? clientes.filter((c) => c.estado_ciclo === 'ativo') : p.clientes.length ? clientes.filter((c) => c.estado_ciclo === 'ativo' && (p.clientes as string[]).includes(c.id)) : [null]
+    if (!ativos.length) return loja.toast(`Nada a gerar em “${p.nome}”: nenhum dos clientes que participam está ativo.`)
+    const alvo = ativos.filter((c) => !jaTem.has(c?.id ?? null))
+    if (!alvo.length) return loja.toast(`Nada a gerar em “${p.nome}”: ${ativos.length === 1 && !ativos[0] ? 'a tarefa deste mês já existe' : 'quem participa já tem a tarefa deste mês'}.`)
     executar(
       () => {
         alvo.forEach((c) => criarTarefa({ atividade_id: p.atividade, titulo: p.nome, setor_id: p.setor, cliente_id: c?.id ?? null, origem: 'pessoa', origem_ref: p.id, prazo_interno: prazo, checklist: p.checklist.map((item) => ({ item, feito: false })), extras: { processo_nome: p.nome, processo_id: p.id, ...(c ? {} : { cliente_nome: '' }) } }))
@@ -558,17 +564,19 @@ function Processos() {
         {molde && (
           <AreaRolagem as="ul" className="flex max-h-56 flex-col gap-0.5 text-xs">
             {moldes[molde].marcos.map((mc) => (
-              <li key={mc.codigo} className="flex items-center gap-2">
+              <li key={mc.codigo} className="flex flex-wrap items-center gap-2">
                 <TextoLinha className="flex-1">
                   {mc.codigo} · {mc.nome} <span className="text-muted-foreground">({mc.atividade}{mc.depende ? `, depende de ${mc.depende.join(', ')}` : ''})</span>
                 </TextoLinha>
-                <input
-                  type="number"
+                <CampoNumero
+                  solto
+                  tipo="dias"
+                  min={-365}
                   aria-label={`Prazo relativo de ${mc.codigo}`}
                   disabled={!admin}
-                  className="bg-background w-14 rounded border px-1 text-right"
-                  value={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
-                  onChange={(e) => gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: +e.target.value }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
+                  className="h-7 w-14 px-1.5 text-right text-xs"
+                  valor={g.moldes[molde]?.dias[mc.codigo] ?? mc.dias}
+                  onMudar={(v) => v !== null && gravarGestao((x) => ({ moldes: { ...x.moldes, [molde]: { versao: (x.moldes[molde]?.versao ?? 1) + (x.moldes[molde]?.editado_em === HOJE_ISO ? 0 : 1), dias: { ...x.moldes[molde]?.dias, [mc.codigo]: v }, editado_em: HOJE_ISO, por: usuario.nome } } }))}
                 />
                 <span className="text-muted-foreground">dias</span>
               </li>
@@ -604,15 +612,15 @@ function Processos() {
             className="bg-raised flex flex-col gap-1.5 rounded-md p-3 text-xs"
             onSubmit={(e) => {
               e.preventDefault()
-              if (!nome.trim()) return
-              gravarGestao((x) => ({ processos: [...x.processos, { id: `pr${Date.now()}`, nome: nome.trim(), atividade: 'GES-206', setor, regra, dia: +(regra.match(/\d+/)?.[0] ?? 10), checklist: itens.split('\n').filter(Boolean), clientes: [], ativo: true, geradas: 0 }] }))
+              if (!nome.trim() || dia === null) return
+              gravarGestao((x) => ({ processos: [...x.processos, { id: `pr${Date.now()}`, nome: nome.trim(), atividade: 'GES-206', setor, regra, dia, checklist: itens.split('\n').filter(Boolean), clientes: [], ativo: true, geradas: 0 }] }))
               setNovo(false)
               setNome('')
             }}
           >
             <Entrada aria-label="Nome do processo" placeholder="Nome (ex.: relatório gerencial do mês)" value={nome} onChange={(e) => setNome(e.target.value)} className="h-8" />
             <div className="flex gap-1.5">
-              <Entrada aria-label="Regra" value={regra} onChange={(e) => setRegra(e.target.value)} className="h-8" />
+              <Entrada aria-label="Regra" aria-invalid={dia === null || undefined} aria-describedby={dia === null ? 'regra-sem-dia' : undefined} value={regra} onChange={(e) => setRegra(e.target.value)} className="h-8" />
               <EscolhaCurta aria-label="Setor do processo" value={setor} onChange={(e) => setSetor(e.target.value)}>
                 {['contabil', 'fiscal', 'dp', 'societario', 'notas', 'gestao_atendimento'].map((s) => (
                   <option key={s} value={s}>
@@ -621,8 +629,13 @@ function Processos() {
                 ))}
               </EscolhaCurta>
             </div>
+            {dia === null && (
+              <p id="regra-sem-dia" className="text-destructive-text">
+                Diga o dia do mês na regra (ex.: “todo dia 10”).
+              </p>
+            )}
             <textarea aria-label="Checklist padrão" rows={2} className="bg-background rounded-md border px-2 py-1" value={itens} onChange={(e) => setItens(e.target.value)} />
-            <Button type="submit" size="sm" className="h-7 w-fit rounded-full" disabled={!nome.trim()}>
+            <Button type="submit" size="sm" className="h-7 w-fit rounded-full" disabled={!nome.trim() || dia === null}>
               Criar processo
             </Button>
           </form>
@@ -769,9 +782,7 @@ function Auditoria() {
   const [negado, setNegado] = useState(false)
   const eventos = useMemo(() => repos.eventos.listar((e) => !!e.texto), [tEvento])
   const atores = Array.from(new Set(eventos.map((e) => e.ator_nome).filter(Boolean))) as string[]
-  const loja = useLoja()
-  const daSessao = loja.estado.eventos.map((e) => ({ id: e.id, criado_em: new Date().toISOString(), ator_nome: e.ator, ferramenta: 'atividade.registrar', resultado: 'ok', texto: e.texto }))
-  const filtrados = [...daSessao.reverse(), ...eventos].filter((e) => (!ator || e.ator_nome === ator) && (!ferr || e.ferramenta.startsWith(ferr)) && (!negado || e.resultado === 'negado')).slice(-40).reverse()
+  const filtrados = eventos.filter((e) => (!ator || e.ator_nome === ator) && (!ferr || e.ferramenta.startsWith(ferr)) && (!negado || e.resultado === 'negado')).sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 40)
   const exportar = () => {
     const csv = ['quando;ator;ferramenta;resultado;texto', ...filtrados.map((e) => [e.criado_em, e.ator_nome, e.ferramenta, e.resultado, `"${e.texto.replace(/"/g, '""')}"`].join(';'))].join('\n')
     const a = document.createElement('a')
@@ -866,8 +877,8 @@ function Rotinas({ t }: { t: TamanhoWidget }) {
           </div>
           {t !== 'M' && r.erros.length > 0 && (
             <ul className="text-muted-foreground ml-4 flex flex-col text-xs">
-              {r.erros.map((e) => (
-                <li key={e.arquivo}>
+              {r.erros.map((e, i) => (
+                <li key={`${i}-${e.arquivo}`}>
                   {e.arquivo}: {e.motivo}
                 </li>
               ))}
@@ -938,12 +949,12 @@ function Pauta() {
       {g.pauta ? (
         <div className="flex flex-col gap-2">
           <span className="text-muted-foreground text-xs">Gerada em {diaMes(g.pauta.gerada_em)} pelo Assistente</span>
-          {g.pauta.itens.map((i) => (
-            <div key={i.titulo}>
+          {g.pauta.itens.map((i, k) => (
+            <div key={`${k}-${i.titulo}`}>
               <span className="font-medium"><SemQuebra>{i.titulo}</SemQuebra></span>
               <ul className="text-muted-foreground list-disc pl-4 text-xs">
-                {i.linhas.map((l) => (
-                  <li key={l}>{l}</li>
+                {i.linhas.map((l, i) => (
+                  <li key={`${i}-${l}`}>{l}</li>
                 ))}
               </ul>
             </div>
@@ -967,8 +978,8 @@ function Atalhos({ itens }: { itens: [string, string, string][] }) {
   const nav = useNavegacao()
   return (
     <div className="flex flex-wrap gap-1.5">
-      {itens.map(([r, m, a]) => (
-        <Mini key={r} onClick={() => nav.irPara({ modulo: m as never, aba: a })}>
+      {itens.map(([r, m, a], i) => (
+        <Mini key={`${i}-${r}`} onClick={() => nav.irPara({ modulo: m as never, aba: a })}>
           {r} <ArrowRightIcon />
         </Mini>
       ))}

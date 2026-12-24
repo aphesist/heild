@@ -5,7 +5,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { atividadesInternas, catalogoTs, ehInterna, rotuloAtividade, setorDaAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, diaDe, dh, duracaoMin, fmtH, hm, minHora } from '@/dados/timesheet-tempo'
 import type { Ausencia, ContestacaoSessao, DuracaoPadrao, ItemConfirmacao, SessaoTrabalho } from '@/nucleo/modelo/entidades'
@@ -14,7 +14,7 @@ import { useNavegacao } from '@/ambiente/loja'
 import { Amostra } from './graficos'
 import { brl, confiancaDaLinha, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
 import { comMilhar, plural } from '@/lib/plural'
-import { variacao } from '@/lib/numeros'
+import { porcento, variacao } from '@/lib/numeros'
 
 const opcoesAtividade = [...catalogoTs.map((a) => ({ valor: a.id, rotulo: `${a.id} · ${a.rotulo}` }))]
 const opcoesInternas = atividadesInternas.map((a) => ({ valor: a.id, rotulo: a.rotulo }))
@@ -378,7 +378,7 @@ export function RegistrarAusencia({ pessoas, onFechar }: { pessoas: { id: string
 /** Adotar a mediana medida como duração padrão (05, 11.2; Administrador). */
 export function AdotarCalibracao({ linha, onFechar }: { linha: DuracaoPadrao; onFechar: () => void }) {
   const executar = useAcao()
-  const [valor, setValor] = useState(String(linha.adotada_min ?? linha.mediana_min))
+  const [valor, setValor] = useState<number | null>(linha.adotada_min ?? linha.mediana_min)
   const dif = Math.round(((linha.mediana_min - linha.catalogo_min) / linha.catalogo_min) * 100)
   return (
     <GavetaFormulario
@@ -387,11 +387,11 @@ export function AdotarCalibracao({ linha, onFechar }: { linha: DuracaoPadrao; on
       titulo={`Calibrar ${linha.atividade_id} · ${linha.rotulo}`}
       descricao={`Catálogo: ${comMilhar(linha.catalogo_min)} min por cliente-mês · medido: ${comMilhar(linha.mediana_min)} min (mediana de ${plural(linha.n, 'sessão', 'sessões')}, ${variacao(dif)}).`}
       acao="Adotar"
-      acaoDesabilitada={!(Number(valor) > 0)}
-      onAcao={() => executar(() => repos.duracoesPadrao.atualizar(linha.id, { adotada_min: Number(valor), origem: Number(valor) === linha.mediana_min ? 'calibracao' : 'escritorio' }, { texto: `Duração padrão de ${linha.atividade_id} passou a ${comMilhar(valor)} min` }), { sucesso: `${linha.atividade_id}: ${comMilhar(valor)} min adotados` }) && onFechar()}
+      acaoDesabilitada={!valor}
+      onAcao={() => valor && executar(() => repos.duracoesPadrao.atualizar(linha.id, { adotada_min: valor, origem: valor === linha.mediana_min ? 'calibracao' : 'escritorio' }, { texto: `Duração padrão de ${linha.atividade_id} passou a ${comMilhar(valor)} min` }), { sucesso: `${linha.atividade_id}: ${comMilhar(valor)} min adotados` }) && onFechar()}
     >
       <Campo rotulo="Duração padrão do escritório (min)" ajuda="Usada nas estimativas por artefato desta atividade. Clientes com 5 ou mais sessões medidas usam a mediana própria.">
-        {(id) => <CampoTexto id={id} tipo="number" valor={valor} onMudar={setValor} className="w-32 tabular-nums" />}
+        {(id) => <CampoNumero id={id} tipo="minutos" min={1} max={14_400} nome="Duração" valor={valor} onMudar={setValor} className="w-32" />}
       </Campo>
       <p className="text-muted-foreground text-xs">Sessões confirmadas não mudam; as estimadas futuras usam o novo valor.</p>
     </GavetaFormulario>
@@ -443,8 +443,8 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
 /** Propor reajuste (GES-014): o integrante de Gestão monta a proposta e devolve um cartão; nada vai ao cliente sem você. */
 export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => void }) {
   const loja = useLoja()
-  const [margem, setMargem] = useState('25')
-  const sugerido = Math.round(r.custo / (1 - Number(margem) / 100) / 50) * 50
+  const [margem, setMargem] = useState<number | null>(25)
+  const sugerido = Math.round(r.custo / (1 - (margem ?? 0) / 100) / 50) * 50
   const atual = r.honorario ?? 0
   const pedir = () => {
     loja.iniciarTrabalho({
@@ -454,11 +454,11 @@ export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => 
       titulo: `Proposta de reajuste · ${r.nome}`,
       cliente: r.nome,
       inicio: `Vou montar a proposta de reajuste de ${r.nome} com o histórico de horas e os marcos do ano.`,
-      etapas: ['Lendo 12 meses de horas e margem no Timesheet', 'Juntando os marcos (admissões, faixa estourada, regime)', `Calculando o honorário para ${margem}% de margem`, 'Rascunhando a carta ao cliente'],
+      etapas: ['Lendo 12 meses de horas e margem no Timesheet', 'Juntando os marcos (admissões, faixa estourada, regime)', `Calculando o honorário para ${porcento(margem ?? 0)} de margem`, 'Rascunhando a carta ao cliente'],
       seg: 1.6,
       fim: {
         texto: `Proposta pronta: de ${atual ? brl(atual) : 'não informado'} para ${brl(sugerido)} por mês, com a justificativa pelos marcos do ano. Aprovando, ela entra na campanha de reajuste do Financeiro; nada vai ao cliente sem você.`,
-        cartoes: [{ tipo: 'aprovacao', id: `s06-reaj-${r.cliente_id}-${Date.now().toString(36)}`, resumo: `Reajuste de ${r.nome}: ${brl(sugerido)}/mês`, argumentos: [{ rotulo: 'Honorário atual', valor: atual ? brl(atual) : 'não informado' }, { rotulo: 'Proposto', valor: brl(sugerido) }, { rotulo: 'Margem alvo', valor: `${margem}%` }, { rotulo: 'Custo medido no mês', valor: brl(r.custo) }], expiraEm: 'expira em 5 dias' }],
+        cartoes: [{ tipo: 'aprovacao', id: `s06-reaj-${r.cliente_id}-${Date.now().toString(36)}`, resumo: `Reajuste de ${r.nome}: ${brl(sugerido)}/mês`, argumentos: [{ rotulo: 'Honorário atual', valor: atual ? brl(atual) : 'não informado' }, { rotulo: 'Proposto', valor: brl(sugerido) }, { rotulo: 'Margem alvo', valor: porcento(margem ?? 0) }, { rotulo: 'Custo medido no mês', valor: brl(r.custo) }], expiraEm: 'expira em 5 dias' }],
         aviso: `Proposta de reajuste de ${r.nome} pronta para aprovar`,
       },
     })
@@ -480,7 +480,7 @@ export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => 
           </div>
         ))}
       </dl>
-      <Campo rotulo="Margem alvo (%)">{(id) => <CampoTexto id={id} tipo="number" valor={margem} onMudar={setMargem} className="w-28 tabular-nums" />}</Campo>
+      <Campo rotulo="Margem alvo (%)">{(id) => <CampoNumero id={id} tipo="porcento" max={90} nome="Margem" valor={margem} onMudar={setMargem} className="w-28" />}</Campo>
       <p className="bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
         <SparkleIcon className="mt-0.5 size-4 shrink-0" /> Honorário sugerido: <strong className="font-medium tabular-nums">{brl(sugerido)}</strong>
         {atual ? ` (${variacao(Math.round(((sugerido - atual) / atual) * 100))})` : ''}. O integrante junta os marcos do ano como justificativa.

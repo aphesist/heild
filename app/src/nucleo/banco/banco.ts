@@ -2,6 +2,7 @@ import type { Fotografia, Id, NomeTabela, Registro, Tabelas } from '../modelo/en
 import type { Adaptador, Alteracao } from './adaptador'
 import { Diario, type Mudanca } from './diario'
 import { fotografiaVazia } from './navegador'
+import { atualizarSemente, VERSAO_SEMENTE } from '../semente/versao'
 import { exigirEscrita } from '@/lib/so-leitura'
 
 /**
@@ -70,6 +71,16 @@ export class Banco {
       if (!foto) {
         foto = semente()
         await this.adaptador.substituir(escritorioId, foto)
+        await this.adaptador.semente?.marcar(escritorioId, VERSAO_SEMENTE)
+      } else if (this.adaptador.semente) {
+        // Quem já tinha a demonstração guardada recebe o que a semente ganhou desde então, sem perder o que fez.
+        const de = await this.adaptador.semente.versao(escritorioId)
+        if (de < VERSAO_SEMENTE) {
+          const antes = foto
+          foto = atualizarSemente(antes, semente(), de)
+          if (foto !== antes) await this.adaptador.substituir(escritorioId, foto)
+          await this.adaptador.semente.marcar(escritorioId, VERSAO_SEMENTE)
+        }
       }
       this.trocarFoto(foto)
       this.mudarEstado('pronto')
@@ -92,6 +103,7 @@ export class Banco {
     try {
       const foto = semente()
       await this.adaptador.substituir(this.escritorioId, foto)
+      await this.adaptador.semente?.marcar(this.escritorioId, VERSAO_SEMENTE)
       this.trocarFoto(foto)
       this.mudarEstado('pronto')
     } catch (e) {

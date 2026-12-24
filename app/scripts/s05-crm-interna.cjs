@@ -6,7 +6,7 @@
 // qualificação, proposta), comunicados (segmento por texto, boletim) e Números.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s05-crm-interna.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { esperasDe } = require('./lib/esperas.cjs')
 
 ;(async () => {

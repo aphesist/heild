@@ -10,6 +10,7 @@ import { CampoArea, CampoEscolha, Fichas, GavetaFormulario, Segmentado } from '@
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
 import { baseLegal, brl0, cenariosReforma, consultoriaS03, HOJE, ddmm, pct, perfilS03, type PerguntaS03 } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
+import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { servicos } from '@/servicos'
 import { Aprendizado, CartaoPendente, usePostarS03 } from './s03/cartoes'
@@ -393,8 +394,8 @@ function CctBloco({ cliente }: { cliente: Cliente }) {
       </p>
       {estado.cct ? (
         <ul className="list-disc pl-4 text-sm">
-          {cct.pontos.map((p) => (
-            <li key={p}>{p}</li>
+          {cct.pontos.map((p, i) => (
+            <li key={`${i}-${p}`}>{p}</li>
           ))}
         </ul>
       ) : lendo ? (
@@ -577,7 +578,7 @@ function EntradaSaidaBloco({ cliente }: { cliente: Cliente }) {
 
 function CarteiraConsultoria() {
   const loja = useLoja()
-  const clientes = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  const clientes = loja.clientes.filter(doContabil)
   const [filtro, setFiltro] = usePersistente<string[]>('s03:consultoria:filtro', [])
   const linhas = clientes.map((c) => {
     const k = consultoriaS03(perfilS03(c))

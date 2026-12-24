@@ -3,7 +3,7 @@
 // ontem, cronômetro, descartar sem apagar, tempo padrão nas configurações, proporção manual na
 // Equipe, abrir de outra tela pelo evento, persistência e celular. Termina restaurando a demonstração.
 // Uso: app em http://localhost:6100/ (npx vite --port 6100) e node scripts/s06b-lancamento-manual.cjs <pasta>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

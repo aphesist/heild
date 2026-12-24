@@ -1969,10 +1969,37 @@ Formato de cada registro:
 
 #### 2026-12-24 · WF-QA-A · Decisão que pede escolha não se decide em lote
 
-- **Decisão (proposta):** no Início, o aviso cuja pergunta tem opções ("Contrato de experiência 45+45 ou 90 dias?") fica fora de "Decidir em lote". Ele se decide um a um.
-- **Por quê:** o lote só sabe dizer sim, e sim não responde "A ou B".
-- **À vista:** na demonstração sobra uma decisão, então o botão do lote não aparece. Alternativa, se a demonstração precisar mostrar o lote: uma terceira decisão de sim ou não na semente.
+- **Decisão:** no Início, o aviso cuja pergunta tem opções ("Contrato de experiência 45+45 ou 90 dias?") fica fora de "Decidir em lote". Ele se decide um a um.
+- **Por quê:** o lote só leva decisão de sim ou não, e sim não responde "A ou B".
+- **À vista:** a demonstração ganha uma terceira decisão, de sim ou não, para o lote abrir com duas: mandar o instrumento da alteração contratual da Metalúrgica Andrade para a Helena Andrade assinar. É o mesmo caso que já estava no chat do Societário (cartão `sk2`) e na tarefa SOC-031; decidir num lugar decide no outro.
 - **Telas e ações:** Início, avisos do time.
 - **Impacto no plano:** nenhum.
-- **Arquivos compartilhados:** `dados/{tipos,exemplo}.ts` (campo `escolha`).
-- **Situação:** proposta desta trilha; espera a coordenação.
+- **Arquivos compartilhados:** `dados/{tipos,exemplo}.ts` (campo `escolha` e o aviso `a4`).
+- **Situação:** aceita pela coordenação.
+
+#### 2026-12-24 · WF-QA-A · Chave de lista é id, e escolha de cliente também
+
+- **Decisão:** a chave de uma linha é o id. Sem id, é a posição com o nome. Onde a pessoa escolhe um cliente (pasta sem cliente, pedido entre escritórios), o que se guarda é o id; dois clientes com o mesmo nome aparecem com o CNPJ ao lado.
+- **Por quê:** nome repete. Com chave repetida o React duplica ou some com linhas, e a gaveta com 200 pastas travava. Com o nome como valor, escolher o segundo "Mercado Primavera" escolhia o primeiro.
+- **Telas e ações:** todas as listas; Configurações › Armazenamento; BPO › Contratantes e portal do convidado.
+- **Impacto no plano:** nenhum. O que já estava guardado pelo nome continua sendo lido.
+- **Arquivos compartilhados:** `dados/armazenamento.ts`; `regra-chaves.mjs` no build.
+- **Situação:** pedido da coordenação; o CNPJ ao lado do homônimo é desta trilha.
+
+#### 2026-12-24 · WF-QA-A · O campo lê o número que a pessoa vê, ou recusa dizendo por quê
+
+- **Decisão:** todo campo de número do sistema é o `CampoNumero`. Ele não adivinha, não reescreve o que foi digitado e não troca o que não entendeu por zero nem por um padrão. Cada campo tem mínimo e máximo, e a gaveta não salva enquanto houver erro.
+- **Por quê:** "45+45" virava 4545, "2.125" num campo de juros virava 2125% e a comanda sem valor cobrava R$ 300, tudo sem aviso.
+- **Telas e ações:** 50 campos em 25 arquivos; Financeiro › Contratos, "Faturar comanda", que pede o valor quando não há um só.
+- **Impacto no plano:** nenhum.
+- **Arquivos compartilhados:** `lib/numeros.ts`, `components/ui/formulario.tsx`; `regra-numeros.mjs` no build.
+- **Situação:** pedido da coordenação; as faixas de cada campo são desta trilha: proposta.
+
+#### 2026-12-24 · WF-QA-A · Quem aprova confere de novo, e a semente tem versão
+
+- **Decisão:** a transmissão do PGDAS-D repete, no "sim", a conferência que o botão fez, no lote e no cartão do cliente. A semente da demonstração tem versão, e a nova chega a quem já tinha o banco sem mexer no que a pessoa mudou.
+- **Por quê:** entre o pedido e a aprovação o conector cai e outro cartão transmite; o segundo gravava um recibo por cima do primeiro. E a semente corrigida só aparecia para quem abria o sistema pela primeira vez.
+- **Telas e ações:** Painel › Fiscal e central de aprovações; abertura do banco local.
+- **Impacto no plano:** nenhum. O Supabase não muda.
+- **Arquivos compartilhados:** `nucleo/banco/*`, `nucleo/semente/versao.ts`.
+- **Situação:** a conferência é pedido da coordenação; a versão da semente é proposta.

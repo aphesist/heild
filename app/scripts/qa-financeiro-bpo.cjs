@@ -12,7 +12,7 @@
 //   toque     no celular, lista que cabe inteira não rola à toa; e a resposta do contato no WhatsApp não vira erro.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/qa-financeiro-bpo.cjs [pasta-das-capturas]
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar, espera } = require('./lib/entrar.cjs')
 
 const base = process.env.URL_APP || 'http://localhost:6100/'
@@ -224,7 +224,7 @@ const lista = (modo) => async (p) => {
   for (const n of [0, 1, 8, 9, 200]) {
     await ir(p, `#/lab/ui/lista-rolavel?variante=${n}${modo === 'escuro' ? '&modo=escuro' : ''}&isolado=1`, 700)
     if (n === 0) {
-      ok((await p.getByText('Nada por aqui').count()) === 1, `lista ${modo}: sem itens, explica o vazio`)
+      ok(await ate(async () => (await p.getByText('Nada por aqui').count()) === 1), `lista ${modo}: sem itens, explica o vazio`)
       continue
     }
     const m = await medir()

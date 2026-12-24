@@ -59,6 +59,7 @@ export function ListaPendencias({ clienteNome, limite, className, compacta }: { 
   return (
     <ul className={cn('flex flex-col', className)}>
       {visiveis.map((g) => (
+        // chave: um grupo por nome de cliente, feito num Map (com a posição junto, um grupo que sai tiraria o foco dos outros)
         <li key={g.cliente} className="flex flex-col gap-1.5 border-b py-3 last:border-0">
           <div className="flex items-baseline justify-between gap-2">
             <TextoLinha className="text-sm font-medium">{g.cliente}</TextoLinha>

@@ -3,7 +3,7 @@ import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useState } from 'react'
 import { ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { CabecalhoSecao, Campo, CampoArea, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
+import { CabecalhoSecao, Campo, CampoArea, CampoNumero, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { diasSemana, equipeCrm, feriados as feriadosIniciais, horarios as horariosIniciais, mensagensAutomaticas, regrasSla, rotuloSetor, type DiaSemana, type HorarioSetor, type MensagemAutomatica, type RegraSla } from '@/dados/crm'
 import { useHorarioEscritorio } from '../numero-unico/horario'
 import type { SetorIntegrante } from '@/theme/tipos'
@@ -241,11 +241,11 @@ export function Sla() {
         >
           {ed.tipo === 'etiqueta' && <Campo rotulo="Etiqueta">{(id) => <CampoTexto id={id} valor={ed.onde} onMudar={(v) => setEd({ ...ed, onde: v.startsWith('Etiqueta #') ? v : 'Etiqueta #' })} />}</Campo>}
           <Campo rotulo="Primeira resposta humana" ajuda="Em minutos úteis. A resposta do integrante não conta.">
-            {(id) => <CampoTexto id={id} tipo="number" min={5} valor={String(ed.respostaMin)} onMudar={(v) => setEd({ ...ed, respostaMin: Number(v) || 0 })} />}
+            {(id) => <CampoNumero id={id} tipo="minutos" min={5} nome="Primeira resposta" valor={ed.respostaMin} onMudar={(v) => v !== null && setEd({ ...ed, respostaMin: v })} />}
           </Campo>
           {ed.resolucaoDias != null && (
             <Campo rotulo="Resolução" ajuda="Em dias úteis, descontando o tempo aguardando o cliente.">
-              {(id) => <CampoTexto id={id} tipo="number" min={1} valor={String(ed.resolucaoDias)} onMudar={(v) => setEd({ ...ed, resolucaoDias: Math.max(1, Number(v) || 1) })} />}
+              {(id) => <CampoNumero id={id} tipo="dias" min={1} max={365} nome="Resolução" valor={ed.resolucaoDias!} onMudar={(v) => v !== null && setEd({ ...ed, resolucaoDias: v })} />}
             </Campo>
           )}
         </GavetaFormulario>
@@ -261,14 +261,14 @@ export function Sla() {
  */
 export function MensagensAutomaticas() {
   const [lista, setLista] = usePersistente('crm.cfg.atend.lista', mensagensAutomaticas)
-  const [espera, setEspera] = useState('2')
+  const [espera, setEspera] = useState(2)
   const [ed, setEd] = useState<MensagemAutomatica | null>(null)
   return (
     <div className="flex flex-col gap-3">
       <CabecalhoSecao titulo="Mensagens automáticas" descricao="O que sai sem ninguém escrever. Nunca contam como primeira resposta. E-mail não recebe mensagem automática." />
       <div className="bg-sunken flex flex-wrap items-center gap-3 rounded-md px-3 py-2.5 text-sm">
         <span>Espera antes do “já vamos atender”:</span>
-        <CampoTexto tipo="number" min={0} valor={espera} onMudar={setEspera} className="h-8 w-20" />
+        <CampoNumero solto aria-label="Espera, em minutos" tipo="minutos" max={1440} valor={espera} onMudar={(v) => v !== null && setEspera(v)} className="h-8 w-20" />
         <span className="text-muted-foreground text-xs">minutos · 0 = na hora (se alguém responder antes, não sai)</span>
       </div>
       <ul className="divide-border/70 flex flex-col divide-y">
@@ -278,7 +278,7 @@ export function MensagensAutomaticas() {
               <Button variant="link" className="text-foreground h-auto p-0 text-sm font-medium" aria-label={`${m.momento}: alterar o texto`} onClick={() => setEd(m)}>
                 {m.momento}
               </Button>
-              <p className="text-muted-foreground text-xs">{m.quando.replace('{espera}', espera)}</p>
+              <p className="text-muted-foreground text-xs">{m.quando.replace('{espera}', String(espera))}</p>
               <p className="mt-1 text-sm">{m.texto}</p>
             </div>
             <Interruptor ocultarRotulo rotulo={`Mensagem de ${m.momento.toLowerCase()}`} ligado={m.ligada} onMudar={(v) => setLista((xs) => xs.map((x) => (x.id === m.id ? { ...x, ligada: v } : x)))} />
@@ -298,7 +298,7 @@ export function MensagensAutomaticas() {
             setEd(null)
           }}
         >
-          <Campo rotulo="Quando sai">{() => <p className="text-sm">{ed.quando.replace('{espera}', espera)}</p>}</Campo>
+          <Campo rotulo="Quando sai">{() => <p className="text-sm">{ed.quando.replace('{espera}', String(espera))}</p>}</Campo>
           <Campo rotulo="Texto" ajuda="Variáveis entre chaves: {nome}, {setor}, {horario}, {retorno}.">
             {(id) => <CampoArea id={id} valor={ed.texto} onMudar={(v) => setEd({ ...ed, texto: v })} />}
           </Campo>

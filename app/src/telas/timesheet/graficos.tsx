@@ -155,10 +155,10 @@ export function ColunasEmpilhadas({ dados, unidade = 'min', altura = 150, onClic
   const fmt = (v: number) => (unidade === 'min' ? fmtH(v) : unidade === '%' ? porcento(Math.round(v)) : `${comMilhar(Math.round(v))} h`)
   return (
     <div className="flex items-end gap-3" style={{ height: altura + 36 }}>
-      {dados.map((d) => {
+      {dados.map((d, k) => {
         const tot = d.partes.reduce((s, p) => s + p.v, 0)
         return (
-          <button key={d.rotulo} type="button" disabled={!onClicar} onClick={() => onClicar?.(d.rotulo)} className="group flex min-w-0 flex-1 cursor-pointer flex-col items-center gap-1 disabled:cursor-default">
+          <button key={`${k}-${d.rotulo}`} type="button" disabled={!onClicar} onClick={() => onClicar?.(d.rotulo)} className="group flex min-w-0 flex-1 cursor-pointer flex-col items-center gap-1 disabled:cursor-default">
             <span className="text-muted-foreground text-xs tabular-nums">{fmt(tot)}</span>
             <Tooltip conteudo={d.partes.filter((p) => p.v).map((p) => `${rotuloConfianca[p.c]} ${fmt(p.v)}`).join(' · ')}>
               <span className="flex w-full max-w-12 flex-col-reverse gap-[2px]" style={{ height: (tot / max) * altura }}>
@@ -182,7 +182,7 @@ export function LinhasEmpilhadas({ dados, titulo, onClicar }: { dados: (Pilha & 
   return (
     <ListaComTeto
       itens={dados}
-      chave={(d) => d.id ?? d.rotulo}
+      chave={(d, i) => d.id ?? `${i}-${d.rotulo}`}
       teto={TETO_LINHAS}
       titulo={titulo}
       classeLista="flex flex-col gap-2.5"
@@ -222,8 +222,8 @@ export function Barras({ dados, destacar, onClicar }: { dados: { nome: string; h
   const max = Math.max(0.1, ...dados.map((d) => d.h))
   return (
     <ul className="flex flex-col gap-2">
-      {dados.map((d) => (
-        <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(3.5rem,max-content)] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(3.5rem,max-content)] items-center gap-3 text-sm">
+      {dados.map((d, i) => (
+        <li key={`${i}-${d.nome}`} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(3.5rem,max-content)] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(3.5rem,max-content)] items-center gap-3 text-sm">
           {onClicar ? (
             <button type="button" title={d.nome} onClick={() => onClicar(d.nome)} className={cn('cursor-pointer truncate text-left hover:underline', d.nome === 'outros' || d.nome === 'interno' ? 'text-muted-foreground' : '', destacar === d.nome && 'font-medium')}>
               {d.nome}
@@ -337,7 +337,7 @@ export function Capacidade({ dados }: { dados: { id?: string; nome: string; usad
   return (
     <ListaComTeto
       itens={dados}
-      chave={(d) => d.id ?? d.nome}
+      chave={(d, i) => d.id ?? `${i}-${d.nome}`}
       teto={TETO_LINHAS}
       titulo="Capacidade por pessoa"
       classeLista="flex flex-col gap-3"

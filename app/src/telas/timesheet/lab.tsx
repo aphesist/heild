@@ -91,6 +91,7 @@ export function ComoAExtensaoVe({ onFechar }: { onFechar: () => void }) {
         return
       }
       const cnpj = cliente?.documento
+      // numero: opção de uma lista fechada
       const r = await servicos.extensao.visitar({ portal: portal?.portal ?? 'site fora da lista', dominio: portal?.dominio ?? 'www.exemplo.com.br', cnpjNaUrl: onde === 'url' ? cnpj : undefined, cnpjNoTitulo: onde === 'titulo' ? cnpj : undefined, cnpjNaPagina: onde === 'pagina' ? cnpj : undefined, minutos: Number(minutos), comEntrada: entrada }, portalId === FORA)
       const d = r.dados
       let efeito = 'Nenhum pulso: sem tecla nem clique no último minuto, a extensão não envia nada.'
@@ -194,8 +195,8 @@ export function ComoAExtensaoVe({ onFechar }: { onFechar: () => void }) {
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Nunca sai do navegador</span>
               <ul className="flex flex-col gap-1">
-                {resultado.naoEnviado.map((x) => (
-                  <li key={x} className="text-muted-foreground flex items-center gap-2 text-sm">
+                {resultado.naoEnviado.map((x, i) => (
+                  <li key={`${i}-${x}`} className="text-muted-foreground flex items-center gap-2 text-sm">
                     <GlobeIcon className="size-3.5 shrink-0" /> {x}
                   </li>
                 ))}

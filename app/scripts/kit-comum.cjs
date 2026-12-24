@@ -1,6 +1,6 @@
 // Prova das peças que todas as telas usam: gaveta × endereço, pilha de camadas, aba ativa à vista, contador e pilha de avisos.
 //   URL_APP=http://localhost:6300/ node scripts/kit-comum.cjs
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar, entrarApp, espera } = require('./lib/entrar.cjs')
 const base = process.env.URL_APP || 'http://localhost:6300/'
 let falhas = 0

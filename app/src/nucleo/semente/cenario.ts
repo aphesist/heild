@@ -245,6 +245,12 @@ function clonar<T>(item: T, k: number): T {
   if (!item || typeof item !== 'object') return item
   const c: Record<string, unknown> = { ...(item as Record<string, unknown>) }
   for (const chave of ['id', 'codigo', 'chave']) if (typeof c[chave] === 'string') c[chave] = `${c[chave]}~${k}`
+  // A mensagem guarda o item da tela, com o id dele, dentro da linha (mapeadores): o clone é outra mensagem.
+  const extras = c.extras as Record<string, unknown> | null | undefined
+  for (const dentro of ['item', 'mensagem']) {
+    const x = extras?.[dentro] as { id?: unknown } | undefined
+    if (typeof x?.id === 'string') c.extras = { ...(c.extras as object), [dentro]: { ...x, id: `${x.id}~${k}` } }
+  }
   return c as T
 }
 
@@ -349,5 +355,8 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
   for (const montar of MODULOS) montar(foto, base, c, escritorioId)
+  // A carteira de verdade tem quem já saiu: o último cliente do contábil fica encerrado (os dois primeiros são os das versões "cliente").
+  const saiu = c.itens !== undefined && c.itens > 3 ? foto.cliente.findLastIndex((x) => x.servicos_contratados.includes('contabil')) : -1
+  if (saiu > 2) foto.cliente = foto.cliente.map((x, i) => (i === saiu ? { ...x, estado_ciclo: 'encerrado' } : x))
   return foto
 }

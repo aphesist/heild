@@ -3,14 +3,13 @@ import { useState } from 'react'
 import { useSessao } from '@/ambiente/sessao'
 import { EstadoVazio, useAcao, useConfirmar } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoTexto, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoNumero, CampoTexto, Segmentado } from '@/components/ui/formulario'
 import { repos } from '@/nucleo/repositorios'
 import { brl, comSinal, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, PaginaFin, Pergunta } from './comum'
 import { ConectarConta } from './configuracao'
 import { projecaoCaixa, useFin, usePodeFin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
 import { FluxoMensal, SaldosContas, SeloTitular } from './pecas'
-import { lerNumero } from '@/lib/numeros'
 
 const presets = [
   { valor: 'base', rotulo: 'Como está', e: 0, s: 0, texto: 'Contratos vigentes, reajustes comunicados, 13º, saídas avisadas e a inadimplência de hoje.' },
@@ -35,10 +34,10 @@ export function CaixaTela() {
   const podeConectar = usePodeFin('conta_bancaria.conectar')
   const [modal, setModal] = useState(false)
   const [preset, setPreset] = useState<(typeof presets)[number]['valor']>('base')
-  const [livre, setLivre] = useState({ e: '0', s: '0' })
+  const [livre, setLivre] = useState<{ e: number | null; s: number | null }>({ e: 0, s: 0 })
   const [nome, setNome] = useState('')
   const p = presets.find((x) => x.valor === preset)!
-  const aj = preset === 'livre' ? { e: lerNumero(livre.e) || 0, s: lerNumero(livre.s) || 0 } : { e: p.e, s: p.s }
+  const aj = preset === 'livre' ? { e: livre.e ?? 0, s: livre.s ?? 0 } : { e: p.e, s: p.s }
   const d = projecaoCaixa(fin, aj.e, aj.s)
   // Sem contrato nem conta recorrente, o gráfico seria só a régua dos meses.
   const temFluxo = [...d.entradas, ...d.saidas].some((v) => v > 0)
@@ -84,8 +83,8 @@ export function CaixaTela() {
         <Segmentado rotulo="Cenário" valor={preset} onMudar={setPreset} opcoes={presets.map((x) => ({ valor: x.valor, rotulo: x.rotulo }))} />
         {preset === 'livre' && (
           <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-            <Campo rotulo="Entradas (R$ mil por mês)">{(id) => <CampoTexto id={id} valor={livre.e} onMudar={(v) => setLivre({ ...livre, e: v })} />}</Campo>
-            <Campo rotulo="Saídas (R$ mil por mês)">{(id) => <CampoTexto id={id} valor={livre.s} onMudar={(v) => setLivre({ ...livre, s: v })} />}</Campo>
+            <Campo rotulo="Entradas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-999_999} max={999_999} nome="Entradas" valor={livre.e} onMudar={(v) => setLivre({ ...livre, e: v })} />}</Campo>
+            <Campo rotulo="Saídas (R$ mil por mês)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-999_999} max={999_999} nome="Saídas" valor={livre.s} onMudar={(v) => setLivre({ ...livre, s: v })} />}</Campo>
           </div>
         )}
         <p className="text-muted-foreground text-sm">

@@ -288,7 +288,7 @@ const naPagina = () => {
 
 const arquivo = process.env.QA_DESFAZER
 if (arquivo) {
-  const { chromium } = require('playwright')
+  const { chromium } = require('./navegador.cjs')
   const abrir = chromium.launch.bind(chromium)
   const preparar = async (alvo) => {
     await alvo.exposeBinding('__registrarProva', (_, linha) => fs.appendFileSync(arquivo, JSON.stringify({ roteiro: path.basename(process.argv[1], '.cjs'), ...JSON.parse(linha) }) + '\n')).catch(() => {})

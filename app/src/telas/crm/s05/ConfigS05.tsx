@@ -229,6 +229,7 @@ export function Privacidade() {
         Remover conteúdo de lead perdido depois de
         <CampoEscolha
           valor={String(cfg.retencaoMeses)}
+          // numero: opção de uma lista fechada
           onMudar={(v) => admin && setCfg({ ...cfg, retencaoMeses: Number(v) })}
           opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: plural(m, 'mês', 'meses') }))}
         />

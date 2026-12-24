@@ -100,7 +100,7 @@ export function AssistenteTela({ contexto, conversa, sugestoes, avisos, limites,
             <div className="flex flex-wrap justify-center gap-2">
               {[...sugestoes, ...sugestoesS01].map((s, i) => (
                 <button
-                  key={s}
+                  key={`${i}-${s}`}
                   type="button"
                   data-extra={i >= 2 || undefined}
                   onClick={() => enviar(s, [])}
@@ -130,7 +130,7 @@ export function AssistenteTela({ contexto, conversa, sugestoes, avisos, limites,
                   .filter((p) => !p.juridico)
                   .map((p, i) => (
                     <button
-                      key={p.texto}
+                      key={`${i}-${p.texto}`}
                       type="button"
                       data-extra={i >= 2 || undefined}
                       onClick={() => enviar(p.texto, [])}
@@ -144,9 +144,9 @@ export function AssistenteTela({ contexto, conversa, sugestoes, avisos, limites,
               <div className="flex flex-wrap justify-center gap-2">
                 {pedidosVisiveis
                   .filter((p) => p.juridico)
-                  .map((p) => (
+                  .map((p, i) => (
                     <button
-                      key={p.texto}
+                      key={`${i}-${p.texto}`}
                       type="button"
                       onClick={() => enviar(p.texto, [])}
                       className="bg-surface hover:bg-raised flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs shadow-contorno transition-colors"

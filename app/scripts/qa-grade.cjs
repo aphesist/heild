@@ -4,7 +4,7 @@
  * teclado, toque longo, desfazer e celular sem arrastar.
  *   URL_APP=http://localhost:6402/ NODE_PATH=$(npm root -g) node scripts/qa-grade.cjs
  */
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 const base = process.env.URL_APP || 'http://localhost:5173/'
 

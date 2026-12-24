@@ -64,8 +64,8 @@ export function CartaoRespostaLegal({ resposta: r, className }: { resposta: Resp
             </div>
             <p className="text-muted-foreground text-xs">{r.calculo.formula}</p>
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
-              {r.calculo.linhas.map(([rotulo, valor]) => (
-                <div key={rotulo} className="contents">
+              {r.calculo.linhas.map(([rotulo, valor], i) => (
+                <div key={`${i}-${rotulo}`} className="contents">
                   <dt className="text-muted-foreground">{rotulo}</dt>
                   <dd className="text-right font-medium tabular-nums">{valor}</dd>
                 </div>

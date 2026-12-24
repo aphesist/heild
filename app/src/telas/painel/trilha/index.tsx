@@ -200,10 +200,10 @@ function PorSetor({ filhas }: { filhas: TarefaE[] }) {
   const setores = Array.from(new Set(filhas.map((t) => t.setor_id)))
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-      {setores.map((s) => {
+      {setores.map((s, i) => {
         const d = filhas.filter((t) => t.setor_id === s)
         return (
-          <span key={s}>
+          <span key={`${i}-${s}`}>
             {nomeSetor(s)} <span className="tabular-nums">{d.filter((t) => t.status === 'concluida').length}/{d.length}</span>
           </span>
         )
@@ -537,8 +537,8 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
                 Gerado em {diaMes(estado.dossie.gerado_em)} · {plural(estado.dossie.manifesto.length, 'pacote', 'pacotes')}{estado.dossie.enviado_em ? ` · enviado em ${diaMes(estado.dossie.enviado_em)}` : ''} <SeloDemonstracao fonte="armazenamento" />
               </p>
               <AreaRolagem as="ul" className="flex max-h-32 flex-col gap-0.5 text-xs">
-                {estado.dossie.manifesto.map((x) => (
-                  <li key={x.arquivo} className="flex gap-2">
+                {estado.dossie.manifesto.map((x, i) => (
+                  <li key={`${i}-${x.arquivo}`} className="flex gap-2">
                     <DownloadSimpleIcon className="size-3 shrink-0" /> <TextoLinha className="flex-1">{x.arquivo}</TextoLinha> <span className="text-muted-foreground font-mono">{x.hash}</span>
                   </li>
                 ))}
@@ -573,7 +573,7 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
         <Secao titulo="O cliente precisa">
           <ul className="flex flex-col gap-1 text-sm">
             {(estado.clientePrecisa ?? []).map((i, k) => (
-              <li key={i.item} className="flex items-center gap-2">
+              <li key={`${k}-${i.item}`} className="flex items-center gap-2">
                 <input type="checkbox" className="accent-primary size-4" aria-label={i.item} checked={!!i.feito} onChange={(e) => atualizar({ clientePrecisa: estado.clientePrecisa!.map((x, j) => (j === k ? { ...x, feito: e.target.checked } : x)) })} />
                 <span className={cn(i.feito && 'text-muted-foreground line-through')}>{i.item}</span>
               </li>

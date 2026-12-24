@@ -184,16 +184,16 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
         {item.editada_no_aparelho && <Editada rotulo={`editada no celular às ${horaDe(item.editada_no_aparelho.em)}`} original={item.texto ?? ''} />}
         {item.botoes && (
           <div className="flex flex-wrap gap-1.5">
-            {item.botoes.map((b) => (
-              <span key={b.rotulo} className={cn('rounded-full border px-2.5 py-1 text-xs', b.escolhido ? 'border-foreground/40 bg-raised text-foreground font-medium' : 'border-border')}>
+            {item.botoes.map((b, i) => (
+              <span key={`${i}-${b.rotulo}`} className={cn('rounded-full border px-2.5 py-1 text-xs', b.escolhido ? 'border-foreground/40 bg-raised text-foreground font-medium' : 'border-border')}>
                 {b.rotulo}
                 {b.escolhido && ' · tocado'}
               </span>
             ))}
           </div>
         )}
-        {item.anexos?.map((a) => (
-          <button key={a.nome} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
+        {item.anexos?.map((a, i) => (
+          <button key={`${i}-${a.nome}`} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
             <FileTextIcon className="size-4 shrink-0" /> <span className="min-w-0 underline-offset-2 wrap-anywhere hover:underline">{a.nome}</span>
             <span className="text-muted-foreground shrink-0 whitespace-nowrap">· {a.tipo}</span>
           </button>

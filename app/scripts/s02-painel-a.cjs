@@ -1,7 +1,7 @@
 // Teste da S02 (Painel A: anatomia, Societário, Obrigações, Notas, ficha do cliente).
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s02-painel-a.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

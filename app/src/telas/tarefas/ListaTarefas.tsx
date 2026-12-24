@@ -22,7 +22,7 @@ import { opcoesResponsavel } from './FichaTarefa'
 import { acoesTarefa, atrasadaE, cartaoPendenteE, diaMes, diasNoStatus, HOJE_ISO, nomeClienteE, prazoE, responsavelE, rotuloOrigem, useClientesE, useTarefasE, type TarefaE } from './modelo'
 import { FiltroSelect, ResponsavelDe, StatusE } from './pecas'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { plural } from '@/lib/plural'
+import { plural, comMilhar } from '@/lib/plural'
 
 export type VisaoLista = 'lista' | 'responsavel' | 'calendario' | 'revisao'
 
@@ -259,7 +259,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
         </Celula>
         {!media && (
         <Celula coluna={colunasTarefas[5]} className="text-muted-foreground text-xs">
-          {rotuloOrigem[t.origem]} · {diasNoStatus(t)} d
+          {rotuloOrigem[t.origem]} · {comMilhar(diasNoStatus(t))} d
         </Celula>
         )}
         <Celula coluna={colunasTarefas[6]}>
@@ -280,7 +280,7 @@ export function LinhaTarefa({ t, media, cliente, filhas, aberta, onPrevia, onAbr
           </span>
           <span>
             <span className="text-muted-foreground">Status: </span>
-            {rotuloStatus[t.status]} há {diasNoStatus(t)} d
+            {rotuloStatus[t.status]} há {comMilhar(diasNoStatus(t))} d
           </span>
           <span>
             <span className="text-muted-foreground">Prazos: </span>interno {diaMes(t.prazo_interno)} · legal {diaMes(t.prazo_legal)}
@@ -394,6 +394,7 @@ export function FilaRevisao({ tarefas }: { tarefas: TarefaE[] }) {
   return (
     <div className="flex flex-col gap-3">
       {grupos.map(([atv, lista]) => (
+        // chave: é o id da atividade, um grupo de cada (com a posição junto, um grupo que sai tiraria o foco dos outros)
         <section key={atv} className="flex flex-col gap-1">
           <h4 className="text-muted-foreground flex items-center gap-2 text-xs">
             <CaixaSelecao rotulo={`Selecionar ${atv}`} marcado={lista.every((t) => sel.marcado(t.id))} parcial={lista.some((t) => sel.marcado(t.id)) && !lista.every((t) => sel.marcado(t.id))} onMudar={() => lista.forEach((t) => sel.alternar(t.id))} />

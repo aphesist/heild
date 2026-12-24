@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ProvedorDeNumeros, useNumerosComErro } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 
 /**
@@ -72,8 +73,10 @@ export function FormularioModal<T extends Record<string, unknown>>({
 }) {
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
+  // Um número que não vale segura o "Salvar": o valor anterior não vai no lugar do que está escrito.
+  const { comErro, registrar } = useNumerosComErro()
   const enviar = async () => {
-    if (!formulario.tentar()) return
+    if (!formulario.tentar() || comErro) return
     setSalvando(true)
     try {
       await onSalvar(formulario.valores)
@@ -100,7 +103,7 @@ export function FormularioModal<T extends Record<string, unknown>>({
             void enviar()
           }}
         >
-          {children}
+          <ProvedorDeNumeros value={registrar}>{children}</ProvedorDeNumeros>
           {erro && (
             <p role="alert" className="bg-destructive/10 text-foreground rounded-md px-3 py-2 text-sm">
               {erro}
@@ -110,7 +113,7 @@ export function FormularioModal<T extends Record<string, unknown>>({
             <Button type="button" variant="ghost" className="rounded-full" onClick={onFechar}>
               Cancelar
             </Button>
-            <Button type="submit" className="rounded-full" disabled={salvando}>
+            <Button type="submit" className="rounded-full" disabled={salvando || comErro}>
               {acao}
             </Button>
           </DialogFooter>

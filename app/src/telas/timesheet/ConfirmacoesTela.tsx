@@ -203,8 +203,8 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                     { rotulo: 'confirmados no mesmo dia', valor: pct(noDia) },
                     { rotulo: 'em até 2 dias', valor: pct(em2) },
                     { rotulo: 'expiraram em 7 dias (sem cobrança)', valor: `${expirados.length} · ${fmtH(expirados.reduce((t, i) => t + duracaoMin(i), 0))}` },
-                  ].map((x) => (
-                    <div key={x.rotulo} className="flex justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
+                  ].map((x, i) => (
+                    <div key={`${i}-${x.rotulo}`} className="flex justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
                       <dt className="text-muted-foreground">{x.rotulo}</dt>
                       <dd className="shrink-0 tabular-nums">{x.valor}</dd>
                     </div>

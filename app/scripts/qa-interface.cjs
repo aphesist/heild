@@ -11,7 +11,7 @@
 //   URL_APP=http://localhost:6100/ muda o endereço; larguras: "1440,390" (padrão: as quatro).
 //   QA_ALTO=1 tira o print da página inteira (mais lento). O QA completo, com mais regras, é o ui-lab-qa.cjs.
 //   Grava <pasta>/qa-interface.json com tudo o que achou e imprime o resumo por largura.
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const fs = require('fs')
 const path = require('path')
 

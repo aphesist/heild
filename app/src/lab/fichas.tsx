@@ -1,5 +1,6 @@
 import { BellIcon, CheckIcon, FileTextIcon, ListChecksIcon, PencilSimpleIcon, PlusIcon, TrashIcon, TrayIcon } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import type { FaixaNumero } from '@/lib/numeros'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { ListaVirtual } from '@/components/kit/lista-com-teto'
 import { useLoja } from '@/ambiente/loja'
@@ -22,7 +23,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { Badge, Contador } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
 import { ItemMenu, Menu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -368,6 +369,52 @@ function FichaCampos({ p }: { p: ParamsLab }) {
   )
 }
 
+/** O valor guardado e o que está escrito: o erro só aparece no que a pessoa escreveu, então a ficha escreve por ela. */
+function Digitado({ texto, ...x }: Omit<ComponentProps<typeof CampoNumero>, 'valor' | 'onMudar'> & { texto?: string; inicial: number | null }) {
+  const { inicial, ...campo } = x
+  const [v, setV] = useState(inicial)
+  const caixa = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const campo = caixa.current?.querySelector('input')
+    if (!campo || texto === undefined) return
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(campo, texto)
+    campo.dispatchEvent(new Event('input', { bubbles: true }))
+    campo.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  }, [texto])
+  return (
+    <div ref={caixa} className="contents">
+      <CampoNumero {...campo} valor={v} onMudar={setV} />
+    </div>
+  )
+}
+
+function FichaNumero({ p }: { p: ParamsLab }) {
+  const vazio = p.estado === 'vazio'
+  const comum = { disabled: p.estado === 'desabilitado' }
+  const erro = p.estado === 'erro'
+  const linhas: { rotulo: string; faixa: FaixaNumero; valor: number; errado: string }[] = [
+    { rotulo: 'Valor (R$)', faixa: { tipo: 'dinheiro' }, valor: 1234567.89, errado: '1.234,567' },
+    { rotulo: 'Juros ao mês (%)', faixa: { tipo: 'porcento' }, valor: 2.125, errado: '2.125' },
+    { rotulo: 'Horas no mês', faixa: { tipo: 'horas', max: 744 }, valor: 31.5, errado: '1.234,5' },
+    { rotulo: 'Prazo em dias', faixa: { tipo: 'dias', min: 5, max: 30 }, valor: 15, errado: '45+45' },
+    { rotulo: 'Pessoas', faixa: { tipo: 'quantidade', min: 1 }, valor: 12, errado: '2,5' },
+  ]
+  return (
+    <div data-vitrine key={p.estado} className="grid max-w-xl gap-4">
+      {linhas.map((l) => (
+        <Campo key={l.rotulo} rotulo={l.rotulo} ajuda="Vírgula para as casas.">
+          {(id) => <Digitado id={id} nome={l.rotulo.replace(/ \(.*| ao mês.*/, '')} {...l.faixa} {...comum} inicial={vazio ? null : l.valor} texto={erro ? l.errado : undefined} />}
+        </Campo>
+      ))}
+      <div className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
+        <span className="min-w-0 flex-1 basis-32">{textoDe(p.texto, 0)}</span>
+        <Digitado solto aria-label="Horas da linha" tipo="horas" max={744} {...comum} className="h-8 w-20" inicial={vazio ? null : 8} texto={erro ? '2.300' : undefined} />
+        <span className="text-muted-foreground text-xs">horas</span>
+      </div>
+    </div>
+  )
+}
+
 function FichaEstados({ p }: { p: ParamsLab }) {
   return (
     <div data-vitrine className="grid items-start gap-4 sm:grid-cols-3">
@@ -478,7 +525,11 @@ function FichaMenu({ p }: { p: ParamsLab }) {
 function FichaToasts({ p }: { p: ParamsLab }) {
   const loja = useLoja()
   const n = quantos(p.itens, 5)
+  const mostrados = useRef(false)
   useEffect(() => {
+    // Em desenvolvimento o React roda o efeito duas vezes: sem isto, sairia o dobro de avisos.
+    if (mostrados.current) return
+    mostrados.current = true
     for (let i = 0; i < n; i++) {
       if (p.estado === 'selecionado') loja.fazerComDesfazer('lab/aviso', textoDe(p.texto, i), () => repos.telas.lembrar(`lab:aviso:${i}`, Date.now(), 0))
       else loja.toast(textoDe(p.texto, i))
@@ -686,6 +737,7 @@ export const fichasComponentes: FichaLab[] = [
   { id: 'abas', nome: 'Abas, segmentado e fichas', grupo: 'Selos e botões', descricao: 'AbasSegmentadas (rola de lado com as bordas esmaecidas), Segmentado e Fichas.', eixos: { estados: ['padrao', 'selecionado', 'hover', 'foco'], itens: true, texto: true }, render: (p) => <FichaAbas p={p} /> },
   { id: 'segmentado', nome: 'Segmentado com opção impedida', grupo: 'Selos e botões', descricao: 'Uma opção que não pode ser escolhida agora fica apagada, continua alcançável pelo teclado e diz o motivo no title e ao leitor de tela. No toque não há title: a tela repete o motivo num texto à vista.', eixos: { estados: ['padrao', 'hover', 'foco'], itens: true, texto: true, variantes: [{ valor: 'livre', rotulo: 'Todas livres' }, { valor: 'uma', rotulo: 'Uma impedida' }, { valor: 'menos-uma', rotulo: 'Todas menos uma impedidas' }, { valor: 'motivo-longo', rotulo: 'Motivo longo' }] }, render: (p) => <FichaSegmentado p={p} /> },
   { id: 'campos', nome: 'Campos', grupo: 'Campos', descricao: 'Campo, CampoTexto, CampoEscolha, CampoArea, Interruptor, CaixaSelecao, EdicaoEmLinha e Passos.', eixos: { estados: ['padrao', 'vazio', 'erro', 'desabilitado', 'selecionado', 'foco', 'so-leitura'], itens: true, texto: true }, render: (p) => <FichaCampos p={p} /> },
+  { id: 'numero', nome: 'Campo de número', grupo: 'Campos', descricao: 'CampoNumero: lê o que a pessoa vê ou recusa dizendo por quê; em coluna e solto numa linha estreita, onde a frase do erro ocupa a linha de baixo.', eixos: { estados: ['padrao', 'vazio', 'erro', 'desabilitado', 'foco'], texto: true }, render: (p) => <FichaNumero p={p} /> },
   { id: 'estados', nome: 'Vazio, carregando e erro', grupo: 'Estados', descricao: 'EstadoVazio, Carregando e EstadoErro lado a lado.', eixos: { estados: ['padrao'], texto: true }, render: (p) => <FichaEstados p={p} /> },
   { id: 'modal', nome: 'Modal', grupo: 'Sobreposições', descricao: 'DialogContent com conteúdo longo: rola por dentro, com o esmaecido, sem sair da tela.', eixos: { estados: ['padrao', 'carregando', 'vazio', 'erro', 'desabilitado'], itens: true, texto: true }, render: (p) => <FichaModal p={p} /> },
   { id: 'confirmacao', nome: 'Confirmação', grupo: 'Sobreposições', descricao: 'DialogoConfirmacao (useConfirmar), com e sem motivo obrigatório.', eixos: { estados: ['padrao', 'selecionado'], texto: true }, render: (p) => <FichaConfirmacao p={p} /> },

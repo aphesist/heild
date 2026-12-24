@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { CabecalhoConfig } from './EscritorioTela'
 import { BlocoManutencao, BlocoRaioX } from './armazenamento-s09'
 import { AutorizarNuvem, CartaoAgente, FaixaOndeFicam, iconeProvedor, ParearAgente, useAgentes } from './armazenamento-s09b'
-import { conectoresDoEscritorio, pastasSemCasamentoDoEscritorio, provedores, type AgenteLocal } from '@/dados/armazenamento'
+import { clientesDaPasta, conectoresDoEscritorio, escolhaDaPasta, pastasSemCasamentoDoEscritorio, provedores, type AgenteLocal } from '@/dados/armazenamento'
 import { definirEstadoConector } from '@/dados/conectores'
 import { useSessao } from '@/ambiente/sessao'
 import { useLoja } from '@/ambiente/loja'
@@ -39,7 +39,7 @@ export function ArmazenamentoTela() {
   const [, setAgentes] = useAgentes()
   const loja = useLoja()
   const { usuario } = useSessao()
-  const opcoesCliente = [{ valor: 'ignorar', rotulo: 'ignorar esta pasta' }, ...loja.clientes.map((c) => ({ valor: c.nome, rotulo: c.nome }))]
+  const opcoesCliente = clientesDaPasta(loja.clientes)
 
   // Marcar uma pasta: as filhas herdam.
   const alternar = (i: number) =>
@@ -118,7 +118,7 @@ export function ArmazenamentoTela() {
             <ListaComTeto
               teto={6}
               itens={semCliente}
-              chave={(p) => p.pasta}
+              chave={(p, i) => `${i}-${p.pasta}`}
               titulo="Pastas sem cliente"
               vazio={<p className="text-muted-foreground text-xs">Todas as pastas casaram com um cliente.</p>}
               classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))]"
@@ -127,7 +127,7 @@ export function ArmazenamentoTela() {
                   <span className="text-muted-foreground truncate font-mono text-xs" title={p.pasta}>
                     {p.pasta}
                   </span>
-                  <CampoEscolha rotulo={`Cliente da pasta ${p.pasta}`} valor={p.escolha} onMudar={(v) => setSemCliente((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))} opcoes={opcoesCliente} />
+                  <CampoEscolha rotulo={`Cliente da pasta ${p.pasta}`} valor={escolhaDaPasta(p.escolha, loja.clientes)} onMudar={(v) => setSemCliente((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))} opcoes={opcoesCliente} />
                 </div>
               )}
             />
@@ -338,12 +338,12 @@ function ConectarNuvem({ onFechar, onConectar }: { onFechar: () => void; onConec
           </p>
           <span className="font-medium">Não casaram ({mapas.length}):</span>
           {mapas.map((m, i) => (
-            <div key={m.pasta} className="grid gap-1.5 sm:grid-cols-[1fr_14rem] sm:items-center">
+            <div key={`${i}-${m.pasta}`} className="grid gap-1.5 sm:grid-cols-[1fr_14rem] sm:items-center">
               <code className="text-muted-foreground truncate text-xs">{m.pasta}</code>
               <CampoEscolha
-                valor={m.escolha}
+                valor={escolhaDaPasta(m.escolha, clientes)}
                 onMudar={(v) => setMapas((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))}
-                opcoes={[{ valor: 'ignorar', rotulo: 'ignorar esta pasta' }, ...clientes.map((c) => ({ valor: c.nome, rotulo: c.nome }))]}
+                opcoes={clientesDaPasta(clientes)}
               />
             </div>
           ))}

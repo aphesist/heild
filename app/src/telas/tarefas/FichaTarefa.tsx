@@ -32,6 +32,7 @@ import { ListaComTeto, useAcao, useConfirmar, usePode, ValorEditavel } from '@/c
 import { DuasPilhas } from '@/components/kit/duas-pilhas'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CampoNumero } from '@/components/ui/formulario'
 import { atividade, nomeCurtoAtividade, rotuloAutonomia } from '@/dados/atividades-s04'
 import { faturas } from '@/dados/financeiro'
 import { nomeDoSetor } from '@/dados/simulacao'
@@ -871,7 +872,8 @@ function PainelAcao({
   const [comentario, setComentario] = useState('')
   const [confirmo, setConfirmo] = useState(false)
   const [outra, setOutra] = useState('')
-  const [valor, setValor] = useState('R$ 180,00')
+  const [valor, setValor] = useState<number | null>(null)
+  const [valorErrado, setValorErrado] = useState(false)
   const exige = resultadoExigido(t)
   const outras = tarefas.filter((x) => x.id !== t.id && !['concluida', 'cancelada'].includes(x.status)).slice(0, 40)
   const caixa = (titulo: string, corpo: ReactNode, acao: ReactNode) => (
@@ -956,10 +958,10 @@ function PainelAcao({
   return caixa(
     'Serviço extra (comanda digital)',
     <>
-      <Entrada aria-label="Valor do extra" value={valor} onChange={(e) => setValor(e.target.value)} />
-      <p className="text-muted-foreground text-xs">As horas desta tarefa entram no Timesheet como extra e o item vai ao Financeiro para faturar (C2-25).</p>
+      <CampoNumero opcional tipo="dinheiro" min={0.01} aria-label="Valor do extra" placeholder="Valor do extra (R$)" valor={valor} onMudar={(v, erro) => (setValor(v), setValorErrado(!!erro))} />
+      <p className="text-muted-foreground text-xs">Sem valor, o Financeiro usa a tabela de avulsos ou pergunta antes de faturar. As horas desta tarefa entram no Timesheet como extra e o item vai ao Financeiro para faturar (C2-25).</p>
     </>,
-    <Button size="sm" className="rounded-full" onClick={() => fazer(() => acoesTarefa.marcarExtra(t.id, true, valor), 'Marcada como extra: vai para o faturamento')}>
+    <Button size="sm" className="rounded-full" disabled={valorErrado} onClick={() => fazer(() => acoesTarefa.marcarExtra(t.id, true, valor), 'Marcada como extra: vai para o faturamento')}>
       <CurrencyCircleDollarIcon /> Marcar como extra
     </Button>,
   )

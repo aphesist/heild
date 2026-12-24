@@ -4,7 +4,7 @@
 // trocar, desligar, redefinir pelo Administrador), o diretório da equipe, o celular e o escuro.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s09c-equipe-contas.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 
 ;(async () => {

@@ -1,12 +1,16 @@
 // Cada tipo de número se escreve por uma conta só (src/lib/numeros.ts, tamanho.ts e plural.ts). Acusa em src/:
 //   1. a conta feita à mão fora dali: `Intl.NumberFormat`, `n.toLocaleString(…)` de um número, `toFixed` que vira texto e
 //      a vírgula posta depois (`String(n).replace('.', ',')`);
-//      e a leitura do campo à mão (`.replace(/\./g, '').replace(',', '.')`, que é `lerNumero`);
 //   2. o número cru colado na unidade: `${n}%`, `{n} h`, `${n} min`, `${n} KB`, mesmo com a unidade em
 //      variável (`{n} {unidade}`). O tipo diz o que é número; medida de
 //      CSS (`style`, `width: ${n}%`, `calc(…)`), atributo e caminho de SVG não são texto e passam, também quando
 //      passam antes por uma variável que só vai para lá.
-//   3. valor em dinheiro ou porcentagem posto num campo com `String(…)`: "1234.56" volta como 123456 (`paraCampo`).
+//   3. o texto que vira número fora de `lerNumero`: `Number(t)`, `parseFloat(t)`, `parseInt(t)`, `+t`, com ou sem trocar a
+//      vírgula antes (`replace`, `replaceAll`, `split`/`join`). Só quando o tipo é texto livre; passam a lista fechada, a data ou o
+//      código cortado por posição, o grupo de uma expressão, a medida de CSS e o `<input type="range">`;
+//   4. o número com casas que vira texto sem `paraCampo` (`String(v)`, `v.toString()`, `${v}` sozinho entre crases), quando o nome
+//      diz que é valor, preço, custo, honorário, juros, multa, margem ou percentual. Com outro nome, ela não vê;
+//   5. campo com `type="number"` ou `tipo="number"`: o do kit é o `CampoNumero`.
 // Exceção é por linha, com o porquê: `// numero: <motivo>` (em JSX, `{/* numero: … */}`), na linha ou na de cima.
 //
 // Uso: node scripts/regra-numeros.mjs           (roda também em `npm run build`, com a prova junto)
@@ -40,14 +44,19 @@ const ehNumero = (n) => {
   const ts = folhas(checker.getTypeAtLocation(n)).filter((t) => !(t.flags & NADA))
   return ts.length > 0 && ts.every((t) => t.flags & NUMERO)
 }
-const UNIDADE = /^(?:%|\s?(?:h|min|[KMG]B)(?![\p{L}\d(:]))/u
+/** Texto livre: a lista fechada (`'6' | '12'`) não é o que a pessoa digita. */
+const ehTexto = (n) => folhas(checker.getTypeAtLocation(n)).some((t) => t.flags & 32)
+const tipoDe = (n) => folhas(checker.getTypeAtLocation(n)).map((t) => t.getSymbol?.()?.name ?? t.symbol?.name ?? '').join()
+/** Pedaço de um código, de uma data ou de um endereço, e não o que a pessoa digitou. */
+const DE_POSICAO = /\.toFixed\([^)]*\)$|\.(?:slice|substring|charAt|at)\(|\.match\(|\.exec\(|\.split\(['"][-/:T~.]['"]\)(?!\.join)|\\D/
+const UNIDADE = /^(?:%|(?:\s?(?:h|min|[KMG]B)|\s+d)(?![\p{L}\d(:]))/u
 const CSS = /(?:calc|var|translate\w*|scale|rotate|color-mix|gradient|minmax|repeat|inset|clamp|polygon|circle|oklch|hsl|rgb)\(|\b(?:width|height|left|right|top|bottom|flex)\b\s*:/
 
 /** Expressão que só pode ser uma unidade: o tipo só tem "h", "min", "%"…, ou o nome diz e o tipo é texto. */
 const ehUnidade = (n) => {
   const ts = folhas(checker.getTypeAtLocation(n)).filter((t) => !(t.flags & NADA))
   if (!ts.length || ts.some((t) => t.flags & NUMERO)) return false
-  return ts.every((t) => typeof t.value === 'string' && /^(?:%|h|min|[KMG]B)$/.test(t.value)) || /(?:^|\.)unidade$/i.test(n.getText())
+  return ts.every((t) => typeof t.value === 'string' && /^(?:%|h|min|d|[KMG]B)$/.test(t.value)) || /(?:^|\.)unidade$/i.test(n.getText())
 }
 let achados = []
 const varrer = (dir) => {
@@ -111,6 +120,31 @@ function ler(p) {
   const comVariavel = (n, meio, u) => {
     if (/^\s?$/.test(meio) && u && !is.isNumericLiteral(n) && ehNumero(n) && !deCss(n) && ehUnidade(u)) acusar(n, `número cru antes de {${trecho(u).slice(0, 20)}}`)
   }
+  /**
+   * Um texto virando número fora de `lerNumero`: `Number(t)`, `parseFloat(t)`, `parseInt(t)`, `+t`, `t * 1`, com ou sem troca de
+   * vírgula antes. Passa o que não veio de campo: pedaço cortado por posição (`iso.slice(0, 4)`), dígitos achados por expressão,
+   * parte de data ou de id (`'10/2026'.split('/')`).
+   */
+  const lidoAMao = (n) => {
+    let x
+    if (is.isCallExpression(n) && n.arguments.length && /^(?:Number|(?:Number\.|window\.|globalThis\.)?parse(?:Float|Int))$/.test(trecho(n.expression))) x = n.arguments[0]
+    else if (is.isPrefixUnaryExpression(n) && trecho(n).startsWith('+')) x = n.operand
+    if (!x || !ehTexto(x) || DE_POSICAO.test(trecho(x))) return ''
+    // Medida lida do CSS, base que não é dez, pedaço achado por expressão (`m[1]`) e `<input type="range">` não são texto digitado.
+    if (/getComputedStyle\(/.test(trecho(x)) || (is.isCallExpression(n) && n.arguments[1] && trecho(n.arguments[1]) !== '10')) return ''
+    const dono = is.isBinaryExpression(x) ? x.left : x
+    if ((is.isPropertyAccessExpression(dono) || is.isElementAccessExpression(dono)) && /^(?:CSSStyleDeclaration|RegExp\w+Array)/.test(tipoDe(dono.expression))) return ''
+    if (/\.target\.value$/.test(trecho(x))) for (let y = n.parent; y; y = y.parent) if (is.isJsxSelfClosingElement(y)) return /type="range"/.test(trecho(y)) ? '' : trecho(n).slice(0, 6)
+    return trecho(n).split('(')[0].slice(0, 12)
+  }
+  /** O contrário: número com casas virando texto sem `paraCampo`. */
+  const postoAMao = (n) => {
+    const com = (x, como) => (VALOR.test(trecho(x)) && ehNumero(x) ? como : '')
+    if (is.isCallExpression(n) && trecho(n.expression) === 'String' && n.arguments.length === 1) return com(n.arguments[0], 'String')
+    if (is.isCallExpression(n) && !n.arguments.length && is.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'toString') return com(n.expression.expression, 'toString')
+    if (is.isTemplateExpression(n) && !n.head.text && n.templateSpans.length === 1 && !n.templateSpans[0].literal.text && !is.isTaggedTemplateExpression(n.parent)) return com(n.templateSpans[0].expression, 'texto entre crases')
+    return ''
+  }
   const andar = (n) => {
     if (is.isTemplateExpression(n))
       n.templateSpans.forEach((s, i) => {
@@ -128,7 +162,6 @@ function ler(p) {
       })
     if (is.isPropertyAccessExpression(n)) {
       const nome = n.name.text
-      if (nome === 'replace' && /\\\./.test(trecho(n.expression).slice(-12)) && /^\.replace\(['"],['"], ?['"]\.['"]\)/.test(texto.slice(n.expression.end, n.parent.end))) acusar(n.parent, 'campo lido à mão')
       if (nome === 'NumberFormat') acusar(n, 'Intl.NumberFormat fora de lib/numeros.ts')
       if (nome === 'toLocaleString' && ehNumero(n.expression)) acusar(n.parent, 'toLocaleString de número fora de lib/numeros.ts')
       if (nome === 'replace' && /^\.replace\(['"/]\\?\.['"/], ?['"],['"]\)/.test(texto.slice(n.expression.end, n.parent.end))) {
@@ -139,7 +172,11 @@ function ler(p) {
       // `+x.toFixed(2)` arredonda e continua número; o que vira texto para a tela é conta à mão.
       if (nome === 'toFixed' && !/^(?:\+|Number\()/.test(trecho(n.parent.parent))) acusar(n.parent, 'toFixed que vira texto')
     }
-    if (is.isCallExpression(n) && trecho(n.expression) === 'String' && n.arguments.length === 1 && VALOR.test(trecho(n.arguments[0])) && ehNumero(n.arguments[0])) acusar(n, 'valor posto num campo com String')
+    if (is.isJsxAttribute(n) && /^(?:type|tipo)=(?:\{?['"])number['"]\}?$/.test(trecho(n))) acusar(n, 'campo de número que não é o do kit')
+    const lido = lidoAMao(n)
+    if (lido) acusar(n, `texto lido como número à mão (${lido})`)
+    const posto = postoAMao(n)
+    if (posto) acusar(n, `valor posto num campo com ${posto}`)
     n.forEachChild((c) => void andar(c))
   }
   andar(sf)
@@ -179,7 +216,7 @@ if (process.argv.includes('--json')) {
 if (achados.length) {
   console.error(`Regra dos números: ${achados.length} ${achados.length === 1 ? 'conta feita' : 'contas feitas'} à mão:`)
   for (const a of achados) console.error(`  ${a.arquivo}:${a.linha}: ${a.porque}   ${a.expr}`)
-  console.error("Use porcento, dinheiro, horas, duracao (@/lib/numeros), tamanhoLegivel (@/lib/tamanho) ou comMilhar (@/lib/plural). Se não é texto de tela, diga na linha: // numero: …")
+  console.error("Campo de número: CampoNumero (@/components/kit) e lerNumero. Na tela: porcento, dinheiro, horas, duracao (@/lib/numeros), tamanhoLegivel (@/lib/tamanho) ou comMilhar (@/lib/plural). Se não é um nem outro, diga na linha: // numero: …")
   process.exit(1)
 }
 console.log(`Regra dos números: cada tipo de número por uma conta só (${provados} casos provados).`)

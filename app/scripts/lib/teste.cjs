@@ -4,7 +4,7 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { chromium } = require('playwright')
+const { chromium } = require('./navegador.cjs')
 const { entrar } = require('./entrar.cjs')
 
 const base = process.env.URL_APP || 'http://localhost:6300/'

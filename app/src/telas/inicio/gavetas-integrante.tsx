@@ -111,8 +111,8 @@ export function GavetaMemoria({ integrante, aberta, onFechar }: { integrante: In
             <LockSimpleIcon className="size-4" /> Do setor {rotuloSetorCurto[integrante.setor]} (só leitura)
           </h3>
           <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-5 text-sm">
-            {doSetor.map((x) => (
-              <li key={x}>{x}</li>
+            {doSetor.map((x, i) => (
+              <li key={`${i}-${x}`}>{x}</li>
             ))}
           </ul>
           <p className="text-muted-foreground text-xs">A memória do setor é editada pelo Gestor do setor.</p>
@@ -272,10 +272,10 @@ export function GavetaConfigurar({ integrante, aberta, onFechar }: { integrante:
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Ferramentas e nível</h3>
         <ul className="flex flex-col divide-y rounded-md border">
-          {lista.map((f) => {
+          {lista.map((f, i) => {
             const removida = !doDono(f)
             return (
-              <li key={f.nome} className={cn('flex items-center gap-3 px-3 py-2', removida && 'text-muted-foreground grayscale')}>
+              <li key={`${i}-${f.nome}`} className={cn('flex items-center gap-3 px-3 py-2', removida && 'text-muted-foreground grayscale')}>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{f.rotulo}</span>
                   <span className="text-muted-foreground block font-mono text-xs">{f.nome}</span>
@@ -408,8 +408,8 @@ export function GavetaHistorico({ integrante, aberta, onFechar }: { integrante: 
   return (
     <GavetaFormulario aberta={aberta} onFechar={onFechar} titulo={`Histórico de ${t.nome}`} descricao="Sessões anteriores. O chat recomeça a cada mês e em marcos (troca de regime, saída de cliente); o que importa fica na memória." acao="Fechar" onAcao={onFechar}>
       <ul className="flex flex-col gap-2">
-        {sessoes.map((s) => (
-          <li key={s.quando} className="bg-surface shadow-contorno flex flex-col gap-1 rounded-md p-3">
+        {sessoes.map((s, i) => (
+          <li key={`${i}-${s.quando}`} className="bg-surface shadow-contorno flex flex-col gap-1 rounded-md p-3">
             <span className="text-muted-foreground text-xs">{s.quando}</span>
             <span className="text-sm">{s.resumo}</span>
           </li>

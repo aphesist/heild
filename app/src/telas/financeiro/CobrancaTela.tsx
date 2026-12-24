@@ -8,7 +8,7 @@ import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { BotaoAcoes, Deslizante, DuasPilhas, EstadoErro, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
@@ -19,9 +19,8 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Nume
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
-import { lerNumero, paraCampo, porcento } from '@/lib/numeros'
+import { porcento } from '@/lib/numeros'
 
-const numero = (s: string) => lerNumero(s) || 0
 
 /**
  * S07-T03 · Financeiro › Cobranças (09, 4.5 e 5; GES-001, 003 a 007, 009;
@@ -548,12 +547,12 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
 
 /** S07-A16 · Pagamento fora do provedor: baixa manual com comprovante. */
 function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () => void; onSalvar: (valor: number, data: string, comprovante: string) => void }) {
-  const [valor, setValor] = useState(paraCampo(c.valor))
+  const [valor, setValor] = useState<number | null>(c.valor)
   const [data, setData] = useState(HOJE)
   const [comprovante, setComprovante] = useState<string | null>(null)
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo="Registrar pagamento fora do provedor" descricao="Depósito, TED para outra conta ou dinheiro. Baixa manual exige o comprovante; a conciliação confere depois." acao="Dar baixa" acaoDesabilitada={numero(valor) <= 0 || !comprovante} onAcao={() => onSalvar(numero(valor), data, comprovante!)}>
-      <Campo rotulo="Valor recebido (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+    <GavetaFormulario aberta onFechar={onFechar} titulo="Registrar pagamento fora do provedor" descricao="Depósito, TED para outra conta ou dinheiro. Baixa manual exige o comprovante; a conciliação confere depois." acao="Dar baixa" acaoDesabilitada={!valor || !comprovante} onAcao={() => valor && onSalvar(valor, data, comprovante!)}>
+      <Campo rotulo="Valor recebido (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Data">{(id) => <CampoEscolha id={id} valor={data} onMudar={setData} opcoes={[0, -1, -2, -3, -5].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Campo rotulo="Comprovante" ajuda="Baixa manual precisa do comprovante.">
         {() => (
@@ -562,21 +561,21 @@ function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () =>
           </Button>
         )}
       </Campo>
-      <Falta itens={[numero(valor) <= 0 && 'o valor', !comprovante && 'o comprovante']} />
+      <Falta itens={[!valor && 'o valor', !comprovante && 'o comprovante']} />
     </GavetaFormulario>
   )
 }
 
 function Substituir({ c, onFechar, onPreparar }: { c: Cobranca; onFechar: () => void; onPreparar: (valor: number, venc: string, motivo: string) => void }) {
-  const [valor, setValor] = useState(paraCampo(c.valor))
+  const [valor, setValor] = useState<number | null>(c.valor)
   const [venc, setVenc] = useState(somarDias(HOJE, 5))
   const [motivo, setMotivo] = useState('')
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={`Substituir a ${c.numero}`} descricao="Substituir é sempre cartão: a fatura atual e as notas saem como substituídas (com motivo) e a nova é emitida." acao="Preparar o cartão" acaoDesabilitada={!motivo.trim() || numero(valor) <= 0} onAcao={() => onPreparar(numero(valor), venc, motivo.trim())}>
-      <Campo rotulo="Novo valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+    <GavetaFormulario aberta onFechar={onFechar} titulo={`Substituir a ${c.numero}`} descricao="Substituir é sempre cartão: a fatura atual e as notas saem como substituídas (com motivo) e a nova é emitida." acao="Preparar o cartão" acaoDesabilitada={!motivo.trim() || !valor} onAcao={() => valor && onPreparar(valor, venc, motivo.trim())}>
+      <Campo rotulo="Novo valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Novo vencimento">{(id) => <CampoEscolha id={id} valor={venc} onMudar={setVenc} opcoes={[3, 5, 7, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Campo rotulo="Motivo" ajuda="Substituir exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: valor do extra estava errado" />}</Campo>
-      <Falta itens={[numero(valor) <= 0 && 'o valor', !motivo.trim() && 'o motivo']} />
+      <Falta itens={[!valor && 'o valor', !motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }

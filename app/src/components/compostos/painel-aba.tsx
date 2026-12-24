@@ -1,4 +1,5 @@
 import { TextoLinha } from '@/components/compostos/texto-linha'
+import { doContabil } from '@/lib/carteira'
 import { VazioWidget } from '@/components/widgets/widget'
 import { createContext, useContext, useState } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
@@ -75,8 +76,8 @@ export function CabecalhoAba({
           <p className="text-muted-foreground text-sm">{cliente ?? 'Carteira · todos os clientes'}</p>
           {cliente ? (
             <dl className="mt-3 flex flex-wrap gap-2">
-              {perfil.map((c) => (
-                <div key={c.rotulo} className={cn('bg-surface shadow-contorno rounded-md px-3 py-2', c.alerta && 'ring-warning/50 ring-1')}>
+              {perfil.map((c, i) => (
+                <div key={`${i}-${c.rotulo}`} className={cn('bg-surface shadow-contorno rounded-md px-3 py-2', c.alerta && 'ring-warning/50 ring-1')}>
                   <dt className="text-muted-foreground text-xs">{c.rotulo}</dt>
                   <dd className="flex items-center gap-1 text-sm font-medium">
                     {c.alerta && <WarningIcon weight="fill" className="text-warning size-3.5" aria-label="atenção" />}
@@ -173,7 +174,7 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
       {itens.map((p) => (
         <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 first:pt-0 last:pb-0">
           <div className="min-w-0 grow basis-40">
-            <div className="text-sm">{p.item}</div>
+            <div className="text-sm">{semQuebrarCodigo(p.item)}</div>
             <div className="text-muted-foreground text-xs">
               {p.cliente && !ctx.cliente && `${p.cliente} · `}
               {p.orgao ? `aguardando ${p.orgao}` : 'aguardando cliente'} · {p.desde}
@@ -218,7 +219,7 @@ export function AcoesAba({ itens, naCarteira }: { itens: AcaoCfg[]; naCarteira?:
   const gestor = usuario.papel !== 'colaborador'
   if (ctx.somenteLeitura) return <p className="text-muted-foreground text-sm">Cliente só para leitura: nenhuma ação nova.</p>
   // Quem é do Contábil: a contagem da linha e o lote são os mesmos (cliente só de BPO não está no Painel).
-  const doPainel = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil')).map((c) => c.nome)
+  const doPainel = loja.clientes.filter(doContabil).map((c) => c.nome)
   const executar = (a: AcaoCfg) => {
     const alvo = ctx.cliente ?? `${plural(doPainel.length, 'cliente', 'clientes')} da carteira`
     if (a.nivel === 'preparar') return fluxos.preparar({ cliente: ctx.cliente ?? 'Carteira', setor: ctx.setor, documento: a.rotulo })
@@ -255,8 +256,8 @@ export function AcoesAba({ itens, naCarteira }: { itens: AcaoCfg[]; naCarteira?:
       <ul className="divide-border/70 flex flex-col divide-y">
         {itens
           .filter((a) => ctx.cliente || a.nivel !== 'executar com aprovação' || gestor)
-          .map((a) => (
-            <li key={a.rotulo} className="min-w-0">
+          .map((a, i) => (
+            <li key={`${i}-${a.rotulo}`} className="min-w-0">
               <button
                 type="button"
                 disabled={!!a.falta}
@@ -312,8 +313,8 @@ export function RelatoriosAba({ itens, compacto }: { itens: string[]; compacto?:
     return (
       <ul className="flex flex-col">
         {gaveta}
-        {itens.slice(0, 3).map((r) => (
-          <li key={r} className="hover:bg-sunken flex h-7 items-center gap-1 rounded-sm px-2 text-sm">
+        {itens.slice(0, 3).map((r, i) => (
+          <li key={`${i}-${r}`} className="hover:bg-sunken flex h-7 items-center gap-1 rounded-sm px-2 text-sm">
             <TextoLinha className="flex-1">{r}</TextoLinha>
             <Button size="icon-sm" variant="ghost" className="size-6" aria-label={`Exportar ${r}`} onClick={() => fluxos.baixar(`${r}.csv`)}>
               <DownloadSimpleIcon />
@@ -328,8 +329,8 @@ export function RelatoriosAba({ itens, compacto }: { itens: string[]; compacto?:
   return (
     <ul className="flex flex-col gap-1">
       {gaveta}
-      {itens.map((r) => (
-        <li key={r} className="hover:bg-sunken flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+      {itens.map((r, i) => (
+        <li key={`${i}-${r}`} className="hover:bg-sunken flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
           <span className="flex-1">{r}</span>
           <Tooltip conteudo="Exportar CSV ou PDF">
             <Button size="icon-sm" variant="ghost" aria-label={`Exportar ${r}`} onClick={() => fluxos.baixar(`${r}.csv`)}>

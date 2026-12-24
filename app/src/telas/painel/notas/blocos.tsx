@@ -17,6 +17,7 @@ import { banco } from '@/nucleo/banco'
 import { useTabela } from '@/nucleo/react'
 import { servicos } from '@/servicos'
 import { cn } from '@/lib/utils'
+import { soLeitura } from '../anatomia'
 import { IconeSituacao, Linha, Numero, Tabela } from '../Tabela'
 import { contatoDocs, nomeCliente } from './acoes'
 import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse, caminhos, modelos } from './gavetas'
@@ -220,8 +221,8 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
               .concat(linhas.slice(-1))
               .slice(0, 3)
           : linhas
-        ).map((l) => (
-          <li key={l.item} className="flex items-start gap-x-2.5 text-sm">
+        ).map((l, i) => (
+          <li key={`${i}-${l.item}`} className="flex items-start gap-x-2.5 text-sm">
             <span className="flex h-5 items-center">
               <IconeSituacao s={l.s} />
             </span>
@@ -999,7 +1000,7 @@ function CapturaCarteira() {
   const cap = useForcarCaptura()
   const [sel, setSel] = useState<string[]>([])
   const linhas = clientes
-    .filter((c) => c.servicos_contratados.includes('contabil') && c.tipo !== 'pf' && !c.arquivado_em)
+    .filter((c) => c.servicos_contratados.includes('contabil') && c.tipo !== 'pf' && !c.arquivado_em && !soLeitura(c.estado_ciclo))
     .map((c) => ({
       c,
       e: todos.find((x) => x.id === c.id) ?? estadoNotas(c.id),
@@ -1008,6 +1009,9 @@ function CapturaCarteira() {
   if (!linhas.length) return <EstadoVazio compacto titulo="Carteira sem clientes com captura" descricao="Os clientes do Contábil aparecem aqui quando a captura é configurada." />
   // "Marcar todos" leva quem a SEFAZ deixa capturar agora; a captura parada ou sem configuração se resolve antes, na linha do cliente.
   const livres = linhas.filter((x) => x.e.captura.situacao !== 'parada' && x.e.captura.situacao !== 'sem_configuracao').map((x) => x.c.id)
+  // O número do botão é o que a ação leva; quem foi marcado à mão e não pode ser capturado é dito ao lado.
+  const vao = sel.filter((id) => livres.includes(id))
+  const naoVao = sel.length - vao.length
   const todosMarcados = livres.length > 0 && livres.every((id) => sel.includes(id))
   const marcar = (id: string) => setSel((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))
   const sit = (e: EstadoNotas) => (e.captura.situacao === 'parada' ? 'erro' : e.captura.situacao === 'ok' ? 'ok' : 'atencao')
@@ -1015,8 +1019,8 @@ function CapturaCarteira() {
     <div className="flex h-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {pode.capturar && (
-          <Button size="sm" variant="outline" className={botaoAcao} disabled={!sel.length || cap.rodando.length > 0} onClick={() => cap.forcar(sel, 'lote').then(() => setSel([]))}>
-            <CloudArrowDownIcon /> {cap.rodando.length ? 'Capturando…' : `Forçar captura em lote${sel.length ? ` · ${plural(sel.length, 'cliente', 'clientes')}` : ''}`}
+          <Button size="sm" variant="outline" className={botaoAcao} disabled={!vao.length || cap.rodando.length > 0} onClick={() => cap.forcar(vao, 'lote').then(() => setSel([]))}>
+            <CloudArrowDownIcon /> {cap.rodando.length ? 'Capturando…' : `Forçar captura em lote${vao.length ? ` · ${plural(vao.length, 'cliente', 'clientes')}` : ''}`}
           </Button>
         )}
         {pode.capturar && livres.length > 0 && (
@@ -1027,6 +1031,7 @@ function CapturaCarteira() {
         {cap.fonte && <SeloDemonstracao fonte={cap.fonte} />}
       </div>
       {cap.erro && <p className="text-destructive-text text-xs">{cap.erro.texto}</p>}
+      {naoVao > 0 && !cap.rodando.length && <p className="text-muted-foreground text-xs">{plural(naoVao, 'marcado fica', 'marcados ficam')} de fora: captura parada ou sem configuração. Resolva na linha do cliente antes.</p>}
       <Tabela colunas={[{ rotulo: '' }, { rotulo: 'Cliente' }, { rotulo: 'Última captura' }, { rotulo: 'XMLs do mês', direita: true }, { rotulo: 'Divergências', direita: true }, { rotulo: 'Paridade', direita: true }]} minimo={620}>
         {linhas.map(({ c, e }) => (
           <tr key={c.id}>

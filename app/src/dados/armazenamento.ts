@@ -1,6 +1,7 @@
 import { banco } from '@/nucleo/banco'
 import { ID_HORIZONTE } from '@/nucleo/semente'
 import type { IdConector } from './conectores'
+import { opcoesDeCliente } from '@/lib/opcoes-cliente'
 import { conectoresArmazenamento, pastasSemCasamento, type ConectorArmazenamento } from './configuracoes'
 
 /**
@@ -120,3 +121,8 @@ export function conectoresDoEscritorio(): ConectorArmazenamento[] {
 }
 
 export const pastasSemCasamentoDoEscritorio = () => (banco.escritorioId === ID_HORIZONTE ? [{ pasta: 'D:\\Clientes\\Antigos 2019', sugestao: 'ignorar' }] : pastasSemCasamento)
+
+/** As escolhas de "de quem é esta pasta". */
+export const clientesDaPasta = (clientes: Parameters<typeof opcoesDeCliente>[0]) => [{ valor: 'ignorar', rotulo: 'ignorar esta pasta' }, ...opcoesDeCliente(clientes)]
+/** O que foi guardado como nome (a sugestão da leitura e as escolhas antigas) vira o id; o id e "ignorar" passam como estão. */
+export const escolhaDaPasta = (escolha: string, clientes: readonly { id: string; nome: string }[]) => clientes.find((c) => c.id === escolha)?.id ?? clientes.find((c) => c.nome === escolha)?.id ?? escolha

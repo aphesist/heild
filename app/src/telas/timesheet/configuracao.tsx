@@ -6,7 +6,7 @@ import { SeloDemonstracao, useAcao } from '@/components/kit'
 import { ValorEditavel } from '@/components/kit/valor-editavel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoNumero, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { catalogoTs, rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, competenciaDe, diaDe, duracaoMin, HOJE_TS, hm, rotuloCompetencia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import type { ConectorCore, VinculoExtensao } from '@/nucleo/modelo/entidades'
@@ -25,7 +25,7 @@ function Passos({ nomes, atual }: { nomes: readonly string[]; atual: number }) {
   return (
     <ol className="flex gap-1.5" aria-label="Passos">
       {nomes.map((p, i) => (
-        <li key={p} className="flex min-w-0 flex-1 flex-col gap-1">
+        <li key={`${i}-${p}`} className="flex min-w-0 flex-1 flex-col gap-1">
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
           <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</span>
         </li>
@@ -386,6 +386,7 @@ export function ConfiguracoesModulo({ onFechar }: { onFechar: () => void }) {
             rotulo="Aba Equipe aberta ao Gestor"
             valor={String(c.equipe_apos_semanas)}
             config={{ tipo: 'escolha', opcoes: ['0', '1', '2', '3', '4'].map((v) => ({ valor: v, rotulo: v === '0' ? 'já' : `após ${v} ${v === '1' ? 'semana' : 'semanas'}` })) }}
+            // numero: opção de uma lista fechada
             onMudar={(v) => gravar(`aba Equipe aberta ao Gestor ${v === '0' ? 'já' : `após ${plural(Number(v), 'semana', 'semanas')}`}`, { equipe_apos_semanas: Number(v) })}
           />
         </Ajuste>
@@ -713,23 +714,21 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
   const executar = useAcao()
   const base = ts.custoAtual
   const [modo, setModo] = useState<'gastos' | 'direto'>(base?.modo ?? 'gastos')
-  // numero: campo type="number", que lê com ponto
-  const [gastos, setGastos] = useState((base?.gastos.length ? base.gastos : [{ nome: 'Folha e encargos', valor: 0 }, { nome: 'Pró-labore', valor: 0 }, { nome: 'Aluguel e condomínio', valor: 0 }, { nome: 'Sistemas e assinaturas', valor: 0 }, { nome: 'Impostos do escritório', valor: 0 }, { nome: 'Outros', valor: 0 }]).map((g) => ({ ...g, texto: String(g.valor) })))
+  const [gastos, setGastos] = useState((base?.gastos.length ? base.gastos : [{ nome: 'Folha e encargos', valor: 0 }, { nome: 'Pró-labore', valor: 0 }, { nome: 'Aluguel e condomínio', valor: 0 }, { nome: 'Sistemas e assinaturas', valor: 0 }, { nome: 'Impostos do escritório', valor: 0 }, { nome: 'Outros', valor: 0 }]).map((g) => ({ nome: g.nome, quanto: g.valor as number | null })))
   const horasMedidas = Math.round(ts.sessoes.filter((s) => s.ator_tipo === 'pessoa' && !s.substituida_por && competenciaDe(diaDe(s.inicio)) === somarMeses(competenciaDe(HOJE_TS), -1)).reduce((t, s) => t + duracaoMin(s), 0) / 60)
-  const [horas, setHoras] = useState(String(base?.horas_produtivas ?? (horasMedidas || 160)))
-  const [direto, setDireto] = useState(String(base?.valor ?? ''))
+  const [horas, setHoras] = useState<number | null>(base?.horas_produtivas ?? (horasMedidas || 160))
+  const [direto, setDireto] = useState<number | null>(base?.valor ?? null)
   const [porCargo, setPorCargo] = useState(base?.por_cargo ?? false)
-  // numero: campo type="number", que lê com ponto
-  const [valorBpo, setValorBpo] = useState(String(base?.valor_bpo ?? 85))
-  const total = gastos.reduce((s, g) => s + (Number(g.texto) || 0), 0)
-  const calculado = Math.round(total / (Number(horas) || 1))
-  const valor = modo === 'gastos' ? calculado : Number(direto) || 0
+  const [valorBpo, setValorBpo] = useState<number | null>(base?.valor_bpo ?? 85)
+  const total = gastos.reduce((s, g) => s + (g.quanto ?? 0), 0)
+  const calculado = horas ? Math.round(total / horas) : 0
+  const valor = modo === 'gastos' ? calculado : (direto ?? 0)
   const competencia = somarMeses(competenciaDe(HOJE_TS), -1)
   const salvar = () => {
     const r = executar(
       () =>
         repos.custosHora.criar(
-          { competencia, modo, gastos: gastos.map((g) => ({ nome: g.nome, valor: Number(g.texto) || 0 })), horas_produtivas: Number(horas) || 0, valor, por_cargo: porCargo, fatores_cargo: porCargo ? [{ cargo: 'Sênior', fator: 1.4 }, { cargo: 'Pleno', fator: 1 }, { cargo: 'Júnior', fator: 0.7 }] : undefined, por_pacote: loja.estado.custoPorPacote, valor_bpo: Number(valorBpo) || null, definido_por: usuario.id, definido_por_nome: usuario.nome },
+          { competencia, modo, gastos: gastos.map((g) => ({ nome: g.nome, valor: g.quanto ?? 0 })), horas_produtivas: horas ?? 0, valor, por_cargo: porCargo, fatores_cargo: porCargo ? [{ cargo: 'Sênior', fator: 1.4 }, { cargo: 'Pleno', fator: 1 }, { cargo: 'Júnior', fator: 0.7 }] : undefined, por_pacote: loja.estado.custoPorPacote, valor_bpo: valorBpo || null, definido_por: usuario.id, definido_por_nome: usuario.nome },
           { texto: `${usuario.nome} definiu o custo-hora de ${rotuloCompetencia(competencia)}: ${brl(valor)}/h` },
         ),
       { sucesso: `Custo-hora salvo: ${brl(valor)}/h` },
@@ -755,9 +754,9 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
         <>
           <div className="flex flex-col gap-2">
             {gastos.map((g, i) => (
-              <div key={g.nome} className="grid grid-cols-[1fr_9rem] items-center gap-3 text-sm">
+              <div key={`${i}-${g.nome}`} className="grid grid-cols-[1fr_9rem] items-center gap-3 text-sm">
                 <span>{g.nome}</span>
-                <CampoTexto tipo="number" valor={g.texto} onMudar={(v) => setGastos((xs) => xs.map((x, k) => (k === i ? { ...x, texto: v } : x)))} className="text-right tabular-nums" />
+                <CampoNumero solto tipo="dinheiro" aria-label={g.nome} valor={g.quanto} onMudar={(v) => setGastos((xs) => xs.map((x, k) => (k === i ? { ...x, quanto: v } : x)))} className="text-right" />
               </div>
             ))}
             <div className="grid grid-cols-[1fr_9rem] gap-3 border-t pt-2 text-sm font-medium">
@@ -766,7 +765,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             </div>
           </div>
           <Campo rotulo="Horas produtivas registradas no mês" ajuda={`Vem do Timesheet (humanas, sem as de agente${horasMedidas ? `; medidas em ${rotuloCompetencia(competencia)}: ${comMilhar(horasMedidas)} h` : ''}). Ajuste se faltar alguém.`}>
-            {(id) => <CampoTexto id={id} tipo="number" valor={horas} onMudar={setHoras} className="w-32 tabular-nums" />}
+            {(id) => <CampoNumero id={id} tipo="horas" min={1} max={99_999} nome="Horas" valor={horas} onMudar={setHoras} className="w-32" />}
           </Campo>
           <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
             {brl(total)} ÷ {comMilhar(horas)} h = <strong className="font-medium">{brl(calculado)} por hora</strong>. Cliente que toma 2 h no mês e paga R$ 500 fica {brl(Math.abs(500 - 2 * calculado))} {500 - 2 * calculado < 0 ? 'abaixo' : 'acima'} da neutralidade.
@@ -774,7 +773,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
         </>
       ) : (
         <Campo rotulo="Custo por hora" ajuda="Use quando o Financeiro do escritório já calcula (a partir da fase 3b, ele propõe o valor).">
-          {(id) => <CampoTexto id={id} tipo="number" valor={direto} onMudar={setDireto} className="w-40 tabular-nums" />}
+          {(id) => <CampoNumero id={id} tipo="dinheiro" valor={direto} onMudar={setDireto} className="w-40" />}
         </Campo>
       )}
       {loja.estado.bpoModulo && (
@@ -785,7 +784,7 @@ export function CustoHora({ onFechar }: { onFechar: () => void }) {
             rotulo="Custo-hora por pacote (opcional)"
             detalhe="Desligado, o escritório usa um custo-hora só, com todos os pacotes. Ligado, as horas do BPO usam o custo da equipe do pacote. O filtro de pacote funciona nos dois casos."
           />
-          {loja.estado.custoPorPacote && <Campo rotulo="Custo-hora da equipe do BPO">{(id) => <CampoTexto id={id} tipo="number" valor={valorBpo} onMudar={setValorBpo} className="w-40 tabular-nums" />}</Campo>}
+          {loja.estado.custoPorPacote && <Campo rotulo="Custo-hora da equipe do BPO">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={valorBpo} onMudar={setValorBpo} className="w-40" />}</Campo>}
         </>
       )}
       <Interruptor ligado={porCargo} onMudar={setPorCargo} rotulo="Refinar por cargo (opcional)" detalhe="Separa sênior de júnior. Nunca por pessoa: o salário individual não entra no sistema." />

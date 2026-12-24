@@ -397,6 +397,7 @@ export function TemaTela() {
                     type="range"
                     min={0}
                     max={24}
+                    // numero: medida de CSS do tema
                     value={parseFloat(r.tokens.raio_borda) * (r.tokens.raio_borda.endsWith('rem') ? 16 : 1)}
                     onChange={(e) =>
                       setR({

@@ -121,8 +121,8 @@ export function ResultadoTela() {
               </tr>
             </thead>
             <tbody className="divide-border/70 divide-y border-t">
-              {linhas.map((l) => (
-                <tr key={l.centro}>
+              {linhas.map((l, i) => (
+                <tr key={`${i}-${l.centro}`}>
                   <td className="py-2">{l.centro}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita)}</td>
                   <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal)}</td>
@@ -157,10 +157,10 @@ export function ResultadoTela() {
               <Pergunta descricao="Consultas pagas, mensagens e certidões por cliente (GES-010). Repassar vira extra na próxima fatura, pela cláusula do contrato.">Absorver ou repassar os custos variáveis?</Pergunta>
               {!custosDoMes.length && <p className="text-muted-foreground text-sm">Nenhum custo variável no mês. Aparece aqui quando houver consulta, mensagem ou certidão paga para um cliente.</p>}
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                {custosDoMes.map((c) => {
+                {custosDoMes.map((c, i) => {
                   const cli = fin.clientes.find((x) => x.nome === c.cliente)
                   return (
-                    <li key={c.cliente} className="flex flex-wrap items-center gap-2 py-2">
+                    <li key={`${i}-${c.cliente}`} className="flex flex-wrap items-center gap-2 py-2">
                       <span className="min-w-0 grow basis-40">
                         <span className="block">{c.cliente}</span>
                         <span className="text-muted-foreground block text-xs">{c.itens}</span>
@@ -198,10 +198,10 @@ export function ResultadoTela() {
               )}
               {verOrcamento && !semContratos && (
                 <ul className="flex flex-col gap-2 text-sm">
-                  {orcamento.map((o) => {
+                  {orcamento.map((o, i) => {
                     const pct = Math.round(((o.realizado - o.orcado) / o.orcado) * 1000) / 10
                     return (
-                      <li key={o.nome} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_4rem]">
+                      <li key={`${i}-${o.nome}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_4rem]">
                         <span>{o.nome}</span>
                         <span className="text-muted-foreground order-last col-span-3 text-xs tabular-nums sm:order-none sm:col-span-1 sm:text-right sm:text-sm">{brl(o.orcado)}<span className="sm:hidden"> orçado</span></span>
                         <span className="text-right tabular-nums">{brl(o.realizado)}</span>
@@ -219,8 +219,8 @@ export function ResultadoTela() {
             <Caixa>
               <Pergunta descricao={`Gastos do mês ÷ ${plural(custoHora.horasProdutivas, 'hora produtiva', 'horas produtivas')}; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
               <ul className="flex flex-col gap-1 text-sm">
-                {custoHora.gastos.map((g) => (
-                  <li key={g.nome} className="flex justify-between gap-3">
+                {custoHora.gastos.map((g, i) => (
+                  <li key={`${i}-${g.nome}`} className="flex justify-between gap-3">
                     <span>{g.nome}</span>
                     <span className="tabular-nums">{brl(g.valor)}</span>
                   </li>
@@ -258,8 +258,8 @@ export function ResultadoTela() {
             <Caixa>
               <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>
               <ul className="flex flex-col gap-1.5 text-sm">
-                {socios.map((s) => (
-                  <li key={s.nome} className="flex flex-wrap justify-between gap-x-3">
+                {socios.map((s, i) => (
+                  <li key={`${i}-${s.nome}`} className="flex flex-wrap justify-between gap-x-3">
                     <span>
                       {s.nome} <span className="text-muted-foreground">· {porcento(s.participacao)}</span>
                     </span>
@@ -269,8 +269,8 @@ export function ResultadoTela() {
               </ul>
               {!comissoesDoMes.length && <p className="text-muted-foreground text-sm">Nenhuma comissão nem PLR no mês: são calculadas sobre o que foi recebido.</p>}
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                {comissoesDoMes.map((c) => (
-                  <li key={c.pessoa} className="flex items-start gap-3 py-1.5">
+                {comissoesDoMes.map((c, i) => (
+                  <li key={`${i}-${c.pessoa}`} className="flex items-start gap-3 py-1.5">
                     <span className="min-w-0 flex-1">
                       <span className="block">{c.pessoa}</span>
                       <span className="text-muted-foreground block text-xs">
@@ -411,8 +411,8 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
           <span>Memória: resultado {brl(resultado)} − reserva {porcento(reserva)}</span>
           <span className="tabular-nums">{brl(distribuivel)}</span>
         </li>
-        {socios.map((s) => (
-          <li key={s.nome} className="flex justify-between gap-3">
+        {socios.map((s, i) => (
+          <li key={`${i}-${s.nome}`} className="flex justify-between gap-3">
             <span>
               {s.nome} ({porcento(Math.round(parte(s) * 100))})
             </span>

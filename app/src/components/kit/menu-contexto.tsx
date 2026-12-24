@@ -35,7 +35,7 @@ function Itens({ acoes, Item, Separador }: { acoes: AcaoMenu[]; Item: typeof Con
   return (
     <AreaRolagem data-sem-recuo className={Item === ContextMenu.Item ? 'max-h-[calc(var(--radix-context-menu-content-available-height)-0.5rem)]' : 'max-h-[calc(var(--radix-dropdown-menu-content-available-height)-0.5rem)]'}>
       {acoes.map((a, i) => (
-        <div key={a.rotulo} className="contents">
+        <div key={`${i}-${a.rotulo}`} className="contents">
           {a.separar && i > 0 && <Separador className="bg-border my-1 h-px" />}
           <Item disabled={!!a.motivo} onSelect={a.onSelecionar} className={cn(classeItem, a.perigo && 'text-destructive-text')}>
             {a.icone && <span className={a.perigo ? 'text-destructive-text' : 'text-muted-foreground'}>{a.icone}</span>}

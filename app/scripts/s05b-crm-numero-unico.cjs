@@ -6,7 +6,7 @@
 // próprio, em paralelo, com o banco de demonstração limpo.
 // Uso: app servido em URL_APP (padrão http://localhost:6100/) e
 //      node scripts/s05b-crm-numero-unico.cjs <pasta-das-capturas> [--so=numeros,triagem,...]
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 const { deslocarRelogio, esperasDe } = require('./lib/esperas.cjs')
 

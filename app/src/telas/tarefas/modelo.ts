@@ -5,6 +5,7 @@ import { ErroRegra } from '@/nucleo/permissoes/autorizar'
 import { contextoAtual, comoAtor, repos } from '@/nucleo/repositorios'
 import { idDoAtor, nomeDoAtor, type Contexto } from '@/nucleo/permissoes/perfil'
 import { useTabela } from '@/nucleo/react'
+import { dinheiro } from '@/lib/numeros'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -222,9 +223,9 @@ export const acoesTarefa = {
     return repos.tarefas.atualizar(id, { extras: { ...repos.tarefas.obter(id)!.extras, responsavel_tipo_tela: r.tipo, responsavel_setor: r.setor ?? null } }, { ferramenta: 'tarefa.atualizar', texto: '' })
   },
   /** Comanda digital de serviço extra (C2-25): horas como extra no Timesheet e item a faturar no Financeiro. */
-  marcarExtra(id: Id, extra: boolean, valor?: string) {
+  marcarExtra(id: Id, extra: boolean, valor?: number | null) {
     const t = exigir(id)
-    return repos.tarefas.atualizar(id, { extras: extras(t, { servico_extra: extra, extra_valor: valor ?? null }) }, { ferramenta: 'tarefa.atualizar', texto: extra ? `${quem()} marcou ${rot(t)} como serviço extra${valor ? ` (${valor})` : ''}: vai ao Financeiro para faturar` : `${quem()} tirou a marca de serviço extra de ${rot(t)}` })
+    return repos.tarefas.atualizar(id, { extras: extras(t, { servico_extra: extra, extra_valor: valor ?? null }) }, { ferramenta: 'tarefa.atualizar', texto: extra ? `${quem()} marcou ${rot(t)} como serviço extra${valor ? ` (${dinheiro(valor)})` : ''}: vai ao Financeiro para faturar` : `${quem()} tirou a marca de serviço extra de ${rot(t)}` })
   },
   /** Ocorrência crítica (C2-27): entra na lista da Gestão. */
   marcarCritica(id: Id, critica: boolean, motivo?: string) {

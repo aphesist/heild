@@ -308,8 +308,8 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
                   {estrutura.map((e) => (
                     <li key={e.depto} className="bg-sunken/50 flex flex-col gap-1.5 rounded-md p-3">
                       <span className="text-sm font-medium">{e.depto}</span>
-                      {e.jeitos.map(([j, pct]) => (
-                        <span key={j} className="flex flex-col gap-0.5 text-xs">
+                      {e.jeitos.map(([j, pct], i) => (
+                        <span key={`${i}-${j}`} className="flex flex-col gap-0.5 text-xs">
                           <span className="flex justify-between gap-2">
                             <code>{j}</code>
                             <span className="tabular-nums">{porcento(pct)}</span>
@@ -329,8 +329,8 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
               <Caixa>
                 <TituloBloco descricao="Nomes de pasta que se repetem entre os clientes.">Padrões</TituloBloco>
                 <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                  {padroes.map((p) => (
-                    <li key={p.nome} className="flex justify-between gap-3 py-2">
+                  {padroes.map((p, i) => (
+                    <li key={`${i}-${p.nome}`} className="flex justify-between gap-3 py-2">
                       <code>{p.nome}</code>
                       <span className="text-muted-foreground tabular-nums">{plural(p.pastas, 'pasta', 'pastas')}</span>
                     </li>
@@ -343,8 +343,8 @@ export function RaioXTela({ onFechar }: { onFechar: () => void }) {
               <Caixa>
                 <TituloBloco descricao="Pastas reconhecidas como de um órgão (pelo dicionário).">Órgãos</TituloBloco>
                 <ul className="grid gap-2 sm:grid-cols-2">
-                  {orgaos.map((o) => (
-                    <li key={o.nome} className="bg-sunken/50 flex justify-between gap-3 rounded-md px-3 py-2 text-sm">
+                  {orgaos.map((o, i) => (
+                    <li key={`${i}-${o.nome}`} className="bg-sunken/50 flex justify-between gap-3 rounded-md px-3 py-2 text-sm">
                       {o.nome} <span className="text-muted-foreground tabular-nums">{o.pastas}</span>
                     </li>
                   ))}
@@ -395,8 +395,8 @@ function DicionarioEditavel({ d, podeEditar, onMudar }: { d: Dicionario; podeEdi
         {grupos.map(([g, rotulo]) => (
           <div key={g} className="flex flex-col gap-2">
             <span className="text-sm font-medium">{rotulo}</span>
-            {d[g].map((item) => (
-              <div key={item.nome} className="bg-sunken/50 flex flex-col gap-1.5 rounded-md p-2.5">
+            {d[g].map((item, i) => (
+              <div key={`${i}-${item.nome}`} className="bg-sunken/50 flex flex-col gap-1.5 rounded-md p-2.5">
                 <span className="flex items-center justify-between gap-2 text-sm">
                   {item.nome}
                   {podeEditar && (
@@ -406,8 +406,8 @@ function DicionarioEditavel({ d, podeEditar, onMudar }: { d: Dicionario; podeEdi
                   )}
                 </span>
                 <span className="flex flex-wrap gap-1">
-                  {item.sinonimos.map((s) => (
-                    <span key={s} className="bg-raised shadow-contorno flex items-center gap-1 rounded-full px-2 py-0.5 text-xs">
+                  {item.sinonimos.map((s, i) => (
+                    <span key={`${i}-${s}`} className="bg-raised shadow-contorno flex items-center gap-1 rounded-full px-2 py-0.5 text-xs">
                       {s}
                       {podeEditar && (
                         <button type="button" aria-label={`Tirar ${s}`} className="cursor-pointer" onClick={() => onMudar({ ...d, [g]: d[g].map((x) => (x.nome === item.nome ? { ...x, sinonimos: x.sinonimos.filter((y) => y !== s) } : x)) })}>

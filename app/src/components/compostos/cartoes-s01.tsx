@@ -30,8 +30,8 @@ export function CartaoAjuda({ cartao }: { cartao: Por<'ajuda'> }) {
         <span className="text-muted-foreground">Ajuda do sistema · não gasta o seu limite de IA</span>
       </div>
       <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm">
-        {cartao.passos.map((p) => (
-          <li key={p}>{p}</li>
+        {cartao.passos.map((p, i) => (
+          <li key={`${i}-${p}`}>{p}</li>
         ))}
       </ol>
       <div className="flex flex-wrap gap-2">
@@ -77,8 +77,8 @@ export function CartaoRegra({ cartao }: { cartao: Por<'regra'> }) {
       </p>
       {cartao.compilavel && (
         <dl className="bg-muted/60 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
-          {cartao.linhas.map((l) => (
-            <div key={l.rotulo} className="contents">
+          {cartao.linhas.map((l, i) => (
+            <div key={`${i}-${l.rotulo}`} className="contents">
               <dt className="text-muted-foreground">{l.rotulo}</dt>
               <dd className="font-medium">{l.valor}</dd>
             </div>
@@ -123,8 +123,8 @@ export function CartaoCalculo({ cartao }: { cartao: Por<'calculo'> }) {
         <Badge variant="outline">demonstração</Badge>
       </div>
       <dl className="bg-muted/60 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
-        {cartao.linhas.map(([a, b]) => (
-          <div key={a} className="contents">
+        {cartao.linhas.map(([a, b], i) => (
+          <div key={`${i}-${a}`} className="contents">
             <dt className="text-muted-foreground">{a}</dt>
             <dd className="text-right font-medium tabular-nums">{b}</dd>
           </div>
@@ -208,9 +208,9 @@ export function CartaoEscolha({ cartao, onEscolher }: { cartao: Por<'escolha'>; 
     <div className={casca}>
       <p className="text-sm">{cartao.pergunta}</p>
       <div className="flex flex-wrap gap-2">
-        {cartao.opcoes.map((o) => (
+        {cartao.opcoes.map((o, i) => (
           <Button
-            key={o.rotulo}
+            key={`${i}-${o.rotulo}`}
             size="sm"
             variant={escolhido === o.rotulo ? 'default' : 'outline'}
             className="rounded-full"

@@ -8,7 +8,7 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "app": "vite",
-    "build": "node scripts/regra-rolagem.cjs && node scripts/regra-raios.cjs && node scripts/regra-plural.cjs && node scripts/regra-corte-livre.cjs && node scripts/regra-desfazer.cjs && node scripts/regra-siglas.cjs && node scripts/regra-concordancia.mjs && node scripts/regra-numeros.mjs && tsc -b && vite build",
+    "build": "node scripts/regra-rolagem.cjs && node scripts/regra-raios.cjs && node scripts/regra-plural.cjs && node scripts/regra-corte-livre.cjs && node scripts/regra-desfazer.cjs && node scripts/regra-siglas.cjs && node scripts/regra-concordancia.mjs && node scripts/regra-numeros.mjs && node scripts/regra-chaves.mjs && tsc -b && vite build",
     "regra-rolagem": "node scripts/regra-rolagem.cjs",
     "regra-raios": "node scripts/regra-raios.cjs",
     "regra-plural": "node scripts/regra-plural.cjs",

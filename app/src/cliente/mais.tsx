@@ -81,7 +81,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
         )}
         <ol className="flex flex-col gap-2.5 text-sm">
           {aberto.passos.map((p, i) => (
-            <li key={p} className="flex gap-2">
+            <li key={`${i}-${p}`} className="flex gap-2">
               <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">{i + 1}</span>
               <span>{p}</span>
             </li>

@@ -300,7 +300,7 @@ As novas moram em `src/lib/numeros.ts`. A `regra-numeros.mjs`, no build, recusa 
 - **Contrato com centavos.** "Criar nova versão" abria o item com `String(valor)`, "2300.55", e a leitura apagava o ponto: bastava mudar outra coisa do contrato e gravar para o item ir de R$ 2.300,55 a R$ 230.055,00 (a tela "Ver o que muda" mostrava, mas ninguém tinha mexido no valor). Todo contrato que já passou por reajuste tem centavos. O preço da tabela de avulsos, ao ser escolhido, tinha o mesmo erro.
 - **Número com vírgula editado no lugar** (`ValorEditavel`, tipo número). Juros de 1,5% abriam como "1.5", e confirmar sem mexer gravava 15%.
 
-Havia oito leituras de campo, cada uma escrita à mão. Agora é uma só, `lerNumero`: lê "1.234,56", "1234,56" e "R$ 49,90"; sem vírgula, o ponto só é milhar quando separa de três em três, então "49.90" é 49,90 (antes, 4990). `paraCampo` escreve o que ela lê. A `regra-numeros` recusa as duas pontas feitas à mão, e a `prova-numeros.cjs` confere ida e volta de campo, decimal, dinheiro e planilha, os extremos de cada conta e os dois casos na tela. Os campos `type="number"` do BPO e do Timesheet usam o ponto dos dois lados e estavam certos.
+Havia oito leituras de campo, cada uma escrita à mão. Agora é uma só, `lerNumero`: lê "1.234,56", "1234,56" e "R$ 49,90"; sem vírgula, o ponto só é milhar quando separa de três em três, então "49.90" é 49,90 (antes, 4990). `paraCampo` escreve o que ela lê. A `regra-numeros` acusava aqui só parte das leituras feitas à mão (3 de 22 formas); o que ela vê hoje está na seção 15. A `prova-numeros.cjs` confere ida e volta de campo, decimal, dinheiro e planilha, os extremos de cada conta e os dois casos na tela. Os campos `type="number"` do BPO e do Timesheet saíram na seção 15.
 
 **Porcentagem com teto e ordem.** Nenhuma tabela ordena porcentagem pelo texto: as da Equipe e da Rentabilidade ordenam pelo número (`b.pct - a.pct`, `a.margem - b.margem`).
 
@@ -365,7 +365,7 @@ Na linha 4 fica a diferença de 1,4 para 1,5: o arredondamento de antes era o do
 
 **O reajuste também arredondava, no valor.** Para quem dá prejuízo, a campanha soma 3 pontos ao índice e arredondava a uma casa: com índice de 4,62%, a carta e o contrato iam a 7,6% em vez de 7,62%. Agora fica inteiro. E a aplicação lia o percentual de volta do texto da carta sem aceitar o sinal: índice negativo (o IGP-M já foi) virava 0%. Lê os dois. Na demonstração nada muda: os índices têm uma casa e são positivos.
 
-**Regra dos 30% do BPO.** Compara em centavos inteiros. Com a média de R$ 739,30, a conta de R$ 961,09 é exatamente 30% acima e não é exceção; R$ 961,10 é. Antes, a primeira virava exceção por causa do resto do ponto flutuante.
+**Regra dos 30% do BPO.** Compara em centavos inteiros: exatamente 30% acima não é exceção, um centavo a mais é. Com a média de R$ 101,60, a conta de R$ 132,08 é exatamente 30% acima e virava exceção pelo resto do ponto flutuante; R$ 132,09 é. (O exemplo que estava aqui, R$ 739,30 e R$ 961,09, não mostra o defeito: no `f9c448fe` ele já dava certo.)
 
 **Frases.** "Chegaram: os documentos…" nos quatro lugares, pelo mesmo `faltam`; o detector passou a ver "Chegou:" e "Falta:" antes de plural, e o contrário. `faltam` aceita ordinal ("13º salário" é um só), número por extenso, "alvarás" e lista vazia.
 
@@ -378,7 +378,7 @@ Na linha 4 fica a diferença de 1,4 para 1,5: o arredondamento de antes era o do
 | Assinatura, advogados e processos | "1.000" virava 1 |
 | App do cliente, valor da guia a recalcular | leitura à mão, agora `lerNumero` |
 
-Os campos `type="number"` recebem o valor já normalizado pelo navegador e estão certos.
+Os campos `type="number"` foram dados como certos aqui, e não estavam: saíram na seção 15.
 
 **Defeito do kit, achado pela varredura.** Dentro de uma gaveta, o número editado no lugar abria com o foco em "Menos 1", e não no campo: Enter mudava o valor em vez de confirmar, e o que a pessoa digitava não entrava. A gaveta tomava de volta o foco, e o Radix escolhia o primeiro botão. O foco agora abre no que se edita (`foco.ts`), no painel e na folha do celular, para todos os tipos. A `prova-numeros` abre 88 números e dinheiros em 17 telas e gavetas e confere que o foco cai no campo e que Enter sem mexer não muda o texto nem o banco.
 
@@ -386,7 +386,7 @@ Os campos `type="number"` recebem o valor já normalizado pelo navegador e estã
 
 | Lote | Quem fica de fora | Caso |
 | --- | --- | --- |
-| Fiscal, "Transmitir em lote" do PGDAS-D | sem conferência, com falta, parado, conector fora do ar, cartão esperando, já transmitida | `prova-lotes fiscal` |
+| Fiscal, "Transmitir em lote" do PGDAS-D | sem conferência, com falta, parado, conector fora do ar, cartão esperando, já transmitida | `fiscal`; e no momento de aprovar, pelos dois caminhos, `pgdas` (novo) |
 | Fiscal, "Enviar N guias" | paga, vencida por recalcular, sem DAS | `guias` (novo) |
 | Notas, "Marcar todos" e capturar | captura parada ou sem configuração | `captura` (novo) |
 | Obrigações, "Cobrar em lote" | sem falta, já entregue | `obrigacoes` |
@@ -395,7 +395,7 @@ Os campos `type="number"` recebem o valor já normalizado pelo navegador e estã
 | Societário, régua de certificados e "Pedir acessos" | já na régua, já confirmado | `societario` |
 | Contábil, lote ao core | com conciliação ou etapa pendente | `contabil` |
 | Gestão, redistribuir e férias | tarefa concluída, de outra pessoa | `gestao` (novo) |
-| Gestão, "Gerar agora" do processo | cliente inativo, quem já tem a tarefa | `processos` (novo) |
+| Gestão, "Gerar agora" do processo | cliente inativo, quem já tem a tarefa, também concluída (só a cancelada deixa gerar de novo) | `processos` (novo) |
 | Ações da aba na carteira | cliente só de BPO | `acoes` (novo) |
 | Aprovações, "Aprovar os N" | cartão que espera confirmar o remetente | `aprovacoes` |
 | Início, "Decidir em lote" | decisão que pede escolha | `avisos` (novo) |
@@ -407,7 +407,14 @@ Os campos `type="number"` recebem o valor já normalizado pelo navegador e estã
 | Financeiro, cartas e aplicação do reajuste | passou da faixa (vai para conversa), suspenso, outra data-base | `reajuste` (novo) |
 | Financeiro, convite de Pix Automático | já convidado | `pixautomatico` (novo) |
 | BPO, conferir em lote | conta que a própria pessoa digitou | `bpo` |
-| BPO, montar e enviar o lote de pagamento | fornecedor sem dados confirmados | `s08c-aprovacoes` |
+| BPO, montar e enviar o lote de pagamento | conferida mas não posta no lote, de outra empresa; fornecedor sem dados confirmados | `lotebpo` (novo) e `s08c-aprovacoes` |
+| BPO, "Aceitar as sugestões seguras (N)" | sugestão incerta, de outra empresa | `segurasbpo` (novo) |
+| BPO, "Sincronizar a carteira (N)" | sem API, credencial vencida, desconectado | `sincronizarbpo` (novo) |
+| BPO, "Revogar tudo" no encerramento | conta e ERP de outra empresa | `revogar` (novo) |
+| BPO entre escritórios, "Importar N empresas" | repetida na lista, já na carteira, CNPJ inválido | `importarempresas` (novo) |
+| Entrada do escritório, "Gravar N clientes importados" | desmarcado, já cadastrado no meio tempo | `importarclientes` (novo) |
+| DP, "Importar no core" | outro cliente, folha já importada | `folha` (novo) |
+| Minha conta, "Encerrar as outras sessões" | a sessão em uso | `sessoes` (novo) |
 | BPO, aplicar a redistribuição sugerida | o que foi concluído ou mudou de mãos no meio | `redistribuirbpo` (novo) |
 | BPO entre escritórios, "Cobrar a bola parada" | item fechado, com a bola conosco, de outro contratante | `cobrarbola` (novo) |
 | Raio-X, "Aceitar sugestões" | o que já foi decidido | `raiox` (novo) |
@@ -423,7 +430,7 @@ Os nomes da última coluna são os casos da `prova-lotes.cjs`, que se roda intei
 - **Processos.** "Gerar agora" criava tarefa para cliente encerrado quando a lista era escolhida à mão, e repetia tudo a cada clique.
 - **Campanha de acessos.** A lista era de exemplo (dois em cada três clientes, pela posição). Agora é a do Societário.
 - **Ações da aba.** Diziam "11 clientes da carteira" e levavam 8. A linha conta os mesmos do lote.
-- **Início.** "45+45 ou 90 dias?" entrava em "Decidir em lote", que só sabe dizer sim. Fica fora (proposta; ver `DECISOES.md`).
+- **Início.** "45+45 ou 90 dias?" entrava em "Decidir em lote", que só sabe dizer sim. Fica fora (aceito pela coordenação; ver `DECISOES.md`).
 - **Pix Automático.** O convite fica gravado no contrato, um a um, depois de o provedor aceitar. A tela diz "Convidado em 18/11", o lote só leva quem não tem convite e "Reenviar" é por cliente. Se o provedor cair no meio, "tentar de novo" leva só os que faltaram.
 
 **A demonstração abre com o lote do PGDAS-D pronto para um.** O Café Central nasce com a conferência de outubro aprovada por Fernanda Lima em 17/11, com o registro no histórico. A tela abre com "1 cliente pronto; 2 de fora". Os dois de fora estão parados, cada um pelo seu motivo (Padaria: receita R$ 3.120 abaixo das notas; Loja Bela Vista: aguardando 3 notas sem XML), e também sem conferência, que a linha diz junto. Um cliente só sem conferência, sem mais nada parado, não existe nos dados.
@@ -434,6 +441,62 @@ Os nomes da última coluna são os casos da `prova-lotes.cjs`, que se roda intei
 - A `regra-concordancia` acerta 54 de 62: escapam a legenda com maiúscula em propriedade, `&nbsp;`, `plural()` seguido de "já foi paga", `${n} - itens` e `${n} × itens`.
 - A regra `milhar` do detector deixa passar "Todas (2466)", "de 20224 h", "R$ 12345,00", "-32787%" com hífen, "em 12345 itens", "até 5000" e "1440h", e acusa telefone e CNPJ só com dígitos e sem rótulo.
 - A `regra-siglas` vê 3 de 12 formas: não vê `?.`, `??`, texto montado só com `titulo`, nem `.join`. Dez lugares conhecidos: `painel/fiscal.tsx` (quatro), `painel/obrigacoes.tsx`, `cliente/{bpo,conversa,assinaturas,inicio}.tsx` e `timesheet/ConfirmacoesTela.tsx`.
+
+### 14. Chaves de lista e console
+
+**A gaveta com 200 travava.** Em Configurações › Armazenamento, "Pastas sem cliente", a chave da linha era o nome da pasta e o seletor de cada linha usava o nome do cliente como valor. Com 200 clientes há nomes repetidos, e o React reclamava de cada um em cada linha: 18.746 erros numa abertura. Agora são 0, e a rolagem responde em cerca de 0,3 s na primeira vez e 0,03 s depois. O `s09d` afirma as duas coisas.
+
+**O seletor escolhia o cliente errado.** Com o nome como valor, escolher o segundo de dois homônimos escolhia o primeiro. O valor é o id, e o homônimo aparece com o CNPJ ao lado (`lib/opcoes-cliente.ts`): pasta sem cliente, primeira conexão do armazenamento, pedido do BPO entre escritórios e do portal do convidado. O pedido guarda também o id da empresa, e "N na fila" conta por ele. O que já estava guardado pelo nome continua sendo lido.
+
+**Toda chave feita de nome saiu**: cerca de 180, em 82 arquivos. Vira o id; sem id, a posição com o nome. Onde a lista encolhe com a pessoa dentro dela (grupos da revisão, das pendências e da carteira) a chave é o que já é único, com o motivo escrito na linha: com a posição junto, um grupo que sai tiraria o foco dos outros. A `regra-chaves.mjs` barra no build, com 45 casos de prova.
+
+**O console conta como falha** na régua e em todos os roteiros, por um navegador só (`scripts/lib/navegador.cjs`). Os avisos do React só existem no build de desenvolvimento: no de produção, em que a régua e a suíte sempre rodaram, a chave repetida não aparece. A régua agora reprova a rodada feita num build de produção, e os roteiros avisam.
+
+Quantos apareceram na primeira passada com o console ligado (117 rotas a 1440, em demo, `cen:i0`, `cen:i1` e `cen:i200`, com as chaves já trocadas): **11 de 445 casos**, de cinco origens.
+
+| Onde | O que era |
+| --- | --- |
+| Gestão, Relatórios consolidados e auditoria | **Defeito à vista, na demonstração também.** Com menos de 40 eventos, cada um saía duas vezes, e uma das duas com a hora de agora no lugar da hora do evento. A lista juntava o banco com uma cópia do próprio banco. Vale também para o CSV. Derrubava ainda o `s04`, o `kit-comum` e a `prova-de-data` |
+| Configurações, Armazenamento | o seletor de cliente por nome (acima) |
+| Time e chat do integrante; CRM, Conversas; app do cliente, Avisos (com 200) | só no cenário: a mensagem clonada levava o id da original por dentro |
+
+**O Lab tinha 44 achados que a última rodada não viu**, porque as regras endureceram depois dela. De console, nenhum. Todos corrigidos:
+
+- **Título em colunas.** Na confirmação, um título com "R$" ou sigla ("Emitir a NFS-e para…?", "Cancelar a NFS-e…?") quebrava em três colunas: o que segura a sigla devolvia o texto em pedaços, e num título flexível cada pedaço vira coluna. Agora é sempre um elemento só (`lib/siglas.tsx`), em todo o kit.
+- **Dias sem o ponto do milhar** ("há 1234 d") nas tarefas, no cartão da tarefa e nos honorários da ficha do cliente. A `regra-numeros` passou a ver o "d".
+- **"e-mail" e "CT-e" partidos** no código de acesso, no primeiro acesso, na linha do tempo e nos prazos da aba.
+- **Linha do tempo:** o traço vertical estava solto dentro da lista; saiu de dentro.
+
+**A demonstração abre "Decidir em lote" com duas.** A terceira decisão é a do Societário, que já existia no chat dele: a JUCESP devolveu a alteração contratual da Metalúrgica Andrade (SOC-031), falta a Helena Andrade assinar. "45+45 ou 90 dias?" continua fora do lote. Decidida no Início, fica decidida no chat, e o contrário também. O aviso da mesma exigência dizia "vence em 14 dias", com a tarefa em 21/11: diz a data.
+
+### 15. Releitura do `f9c448fe` ao `546c07c1`: o campo e quem fica de fora
+
+**A regra do campo de número.** O campo lê exatamente o número que a pessoa vê, ou recusa dizendo por quê. Nunca adivinha e nunca cai num padrão calado.
+
+- **A leitura é estrita.** `lerNumero` só aceita número inteiro de ponta a ponta: com "R$" na frente, "%" no fim, ponto de milhar de três em três e uma vírgula. "45+45" era lido como 4545, "1e3" como 13 e "1,234.56" como 1,23, sem aviso; agora são recusados.
+- **Texto livre tem extrator próprio.** `valorNoTexto` responde quando há um valor em reais, e um só ("aprox. R$ 360", "R$ 1.500."). Nenhum, dois ou uma conta ("2x R$ 180"): não responde.
+- **A comanda não fatura sem valor.** Sem valor escrito nem preço na tabela, o faturamento usava R$ 300. Agora o botão fica parado, a linha diz o que está escrito e pede o valor, e o cartão mostra de onde ele veio.
+- **Cada campo tem mínimo e máximo**, com a frase. "2.125" num campo de juros é 2125%: a frase mostra o que foi lido e sugere "2,125".
+- **Um campo só.** `CampoNumero`, no kit de formulário, em 50 lugares de 25 arquivos: não reescreve o que a pessoa digitou, mostra a frase embaixo e segura o "Salvar" da gaveta e do modal enquanto houver erro. Saíram todos os `type="number"`, que apagavam o texto inválido sem dizer.
+- **A prova digita em todos.** A `prova-numeros` escreve "2.300", "2,5", "1.234,5" e "1,234.56" em cada `CampoNumero` e compara com o código: campo sem caminho na prova é falha.
+
+**O que a `regra-numeros` vê do campo, e o que não vê.** Ela acusa texto livre que vira número por `Number`, `parseFloat`, `parseInt` ou `+t` (com ou sem `replace`, `replaceAll` ou `split`/`join` antes), número com casas que vira texto por `String`, `toString` ou crases, e `type="number"`. Passam a lista fechada, o pedaço cortado por posição, a medida de CSS e o `type="range"`; o resto, só com `// numero: motivo` na linha. Na volta para o texto ela depende do nome (valor, preço, custo, honorário, juros, multa, margem, percentual): com outro nome, não vê. São 99 casos de prova.
+
+**Quem fica de fora.**
+
+- **"Gerar agora" recriava a tarefa concluída.** Só a cancelada deixa gerar de novo. Se ninguém entra, a mensagem diz qual é o caso: ninguém ativo, ou todos já têm. A regra do processo pede um dia do mês (antes, sem dia, valia o 10).
+- **PGDAS-D no momento de aprovar.** Entre o pedido e o "sim" outro cartão pode ter transmitido, a conferência pode ter sido reaberta e o conector pode ter caído. O lote e o cartão do cliente conferem de novo pela mesma conta do botão (`s03/transmissao.ts`). Já transmitida não troca de recibo, e o aviso diz quem ficou de fora e por quê.
+- **Cliente que já saiu.** A situação "encerrado" chegava à tela como "ativo". Agora chega como é, e Fiscal, Contábil, Consultoria, Notas, campanha de acessos e Ações da aba o deixam de fora. Há um na semente dos cenários, e um em todos os casos da `prova-lotes`.
+- **Captura marcada à mão.** O botão levava quem estava marcado e já não podia capturar. Conta e ação agora levam só quem pode, e a tela diz quantos ficaram.
+- **Importações.** Dois cartões da mesma folha importavam duas vezes, a implantação gravava de novo quem foi cadastrado enquanto o cartão esperava, e a linha colada duas vezes virava duas empresas.
+
+**A semente nova chega a quem já tinha o banco.** Não chegava: quem abriu a demonstração antes ficava com os dados velhos. A semente ganhou versão (`semente/versao.ts`). Ao abrir, entram as linhas novas e as corrigidas que ninguém tocou; o que a pessoa mudou fica, e o que ela apagou não volta. Vale para os adaptadores locais; o Supabase não muda.
+
+**Centavos no pagamento.** O lote do BPO e a aprovação no app do cliente mostravam valores arredondados: a conta de R$ 101,60 aparecia como R$ 102 na hora de aprovar. Nesses dois lugares, conta e total saem ao centavo. As listas de conta das Rotinas e da ficha do BPO e a fatura do app do cliente ainda arredondam: registrado para decidir.
+
+**Também mudou.** A múltipla escolha curta abre com o foco no "Pronto". O detector acusa porcentagem com mais de três casas ("33,333333%"). O Lab tem a ficha "Campo de número".
+
+**`app/src/nucleo` não mudou só texto.** Nas duas últimas entregas mudaram a leitura do tamanho em bytes, a semente (a conferência do Café Central), o texto do histórico do BPO e, nesta, a situação "encerrado", a versão da semente e o cliente encerrado dos cenários.
 
 ## Contagem
 
@@ -568,12 +631,24 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `scripts/{prova-lotes,prova-numeros}.cjs` (novos); `nucleo-desfazer.cjs`; `qa-financeiro-bpo.cjs`; `s03-painel-b.cjs` | as provas novas; cache próprio do Vite, para não derrubar o servidor de desenvolvimento aberto; aceita "Faltam …"; aprova a conferência antes do lote (seção 12) |
 | `scripts/arquivos.cjs`, `s09-arquivos-config.cjs` | texto esperado sem "(s)" |
 | `scripts/s02-painel-a.cjs`, `s06-timesheet.cjs`, `s06b-lancamento-manual.cjs`, `s08b-operacao.cjs`, `s09-arquivos-config.cjs` | seguem a tela nova (o valor se edita no lugar; a pilha de avisos abre antes do "Desfazer"; "2 bolas paradas", que depende da hora do relógio); nenhuma verificação saiu |
+| `lib/opcoes-cliente.ts`, `scripts/regra-chaves.mjs`, `scripts/lib/{navegador.cjs,casos-chaves/}` (novos), `package.json`, todos os roteiros que abrem navegador e cerca de 80 arquivos de todos os módulos | nos roteiros, só de onde vem o navegador; nas telas, só a chave da lista (seção 14) |
+| `lib/siglas.tsx`, `components/compostos/{widgets,painel-aba,cartao-tarefa}.tsx`, `telas/config/equipe-codigo.tsx`, `telas/login/PrimeiroAcesso.tsx`, `telas/painel/{gestao,ficha-cliente}.tsx`, `lab/fichas.tsx`, `scripts/regra-numeros.mjs` | o que o Lab e o console acharam (seção 14) |
+| `telas/config/ArmazenamentoTela.tsx`, `dados/armazenamento.ts`, `telas/bpo/{Contratantes,PortalConvidado}.tsx`, `telas/bpo/dados.ts`, `dados/{exemplo,avisos}.ts`, `nucleo/semente/cenario.ts` | cliente pelo id, a terceira decisão da demonstração e o clone de mensagem com id próprio (seção 14) |
+| `lib/{numeros,suposicoes}.ts`, `components/ui/formulario.tsx`, `components/kit/{formulario-modal,valor-editavel/seletores}.tsx`, `lab/fichas.tsx` | leitura estrita, `CampoNumero` e a ficha dele (seção 15) |
+| `lib/carteira.ts` (novo), `dados/tipos.ts`, `nucleo/mapeadores/index.ts`, `components/compostos/{painel-aba,seletor-cliente}.tsx`, `cliente/empresa.tsx` | cliente encerrado (seção 15) |
+| `nucleo/semente/versao.ts` (novo), `nucleo/banco/{adaptador,banco,navegador}.ts`, `nucleo/semente/cenario.ts`, `scripts/nucleo-desfazer.cjs`, `scripts/lib/digital-semente.json` (novo) | versão da semente (seção 15) |
+| `ambiente/efeitos-s09.ts`, `telas/bpo/*`, `telas/financeiro/*`, `telas/timesheet/*`, `telas/crm/{ComunicadosTela,config/Atendimento}.tsx`, `telas/config/assinatura-s09.tsx`, `cliente/{servicos,bpo}.tsx` | campo de número, importações e centavos no lote (seção 15) |
+| comentário `// numero:` em cerca de 15 arquivos, entre eles `telas/crm/{s05/ConfigS05.tsx,numero-unico/fluxo.ts}` | exceção com o motivo, para a regra (seção 15) |
 
 ## O que falta
 
+- **Listas do BPO e fatura do app do cliente** mostram o valor da conta sem centavos (seção 15). Recomendação: ao centavo em toda conta e fatura; arredondado só em resumo.
+- **Lote do PGDAS-D:** o aviso diz "recibos na pasta de cada um", mas o lote não cria os documentos; o cartão do cliente cria.
+
 - **Frente de widgets inteira** com as regras novas (ver Testes).
 - **Proposta:** levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit. Hoje ela vive no Financeiro e no BPO; a régua não acusa falta dela em outro módulo.
-- **CRM, "Reenviar por e-mail aos N"** (comunicados): responde "feito" sem gravar. É da WF-CRM.
+- **CRM, "Combinado" de um cliente nas réguas** (`s05/comunicados.tsx`): o cliente é escolhido pelo nome, então dois homônimos se confundem, como na gaveta das pastas. É da WF-CRM; avisada.
+- **CRM, "Reenviar por e-mail aos N"** (comunicados): responde "feito" sem gravar. É da WF-CRM, que já corrigiu no branch dela, com prova; entra no PR dela.
 - **Registrado na releitura do `f9c448fe`, para depois:** as formas que as quatro regras ainda deixam passar (fim da seção 13).
 - **Registrado na releitura do `31c7fc60`, para depois:**
   - a regra `milhar` do detector não vê contagem de 2000 a 2099 nem número depois de "de", "em", "(", "conta" ou "documento" ("de 2466", "Todas (2466)");
@@ -587,7 +662,10 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 
 ```bash
 cd app
-npm run build && npx vite preview --port 6300 --strictPort
+npm run build
+# os avisos do React só existem no build de desenvolvimento: é nele que se mede
+NODE_ENV=development npx vite build --mode development --outDir /tmp/heild-dev
+npx vite preview --outDir /tmp/heild-dev --port 6300 --strictPort
 export URL_APP=http://localhost:6300/ NODE_PATH=$(npm root -g)
 # a rodada final inteira (cerca de uma hora)
 node scripts/ui-lab-qa.cjs /tmp/qa-tudo --frente=telas --larguras=390,768,1024,1080,1440 --variantes=demo,escuro,cen:i0,cen:i1,cen:i2,cen:i200,cen:i15.tl.ve,cen:i50.ts:escuro

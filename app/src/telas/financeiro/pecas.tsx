@@ -96,7 +96,7 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
           const proj = i >= d.inicio
           const marco = d.marcos.find((x) => x.mes === i)
           return (
-            <Tooltip key={m} conteudo={`${m}${proj ? ' (projetado)' : ''}: entram R$ ${entradas[i]} mil, saem R$ ${d.saidas[i]} mil, sobra R$ ${entradas[i] - d.saidas[i]} mil${marco ? ` · ${marco.texto}` : ''}`}>
+            <Tooltip key={`${i}-${m}`} conteudo={`${m}${proj ? ' (projetado)' : ''}: entram R$ ${entradas[i]} mil, saem R$ ${d.saidas[i]} mil, sobra R$ ${entradas[i] - d.saidas[i]} mil${marco ? ` · ${marco.texto}` : ''}`}>
               <span className="relative flex h-full flex-1 items-end justify-center gap-[2px]">
                 {marco && <span className="bg-warning absolute -top-1 size-2 rounded-full ring-2 ring-[var(--surface)]" />}
                 <span className="w-full max-w-4 rounded-t-xs" style={{ height: `${(entradas[i] / max) * 100}%`, background: proj ? listras(corE) : corE, boxShadow: proj ? `inset 0 0 0 1px ${corE}` : undefined }} />
@@ -108,7 +108,7 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
       </div>
       <div className="text-muted-foreground flex gap-1.5 text-xs sm:gap-3">
         {d.meses.map((m, i) => (
-          <span key={m} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', i === d.inicio && 'text-foreground font-medium')}>
+          <span key={`${i}-${m}`} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', i === d.inicio && 'text-foreground font-medium')}>
             {/* Doze meses não cabem no celular: mostra mês sim, mês não (o atual sempre) e o nome inteiro fica no toque da barra. */}
             <span className={cn(d.meses.length > 9 && (i - d.inicio) % 2 !== 0 && 'hidden sm:inline')}>{m}</span>
           </span>

@@ -638,8 +638,8 @@ function Conversa({
               }
             >
               <RotuloMenu>Mesmo setor; o cliente não é avisado</RotuloMenu>
-              {colegas.map((p) => (
-                <ItemMenu key={p.nome} onClick={() => onAtualizar((x) => ({ ...x, responsavel: p.nome, status: x.status === 'nova' ? 'em_atendimento' : x.status, itens: [...x.itens, marco(`repassada para ${p.nome}`)] }))}>
+              {colegas.map((p, i) => (
+                <ItemMenu key={`${i}-${p.nome}`} onClick={() => onAtualizar((x) => ({ ...x, responsavel: p.nome, status: x.status === 'nova' ? 'em_atendimento' : x.status, itens: [...x.itens, marco(`repassada para ${p.nome}`)] }))}>
                   {p.nome}
                 </ItemMenu>
               ))}
@@ -817,8 +817,8 @@ function Conversa({
                 Bloquear número
               </ItemMenu>
             </Menu>
-            {c.etiquetas.map((e) => (
-              <Badge key={e} variant={e === 'urgente' ? 'erro' : 'outline'} className="hidden sm:inline-flex">
+            {c.etiquetas.map((e, i) => (
+              <Badge key={`${i}-${e}`} variant={e === 'urgente' ? 'erro' : 'outline'} className="hidden sm:inline-flex">
                 #{e}
               </Badge>
             ))}
@@ -984,9 +984,9 @@ function Conversa({
                     <WarningIcon className="text-warning size-3.5" /> {primeiroNome} não escreve há mais de 24 h: no WhatsApp, só modelo aprovado.
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {modelosForaDaJanela.map((m) => (
+                    {modelosForaDaJanela.map((m, i) => (
                       <button
-                        key={m.nome}
+                        key={`${i}-${m.nome}`}
                         type="button"
                         onClick={() => setTexto(m.texto.replace('{nome}', primeiroNome).replace('{competencia}', '10/2026').replace('{lista}', 'extrato do Inter'))}
                         className="bg-sunken hover:bg-accent cursor-pointer rounded-full px-2.5 py-1"
@@ -1281,8 +1281,8 @@ function Lateral({ c, tarefas, onAbrirLead, className }: { c: ConversaCrm; taref
         >
           {lat.pendencias.length ? (
             <ul className="flex flex-col gap-1 text-xs">
-              {lat.pendencias.map((p) => (
-                <li key={p}>{p}</li>
+              {lat.pendencias.map((p, i) => (
+                <li key={`${i}-${p}`}>{p}</li>
               ))}
             </ul>
           ) : (

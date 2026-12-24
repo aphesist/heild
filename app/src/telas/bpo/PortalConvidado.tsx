@@ -17,6 +17,7 @@ import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } 
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { NumeroInteiro } from '@/components/compostos/blocos'
 import { comMilhar, faltam, legendaDe, plural, semPlural } from '@/lib/plural'
+import { opcoesDeCliente } from '@/lib/opcoes-cliente'
 import { porcento } from '@/lib/numeros'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
@@ -43,7 +44,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
   const ativos = c?.convidados.filter((g) => g.situacao !== 'desativado') ?? []
   const [quem, setQuem] = useState(ativos.find((g) => g.situacao === 'ativo')?.id ?? ativos[0]?.id ?? '')
   const [aba, setAba] = useState<Aba>('inicio')
-  const [pedido, setPedido] = useState({ empresa: c?.clientes_finais[0]?.nome ?? '', texto: '', prazo: '', anexos: false })
+  const [pedido, setPedido] = useState({ empresa: c?.clientes_finais[0]?.id ?? '', texto: '', prazo: '', anexos: false })
   const [ajuste, setAjuste] = useState<Record<string, string>>({})
   const [contestar, setContestar] = useState(false)
   const [relatorio, setRelatorio] = useState<string | null>(null)
@@ -163,7 +164,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                     ) : (
                       <>
                         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_10rem]">
-                          <CampoEscolha rotulo="Empresa do pedido" valor={pedido.empresa} onMudar={(v) => setPedido((x) => ({ ...x, empresa: v }))} opcoes={c.clientes_finais.map((f) => ({ valor: f.nome, rotulo: f.nome }))} />
+                          <CampoEscolha rotulo="Empresa do pedido" valor={pedido.empresa} onMudar={(v) => setPedido((x) => ({ ...x, empresa: v }))} opcoes={opcoesDeCliente(c.clientes_finais)} />
                           <CampoTexto aria-label="Pedido" valor={pedido.texto} onMudar={(v) => setPedido((x) => ({ ...x, texto: v }))} placeholder="Ex.: Admissão de fulano em 01/12" />
                           <CampoTexto aria-label="Prazo do pedido" tipo="date" valor={pedido.prazo} onMudar={(v) => setPedido((x) => ({ ...x, prazo: v }))} />
                         </div>
@@ -176,7 +177,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                             className="rounded-full"
                             disabled={!pedido.texto.trim()}
                             onClick={() => {
-                              const ok = como(() => executar(() => repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: pedido.empresa, departamento: c.escopo_mae[0], tipo: 'pedido', texto: pedido.texto.trim(), codigo: 'BPO-009', canal: 'portal', prazo: pedido.prazo || hojeBpo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando: pedido.anexos ? [] : ['os documentos do cliente final'], sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada' }), { sucesso: pedido.anexos ? 'Pedido completo: o prazo começou a contar.' : `Pedido enviado. ${faltam('os documentos do cliente final', ['Falta', 'Faltam'])}: o prazo começa quando estiver completo.` }))
+                              const ok = como(() => executar(() => repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: c.clientes_finais.find((f) => f.id === pedido.empresa)?.nome ?? '', departamento: c.escopo_mae[0], tipo: 'pedido', texto: pedido.texto.trim(), codigo: 'BPO-009', canal: 'portal', prazo: pedido.prazo || hojeBpo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando: pedido.anexos ? [] : ['os documentos do cliente final'], sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada', extras: { cliente_final_id: pedido.empresa } }), { sucesso: pedido.anexos ? 'Pedido completo: o prazo começou a contar.' : `Pedido enviado. ${faltam('os documentos do cliente final', ['Falta', 'Faltam'])}: o prazo começa quando estiver completo.` }))
                               if (ok) {
                                 avisarBpo(`${g.nome} enviou um pedido pelo portal`, 'fila')
                                 setPedido((x) => ({ ...x, texto: '', prazo: '', anexos: false }))
@@ -211,8 +212,8 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                           </span>
                           <Badge variant={f.bola === 'bpo' ? 'outline' : 'destaque'}>{f.bola === 'bpo' ? 'com a equipe' : rotuloBola[f.bola].replace('com o contratante', 'com vocês')}</Badge>
                           {f.faltando.length > 0 &&
-                            f.faltando.map((x) => (
-                              <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => (como(() => executar(() => repos.bpo.fila.atualizar(f.id, { faltando: f.faltando.filter((y) => y !== x), ...(f.faltando.length === 1 ? { sla_inicio: agoraBpo(), bola: 'bpo' as const } : {}) }, { ferramenta: 'fila.responder', texto: `${g.nome} mandou pelo portal: ${x}` }), { sucesso: `Enviado: ${x}` })), avisarBpo(`${g.nome} mandou ${x} pelo portal`, 'fila'))}>
+                            f.faltando.map((x, i) => (
+                              <Button key={`${i}-${x}`} size="sm" variant="outline" className="rounded-full" onClick={() => (como(() => executar(() => repos.bpo.fila.atualizar(f.id, { faltando: f.faltando.filter((y) => y !== x), ...(f.faltando.length === 1 ? { sla_inicio: agoraBpo(), bola: 'bpo' as const } : {}) }, { ferramenta: 'fila.responder', texto: `${g.nome} mandou pelo portal: ${x}` }), { sucesso: `Enviado: ${x}` })), avisarBpo(`${g.nome} mandou ${x} pelo portal`, 'fila'))}>
                                 <PaperclipIcon /> Enviar {x}
                               </Button>
                             ))}

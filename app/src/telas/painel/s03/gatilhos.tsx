@@ -1,4 +1,5 @@
 // S03: gatilhos do Painel B no painel Demonstração (o integrante acorda e trabalha como no produto).
+import { doContabil } from '@/lib/carteira'
 import { SemQuebra } from '@/lib/siglas'
 import { LightningIcon } from '@phosphor-icons/react'
 import { useLoja } from '@/ambiente/loja'
@@ -17,7 +18,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
   const loja = useLoja()
   const postar = usePostarS03()
   const integra = useEstadoConector('integra_contador')
-  const clientes = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  const clientes = loja.clientes.filter(doContabil)
   const metal = clientes.find((c) => c.id === 'c1') ?? clientes[0]
   const btn = 'text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm'
   const feito = () => onFeito?.()

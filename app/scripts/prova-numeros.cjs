@@ -5,8 +5,10 @@
 //
 // Uso: node scripts/prova-numeros.cjs                                 (só a conta)
 //      URL_APP=http://localhost:6100/ node scripts/prova-numeros.cjs  (a conta e a tela)
+//      PARTE=digitados VER=1 … só uma parte, dizendo o que viu
 // Na tela também abre, um a um, os campos de número e de dinheiro que se editam no lugar: o foco cai no campo, e Enter
-// sem mexer não muda o texto nem o banco.
+// sem mexer não muda o texto nem o banco. E digita “2.300”, “2,5”, “1.234,5” e “1,234.56” em cada `CampoNumero` do código: ou ele
+// lê o que se vê, ou recusa dizendo por quê.
 const path = require('path')
 
 let falhas = 0
@@ -28,7 +30,21 @@ async function conta() {
   const lidos = { '1.234,56': 1234.56, '1234,56': 1234.56, 'R$ 1.234,56': 1234.56, '1.234': 1234, '1.234.567': 1234567, '49.90': 49.9, '1234.56': 1234.56, '0,5': 0.5, '0.5': 0.5, ',5': 0.5, '12': 12, '-1.234,56': -1234.56, '−30': -30, '4,62%': 4.62, ' 80 ': 80 }
   const errados = Object.entries(lidos).filter(([t, v]) => n.lerNumero(t) !== v)
   ok(!errados.length, `lerNumero lê ${Object.keys(lidos).length} jeitos de escrever${errados.length ? `: ${errados.map(([t]) => `"${t}" deu ${n.lerNumero(t)}`).join(', ')}` : ''}`)
-  ok(['', 'abc', '-', '1,2,3', '10-20', '1.2.3'].every((t) => Number.isNaN(n.lerNumero(t))), 'o que não se lê como número é NaN, e não um palpite')
+  const recusa = ['', 'abc', '-', '1,2,3', '10-20', '1.2.3', '1,234.56', '1e3', '45+45', 'R$ 1.500.', '360,-', '360,00 -', 'aprox. 360', 'R$', '12,', '1 234', '1.23,4', '0.125.000', '- -5', '12%%', '2x180', '1/2', '١٢', 'Infinity', '0x10']
+  const lidas = recusa.filter((t) => !Number.isNaN(n.lerNumero(t)))
+  ok(!lidas.length, `lerNumero recusa ${recusa.length} escritas que não são um número, sem palpite${lidas.length ? `: ${lidas.map((t) => `"${t}" deu ${n.lerNumero(t)}`).join(', ')}` : ''}`)
+  // O valor de um texto livre (resumo da comanda, comunicado): só quando há um, e um só.
+  const noTexto = { 'R$ 1.500.': 1500, 'R$ 1.500,00.': 1500, '360,00 -': 360, 'R$ 360,-': 360, 'aprox. R$ 360': 360, '360 reais': 360, 'R$ 360 ref. 10/2026': 360, 'R$360 (2 vias)': 360, '360': 360, 'R$ 360,00': 360, 'ref. 360': null, '2x R$ 180': null, 'R$ 180 + R$ 180': null, 'mil e quinhentos': null, 'R$ 1,5 mil': null, '-360': null, '100 200': null, '10%': null, '': null, 'a combinar': null }
+  const trocados = Object.entries(noTexto).filter(([x, v]) => n.valorNoTexto(x) !== v)
+  ok(!trocados.length, `valorNoTexto: ${Object.keys(noTexto).length} textos, um valor ou nenhum${trocados.length ? `: ${trocados.map(([x]) => `"${x}" deu ${n.valorNoTexto(x)}`).join(', ')}` : ''}`)
+  const conferidos = [
+    ['2.125', { tipo: 'porcento' }, null, /Use a vírgula para as casas: 2,125/], ['2,125', { tipo: 'porcento' }, 2.125], ['150', { tipo: 'porcento' }, null, /./], ['1,5', { tipo: 'quantidade' }, null, /./],
+    ['45+45', { tipo: 'dias' }, null, /./], ['2.300', { tipo: 'dinheiro' }, 2300], ['-5', { tipo: 'dinheiro' }, null, /./], ['1,234', { tipo: 'dinheiro' }, null, /./], ['1.234,5', { tipo: 'dinheiro' }, 1234.5], ['-5', { tipo: 'dias', min: -10 }, -5],
+  ].filter(([x, faixa, v, erro]) => {
+    const r = n.conferirNumero(x, faixa, 'Juros')
+    return r.valor !== v || (erro ? !erro.test(r.erro ?? '') : !!r.erro)
+  })
+  ok(!conferidos.length, `fora da faixa do campo recusa com a frase${conferidos.length ? `: ${conferidos.map(([x, faixa]) => `"${x}" (${faixa.tipo}) deu ${JSON.stringify(n.conferirNumero(x, faixa, 'Juros'))}`).join(', ')}` : ''}`)
   const extremos = [
     [n.porcento(999), '999%'], [n.porcento(999.01), 'acima de 999%'], [n.porcento(-1000), 'abaixo de −999%'], [n.porcento(0), '0%'], [n.porcento(-30), '−30%'],
     [n.variacao(4.5), '+4,5%'], [n.variacao(0), '0%'], [n.variacao(5000), 'acima de 999%'],
@@ -81,13 +97,13 @@ async function conta() {
     return excecoesDa(nova, { fornecedores: [], faixa1: 1e9, contas: [nova, ...antes.map((v, i) => conta(`h${i}`, v, 'paga'))] }).some((e) => e.tipo === 'acima_media')
   }
   confere('conta a pagar: “mais de 30% acima” na borda', [
-    [acima(130, 100), 'false'], [acima(130.01, 100), 'true'], [acima(129.99, 100), 'false'], [acima(961.09, 739.3), 'false'], [acima(961.1, 739.3), 'true'], [acima(1.43, 1.1), 'false'], [acima(1.44, 1.1), 'true'], [acima(130, 99.99, 100.01), 'false'], [acima(130.01, 99.99, 100.01), 'true'],
+    [acima(130, 100), 'false'], [acima(130.01, 100), 'true'], [acima(129.99, 100), 'false'], [acima(961.09, 739.3), 'false'], [acima(961.1, 739.3), 'true'], [acima(132.08, 101.6), 'false'], [acima(132.09, 101.6), 'true'], [acima(1.43, 1.1), 'false'], [acima(1.44, 1.1), 'true'], [acima(130, 99.99, 100.01), 'false'], [acima(130.01, 99.99, 100.01), 'true'],
   ])
   await vite.close()
 }
 
 async function tela(base) {
-  const { chromium } = require('playwright')
+  const { chromium } = require('./lib/navegador.cjs')
   const { entrar } = require('./lib/entrar.cjs')
   const b = await chromium.launch()
   const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage()
@@ -148,7 +164,7 @@ const CAMPOS = [
   ['#/inicio/time?integrante=i-fiscal', 'Mais opções do integrante', 'Configurar'],
 ]
 async function campos(base) {
-  const { chromium } = require('playwright')
+  const { chromium } = require('./lib/navegador.cjs')
   const { entrar } = require('./lib/entrar.cjs')
   const b = await chromium.launch()
   const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage()
@@ -204,9 +220,202 @@ async function campos(base) {
   await b.close()
 }
 
+/** A comanda digital: o valor vem do que está escrito, da tabela ou da pessoa. Sem nenhum, ou com dois, não fatura. */
+async function comanda(base) {
+  const { chromium } = require('./lib/navegador.cjs')
+  const { entrar } = require('./lib/entrar.cjs')
+  const b = await chromium.launch()
+  for (const [escrito, valor] of [['aprox. R$ 360', 360], ['R$ 1.500,00.', 1500], ['R$ 300 ou R$ 350', null], ['a combinar', null], [undefined, null]]) {
+    const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(9000)
+    try {
+      await entrar(p, base)
+      const tabela = (nome) => p.evaluate((n) => JSON.parse(localStorage.getItem(`heild:banco:esc-andrade:${n}`) || '[]'), nome)
+      // Uma atividade fora da tabela de avulsos: sem valor escrito, não há de onde tirar.
+      await p.evaluate((x) => {
+        const k = 'heild:banco:esc-andrade:tarefa'
+        localStorage.setItem(k, JSON.stringify(JSON.parse(localStorage.getItem(k)).map((t) => (t.titulo.includes('Rescisão de 2 empregados') ? { ...t, atividade_id: 'DP-777', extras: { ...t.extras, extra_valor: x ?? undefined } } : t))))
+      }, escrito)
+      await p.reload()
+      await p.waitForTimeout(1500)
+      const antes = (await tabela('servico_avulso')).length
+      await p.goto(base + '#/financeiro/contratos')
+      const linha = p.locator('li', { hasText: 'Comanda de serviço extra: Rescisão de 2 empregados' }).first()
+      await linha.waitFor()
+      const botao = linha.getByRole('button', { name: 'Faturar comanda' })
+      const parado = await botao.isDisabled()
+      const diz = await linha.innerText()
+      if (!parado) await botao.click()
+      await p.waitForTimeout(600)
+      const novo = (await tabela('servico_avulso')).slice(antes).concat((await tabela('servico_avulso')).filter((x) => x.origem === 'comanda' && x.descricao.includes('Rescisão de 2 empregados'))).at(-1)
+      ok(valor === null ? parado && /diga quanto cobrar/.test(diz) && !novo : novo?.valor === valor, `comanda com ${escrito ? `“${escrito}”` : 'nada escrito'}: ${valor === null ? 'não fatura e pede o valor' : `fatura ${valor}`}`)
+    } catch (e) {
+      ok(false, `comanda com “${escrito}”: ${e.message.split('\n')[0]}`)
+    }
+    await ctx.close()
+  }
+  await b.close()
+}
+
+/**
+ * Onde há `CampoNumero`: o arquivo, quantos o código dele tem ali, a rota e os cliques até o campo. A soma por arquivo é
+ * conferida com o código: campo novo sem caminho aqui faz a prova falhar.
+ */
+const editarFicha = async (p) => {
+  await p.getByRole('button', { name: 'Pôr empresa no BPO' }).click()
+  const g = p.getByRole('dialog').last()
+  await g.getByLabel('Razão social').fill('Oficina dos Números Ltda')
+  await g.getByLabel('CNPJ').fill('22.333.444/0001-81')
+  await g.getByRole('button', { name: 'Começar a implantação' }).click()
+  await p.getByRole('list', { name: 'Passos da implantação' }).waitFor()
+}
+const passo = (n) => async (p) => {
+  const b = p.getByRole('button', { name: new RegExp(`^Passo ${n}:`) }).last()
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click()
+}
+/** O pedido da Assistec só vira conta com o boleto lido e anexado. */
+const documentoLido = async (p) => {
+  const doc = p.locator('li', { hasText: 'boleto-assistec-forno.pdf' }).first()
+  await doc.getByRole('button', { name: 'Ler', exact: true }).click()
+  await doc.getByText('lido pelo integrante').waitFor({ timeout: 30000 })
+  return doc
+}
+const pedidoPronto = async (p) => {
+  const doc = await documentoLido(p)
+  await doc.getByRole('button', { name: /Ações de boleto-assistec/ }).click()
+  await p.getByRole('menuitem', { name: /^Anexar ao pedido/ }).first().click()
+}
+const DIGITADOS = [
+  ['cliente/servicos.tsx', 1, '#/app/servico/nfse'],
+  ['cliente/servicos.tsx', 1, '#/app/servico/simulador_dp'],
+  ['cliente/servicos.tsx', 1, '#/app/servico/cobranca_clientes'],
+  ['telas/crm/config/Atendimento.tsx', 1, '#/crm/numeros', 'Mensagens automáticas'],
+  ['telas/crm/config/Atendimento.tsx', 2, '#/crm/numeros', 'Prazos de resposta', /^Regra por etiqueta/],
+  ['telas/crm/ComunicadosTela.tsx', 1, '#/crm/comunicados', /Nova régua/],
+  ['telas/config/assinatura-s09.tsx', 2, '#/config/assinatura', 'Configurar preço'],
+  ['telas/bpo/ImplantacaoBpo.tsx', 1, '#/bpo/carteira?cliente=todos', editarFicha, passo(1)],
+  ['telas/bpo/ImplantacaoBpo.tsx', 1, '#/bpo/carteira?cliente=todos', editarFicha, passo(3)],
+  ['telas/bpo/GestaoBpo.tsx', 1, '#/bpo/volume?cliente=c3', 'Registrar contestação'],
+  ['telas/bpo/ConfigBpo.tsx', 1, '#/bpo/configuracao?cliente=c2', /^M2/],
+  ['telas/bpo/ConfigBpo.tsx', 5, '#/bpo/configuracao?cliente=c2', /^Propor/],
+  ['telas/bpo/operacao/fila.tsx', 1, '#/bpo/fila?cliente=c2', pedidoPronto, 'Lançar a conta'],
+  ['telas/bpo/operacao/fila.tsx', 1, '#/bpo/fila?cliente=todos', 'Pedido'],
+  ['telas/bpo/operacao/secoes.tsx', 1, '#/bpo/rotinas?cliente=c2', 'Contas a pagar', (p) => p.locator('main').getByRole('button', { name: 'Conta', exact: true }).click()],
+  ['telas/bpo/operacao/documentos.tsx', 1, '#/bpo/fila?cliente=c2', documentoLido, 'Revisar e lançar'],
+  ['telas/bpo/operacao/documentos.tsx', 1, '#/bpo/fila?cliente=c2', 'Documento'],
+  ['telas/bpo/AprovacoesBpo.tsx', 1, '#/bpo/aprovacoes?cliente=c2', 'Lançar conta'],
+  ['telas/bpo/Contratantes.tsx', 2, '#/bpo/visao', 'Contratantes', /contratante$/i],
+  ['telas/painel/gestao.tsx', 2, '#/painel/gestao', (p) => p.getByLabel('Molde', { exact: true }).selectOption({ index: 1 })],
+  ['telas/painel/dp.tsx', 1, '#/painel/dp?cliente=c1', 'Programar'],
+  ['telas/painel/ficha-cliente.tsx', 3, '#/painel/societario?cliente=c2&ficha=c2', async (p) => p.getByRole('dialog').last().getByRole('tab', { name: /App/ }).click()],
+  ['telas/timesheet/acoes.tsx', 1, '#/timesheet/equipe', 'Adotar'],
+  ['telas/timesheet/acoes.tsx', 1, '#/timesheet/rentabilidade', 'Propor reajuste'],
+  ['telas/timesheet/lancamento.tsx', 1, '#/timesheet/meu', 'Lançar tempo'],
+  ['telas/timesheet/configuracao.tsx', 2, '#/timesheet/rentabilidade', /^Custo-hora/],
+  ['telas/timesheet/configuracao.tsx', 2, '#/timesheet/rentabilidade', /^Custo-hora/, 'Informar o valor', async (p) => { if (!(await p.getByLabel('Custo-hora da equipe do BPO').count())) await p.getByLabel(/^Custo-hora por pacote/).click() }],
+  ['telas/financeiro/configuracao.tsx', 1, '#/financeiro/cobranca', 'Configurar', 'Tabela de avulsos', /^Preço$/],
+  ['telas/financeiro/CaixaTela.tsx', 2, '#/financeiro/caixa', /Do meu jeito/],
+  ['telas/financeiro/ConciliacaoTela.tsx', 1, '#/financeiro/conciliacao', /^Mais ações de/, 'Ajuste manual'],
+  ['telas/financeiro/ContratosTela.tsx', 1, '#/financeiro/contratos', 'Novo contrato'],
+  ['telas/financeiro/ContratosTela.tsx', 1, '#/financeiro/contratos', 'Registrar extra ou despesa'],
+  ['telas/financeiro/ContasPagarTela.tsx', 1, '#/financeiro/pagar', 'Conta a pagar'],
+  ['telas/financeiro/ContasPagarTela.tsx', 1, '#/financeiro/pagar', /^Ações de/, 'Classificar e ratear'],
+  ['telas/financeiro/CobrancaTela.tsx', 1, '#/financeiro/cobranca?fatura=cb-c3-11', 'Ações da fatura', 'Registrar pagamento fora'],
+  ['telas/financeiro/CobrancaTela.tsx', 1, '#/financeiro/cobranca?fatura=cb-c3-11', 'Ações da fatura', 'Substituir'],
+  ['telas/tarefas/FichaTarefa.tsx', 1, '#/painel/fiscal?cliente=todos&tarefa=t1', 'Serviço extra'],
+]
+/** O que uma pessoa lê em cada escrita; e uma que não é número nenhum. */
+const ESCRITAS = [['2.300', 2300], ['2,5', 2.5], ['1.234,5', 1234.5], ['1,234.56', null]]
+
+async function digitados(base) {
+  const fs = require('fs')
+  const { chromium } = require('./lib/navegador.cjs')
+  const { entrar, entrarApp } = require('./lib/entrar.cjs')
+  const src = path.join(__dirname, '..', 'src')
+  const noCodigo = {}
+  const contar = (dir) => {
+    for (const x of fs.readdirSync(dir, { withFileTypes: true })) {
+      const f = path.join(dir, x.name)
+      if (x.isDirectory()) contar(f)
+      else if (/\.tsx$/.test(x.name) && !/^(?:lab|components)\//.test(path.relative(src, f))) {
+        const n = (fs.readFileSync(f, 'utf8').match(/<CampoNumero\b/g) ?? []).length
+        if (n) noCodigo[path.relative(src, f)] = n
+      }
+    }
+  }
+  contar(src)
+  const naTabela = {}
+  for (const [f, n] of DIGITADOS) naTabela[f] = (naTabela[f] ?? 0) + n
+  const semCaminho = [...new Set([...Object.keys(noCodigo), ...Object.keys(naTabela)])].filter((f) => noCodigo[f] !== naTabela[f])
+  ok(!semCaminho.length, `digitar: todo CampoNumero do código tem caminho na prova (${Object.values(noCodigo).reduce((s, x) => s + x, 0)} em ${Object.keys(noCodigo).length} arquivos)${semCaminho.length ? `: ${semCaminho.map((f) => `${f} tem ${noCodigo[f] ?? 0}, a prova conhece ${naTabela[f] ?? 0}`).join('; ')}` : ''}`)
+  const b = await chromium.launch()
+  let vistos = 0
+  let recusas = 0
+  for (const [arquivo, quantos, rota, ...cliques] of DIGITADOS) {
+    if (process.env.SO && !`${arquivo} ${rota} ${cliques.join(' ')}`.includes(process.env.SO)) continue
+    const ctx = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(9000)
+    const onde = `${rota} ${cliques.map((c) => (typeof c === 'function' ? '…' : c)).join(' > ')}`.trim()
+    try {
+      await entrar(p, base)
+      if (rota.startsWith('#/app')) await entrarApp(p, base)
+      await p.goto(base + rota)
+      await p.waitForTimeout(1500)
+      for (const c of cliques) {
+        if (typeof c === 'function') await c(p)
+        else {
+          const nome = c instanceof RegExp ? c : new RegExp(`^${c.replace(/[()]/g, '\\$&')}(?:$|[ :(·])`)
+          const alvo = p.getByRole('menuitem', { name: nome }).or(p.getByRole('tab', { name: nome })).or(p.getByRole('radio', { name: nome })).or(p.getByRole('button', { name: nome })).filter({ visible: true }).and(p.locator(':not(:disabled):not([aria-disabled="true"])'))
+          await alvo.first().waitFor()
+          await alvo.first().click()
+        }
+        await p.waitForTimeout(600)
+      }
+      const gaveta = p.getByRole('dialog').last()
+      const raiz = (await gaveta.count()) ? gaveta : p.locator('body')
+      const campos = raiz.locator('input[data-numero]:enabled:visible')
+      await campos.first().waitFor()
+      const nomes = await campos.evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label') ?? x.labels?.[0]?.innerText ?? '?'))
+      // O mesmo campo repetido em cada linha de uma tabela: os três primeiros.
+      const familias = {}
+      const escolhidos = nomes.map((n, i) => [n, i]).filter(([n]) => {
+        const f = n.replace(/(?<=(?:item|etapa) )\d+/g, '#').replace(/^((?:Horas|Alçada|Prazo relativo) de) .*/, '$1')
+        return (familias[f] = (familias[f] ?? 0) + 1) <= 3
+      })
+      if (Object.keys(familias).length < quantos) ok(false, `digitar: ${onde}: ${Object.keys(familias).length} de ${quantos} campos à vista (${Object.keys(familias).join(', ')})`)
+      for (const [nome, i] of escolhidos) {
+        const campo = campos.nth(i)
+        const ruins = []
+        for (const [texto, certo] of ESCRITAS) {
+          await campo.fill(texto)
+          await campo.evaluate((x) => x.blur())
+          await p.waitForTimeout(120)
+          const r = await campo.evaluate((x) => ({ texto: x.value, valor: x.dataset.valor, invalido: x.getAttribute('aria-invalid') === 'true', erro: document.getElementById(x.getAttribute('aria-describedby') ?? '')?.innerText ?? '' }))
+          const leu = certo !== null && !r.invalido && r.valor === String(certo)
+          const recusou = r.invalido && r.erro.trim().length > 5
+          if (recusou) recusas++
+          if (r.texto !== texto || !(leu || recusou)) ruins.push(`"${texto}" ficou "${r.texto}", valor ${r.valor || 'nenhum'}${r.invalido ? ', com erro sem frase' : ', sem erro'}`)
+        }
+        vistos++
+        if (process.env.VER) console.log(`      ${arquivo} · ${nome}`)
+        if (ruins.length) ok(false, `digitar: ${onde} · ${nome}: ${ruins.join('; ')}`)
+      }
+    } catch (e) {
+      ok(false, `digitar: ${onde}: ${e.message.split('\n')[0]}`)
+      if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/num-${arquivo.replace(/\W+/g, '-')}-${cliques.length}.png` }).catch(() => {})
+    }
+    await ctx.close()
+  }
+  ok(vistos >= (process.env.SO ? 1 : 49), `digitar: ${ESCRITAS.map(([x]) => `“${x}”`).join(', ')} em ${vistos} campos: cada um lê o número que se vê ou recusa com a frase (${recusas} recusas)`)
+  await b.close()
+}
+
 ;(async () => {
   await conta()
-  for (const f of process.env.URL_APP ? [tela, campos] : []) await f(process.env.URL_APP).catch((e) => ok(false, `parou: ${e.message.split('\n')[0]}`))
+  const partes = { tela, campos, comanda, digitados }
+  for (const f of process.env.URL_APP ? (process.env.PARTE ? [partes[process.env.PARTE]] : Object.values(partes)) : []) await f(process.env.URL_APP).catch((e) => ok(false, `parou: ${e.message.split('\n')[0]}`))
   console.log(falhas ? `${falhas} ${falhas === 1 ? 'falha' : 'falhas'}` : 'tudo certo')
   process.exit(falhas ? 1 : 0)
 })()

@@ -9,7 +9,7 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useAcao, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { atividadesInternas, catalogoTs, ehInterna, rotuloAtividade, setorDaAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, diaDe, dh, duracaoMin, ehDiaUtil, fmtH, HOJE_TS, hm, minHora, rotuloDia, somarDias } from '@/dados/timesheet-tempo'
@@ -60,7 +60,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
   const [modo, setModo] = useState<'duracao' | 'intervalo'>('duracao')
   const [ini, setIni] = useState(proximoHorario(ts, inicial.dia ?? HOJE_TS))
   const [fim, setFim] = useState('')
-  const [duracao, setDuracao] = useState('15')
+  const [duracao, setDuracao] = useState<number | null>(15)
   const [descricao, setDescricao] = useState('')
   const [faturavel, setFaturavel] = useState(!!clienteDoContexto(ts, inicial))
   const [sobreposicao, setSobreposicao] = useState<'manter' | 'substituir' | null>(null)
@@ -72,7 +72,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
   const atividade = tarefa ? (ts.tarefa(tarefa)?.atividade_id ?? null) : tp ? (tp.atividade_id ?? null) : escolha || null
   const rotulo = tarefa ? (ts.tarefa(tarefa)?.titulo ?? rotuloAtividade(atividade)) : tp ? tp.nome : rotuloAtividade(atividade)
   const inicioIso = dh(dia, ini)
-  const fimIso = modo === 'intervalo' ? (fim ? dh(dia, fim) : inicioIso) : dh(dia, hh(Math.min(minHora(ini) + (Number(duracao) || 0), 23 * 60 + 59)))
+  const fimIso = modo === 'intervalo' ? (fim ? dh(dia, fim) : inicioIso) : dh(dia, hh(Math.min(minHora(ini) + (duracao ?? 0), 23 * 60 + 59)))
   const erroTempo = !ini ? 'Informe o início.' : Date.parse(fimIso) <= Date.parse(inicioIso) ? (modo === 'intervalo' ? 'Termina antes de começar.' : 'Informe a duração.') : null
   const erroQue = !cliente && !atividade ? 'Escolha o cliente ou a atividade (ou uma atividade interna).' : null
   const cruzam = useMemo(() => (erroTempo ? [] : repos.sessoes.sobrepostas(ts.usuario.id, inicioIso, fimIso)), [ts.sessoes, inicioIso, fimIso, erroTempo, ts.usuario.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,7 +90,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
     const t = tempos.find((x) => `tp:${x.id}` === v)
     if (t) {
       setModo('duracao')
-      setDuracao(String(t.minutos))
+      setDuracao(t.minutos)
     }
     setFaturavel(!!cliente && !ehInterna(t?.atividade_id ?? v))
   }
@@ -154,7 +154,7 @@ export function LancarTempo({ inicial = {}, onFechar }: { inicial?: ContextoLanc
           </Campo>
         ) : (
           <Campo rotulo="Duração (min)" ajuda={tp ? `Padrão do escritório: ${comMilhar(tp.minutos)} min.` : undefined}>
-            {(id) => <CampoTexto id={id} tipo="number" valor={duracao} onMudar={setDuracao} className="tabular-nums" />}
+            {(id) => <CampoNumero id={id} tipo="minutos" min={1} max={1439} nome="Duração" valor={duracao} onMudar={setDuracao} />}
           </Campo>
         )}
       </div>
@@ -401,8 +401,8 @@ export function SemanaManual({ dias, onLancar, onAbrir }: { dias: string[]; onLa
           <thead>
             <tr className="text-muted-foreground text-left text-xs">
               <th className="pb-1.5 font-medium">Cliente · atividade</th>
-              {dias.map((d) => (
-                <th key={d} className="pb-1.5 pl-3 text-right font-medium whitespace-nowrap">
+              {dias.map((d, i) => (
+                <th key={`${i}-${d}`} className="pb-1.5 pl-3 text-right font-medium whitespace-nowrap">
                   {rotuloDia(d)}
                 </th>
               ))}
@@ -423,10 +423,10 @@ export function SemanaManual({ dias, onLancar, onAbrir }: { dias: string[]; onLa
                       {rot}
                     </TextoLinha>
                   </td>
-                  {dias.map((d) => {
+                  {dias.map((d, i) => {
                     const doDia = daLinha.filter((s) => diaDe(s.inicio) === d)
                     return (
-                      <td key={d} className="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums">
+                      <td key={`${i}-${d}`} className="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums">
                         {doDia.length ? (
                           <button type="button" className="cursor-pointer hover:underline" onClick={() => onAbrir(doDia[0])}>
                             {fmtH(total(doDia))}
@@ -455,8 +455,8 @@ export function SemanaManual({ dias, onLancar, onAbrir }: { dias: string[]; onLa
             <tfoot>
               <tr className="border-t text-xs">
                 <td className="pt-1.5 font-medium">Total do dia</td>
-                {dias.map((d) => (
-                  <td key={d} className="pt-1.5 text-right tabular-nums">
+                {dias.map((d, i) => (
+                  <td key={`${i}-${d}`} className="pt-1.5 text-right tabular-nums">
                     {fmtH(total(manuais.filter((s) => diaDe(s.inicio) === d)))}
                   </td>
                 ))}

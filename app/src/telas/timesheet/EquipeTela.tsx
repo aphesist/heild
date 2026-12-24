@@ -295,8 +295,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                 <Pergunta>Por que a cobertura não é maior?</Pergunta>
                 {diagnostico.length ? (
                   <ul className="flex flex-col gap-2 text-sm">
-                    {diagnostico.map((d) => (
-                      <li key={d.item} className="flex items-start gap-2">
+                    {diagnostico.map((d, i) => (
+                      <li key={`${i}-${d.item}`} className="flex items-start gap-2">
                         <WarningIcon weight={d.impacto === 'alto' ? 'fill' : 'regular'} className="text-warning mt-0.5 size-4 shrink-0" />
                         <span className="min-w-0 flex-1">{d.item}</span>
                         <span className="text-muted-foreground shrink-0 text-xs">{d.impacto}</span>
@@ -342,7 +342,7 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {f.sugestoes.map((s, k) => (
-                            <Button key={s} size="sm" variant={k === 0 ? 'secondary' : 'ghost'} className="h-7 rounded-full px-2.5 text-xs" onClick={() => executar(() => repos.equivalencias.atualizar(f.id, { atividade_id: s.split(' ·')[0], situacao: 'equivalente' }, { texto: `“${f.core_tipo_tarefa}” passou a equivaler a ${s}` }), { sucesso: `“${f.core_tipo_tarefa}” = ${s.split(' ·')[0]}` })}>
+                            <Button key={`${k}-${s}`} size="sm" variant={k === 0 ? 'secondary' : 'ghost'} className="h-7 rounded-full px-2.5 text-xs" onClick={() => executar(() => repos.equivalencias.atualizar(f.id, { atividade_id: s.split(' ·')[0], situacao: 'equivalente' }, { texto: `“${f.core_tipo_tarefa}” passou a equivaler a ${s}` }), { sucesso: `“${f.core_tipo_tarefa}” = ${s.split(' ·')[0]}` })}>
                               é {s.split(' ·')[0]}
                             </Button>
                           ))}
@@ -360,8 +360,8 @@ export function EquipeTela({ papel, clienteNome, clienteId }: { papel: 'gestor' 
               <Pergunta>Que atividades a captura não enxerga?</Pergunta>
               {porAtividadeEst.length ? (
                 <ul className="flex flex-col gap-2 text-sm">
-                  {porAtividadeEst.map((a) => (
-                    <li key={a.atividade} className="grid grid-cols-[1fr_5rem_3rem] items-center gap-3 sm:grid-cols-[1fr_6rem_3rem]">
+                  {porAtividadeEst.map((a, i) => (
+                    <li key={`${i}-${a.atividade}`} className="grid grid-cols-[1fr_5rem_3rem] items-center gap-3 sm:grid-cols-[1fr_6rem_3rem]">
                       <TextoLinha>{a.atividade}</TextoLinha>
                       <span className="bg-sunken h-2 rounded-full">
                         <span className="block h-full rounded-full" style={{ width: `${a.pct}%`, background: 'color-mix(in oklab, var(--foreground) 45%, transparent)' }} />

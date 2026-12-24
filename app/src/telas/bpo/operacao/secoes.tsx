@@ -5,7 +5,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, SePode, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoNumero, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import type { BpoConta } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
@@ -158,10 +158,10 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
 function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => void }) {
   const executar = useAcao()
   const { usuario } = useSessao()
-  const [r, setR] = useState({ fornecedor: '', valor: '', vencimento: '', categoria: 'Fornecedor eventual' })
+  const [r, setR] = useState({ fornecedor: '', valor: null as number | null, vencimento: '', categoria: 'Fornecedor eventual' })
   const [tentou, setTentou] = useState(false)
   const conhecido = e.fornecedores.some((f) => f.nome.toLowerCase() === r.fornecedor.trim().toLowerCase())
-  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !(Number(r.valor) > 0) ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
+  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !r.valor ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
   return (
     <GavetaFormulario
       aberta
@@ -171,10 +171,11 @@ function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => voi
       acao="Lançar"
       onAcao={() => {
         setTentou(true)
-        if (erro) return
+        const { valor } = r
+        if (erro || !valor) return
         const ok = executar(() => {
           if (!conhecido) repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: r.fornecedor.trim(), risco: 'novo', banco: 'a confirmar por segundo canal' })
-          return repos.bpo.contas.capturar({ cliente_id: e.clienteId, contraparte: r.fornecedor.trim(), categoria: r.categoria, valor: Number(r.valor), vencimento: r.vencimento, origem: 'lançada à mão', lancar_no_erp: e.erp.modo === 'E2', alerta: conhecido ? null : 'fornecedor novo: confirmar os dados bancários por segundo canal antes do lote' })
+          return repos.bpo.contas.capturar({ cliente_id: e.clienteId, contraparte: r.fornecedor.trim(), categoria: r.categoria, valor, vencimento: r.vencimento, origem: 'lançada à mão', lancar_no_erp: e.erp.modo === 'E2', alerta: conhecido ? null : 'fornecedor novo: confirmar os dados bancários por segundo canal antes do lote' })
         }, { sucesso: 'Conta lançada: outra pessoa confere em Aprovações' })
         if (ok) onFechar()
       }}
@@ -183,7 +184,7 @@ function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => voi
         {(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}
       </Campo>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)" erro={tentou && !(Number(r.valor) > 0) ? 'Maior que zero.' : undefined}>{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)" erro={tentou && !r.valor ? 'Maior que zero.' : undefined}>{(id) => <CampoNumero id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento" erro={tentou && !r.vencimento ? 'Obrigatório.' : undefined}>{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria">{(id) => <CampoTexto id={id} valor={r.categoria} onMudar={(v) => setR((x) => ({ ...x, categoria: v }))} />}</Campo>

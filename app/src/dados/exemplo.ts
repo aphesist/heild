@@ -229,6 +229,15 @@ export const avisos: Aviso[] = [
     cartaoChat: 'dk0',
   },
   {
+    // O mesmo caso do chat do Societário (sk1 e sk2) e da tarefa SOC-031.
+    id: 'a4',
+    setor: 'societario',
+    quando: 'ontem, 18:20',
+    fiz: 'A JUCESP devolveu a alteração contratual da Metalúrgica Andrade: falta a assinatura da Helena. Preparei a resposta; o prazo é 21/11.',
+    decisao: { texto: 'Mandar o instrumento para a Helena Andrade assinar?', expiraEm: 'expira em 3 dias' },
+    cartaoChat: 'sk2',
+  },
+  {
     id: 'a3',
     setor: 'societario',
     quando: 'ontem, 18:05',

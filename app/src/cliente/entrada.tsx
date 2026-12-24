@@ -100,9 +100,9 @@ export function EntradaApp({ pessoas, onEntrar }: { pessoas: PessoaApp[]; onEntr
           <div className="mt-1 flex flex-col gap-1.5">
             <p className="text-muted-foreground text-xs">Na demonstração, toque em uma pessoa:</p>
             {pessoas.length === 0 && <p className="bg-sunken rounded-lg px-3 py-2 text-sm">Nenhum contato deste escritório usa o app ainda. O escritório liga o app de cada contato na ficha do cliente e manda o convite.</p>}
-            {pessoas.map((x) => (
+            {pessoas.map((x, i) => (
               <button
-                key={x.nome}
+                key={`${i}-${x.nome}`}
                 type="button"
                 onClick={() => setContato(x.empresas[0].contato.whatsapp ?? x.empresas[0].contato.email ?? '')}
                 className="bg-raised shadow-cartao flex cursor-pointer flex-col rounded-lg px-3 py-2 text-left text-sm"
@@ -381,8 +381,8 @@ function PassoTermo({ alvo, textos, onAceitar }: { alvo: Alvo; textos: ReturnTyp
         {textos.produto} · versão {textos.termoVersao}
       </p>
       <div className="bg-surface shadow-cartao flex flex-col gap-2 rounded-lg p-3.5 text-sm">
-        {textos.termo.map((t) => (
-          <p key={t}>{t}</p>
+        {textos.termo.map((t, i) => (
+          <p key={`${i}-${t}`}>{t}</p>
         ))}
       </div>
       <label className="flex cursor-pointer items-start gap-2 text-sm">

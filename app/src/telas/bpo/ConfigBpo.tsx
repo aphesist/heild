@@ -5,7 +5,7 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas, Deslizante } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoNumero, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import { Orb } from '@/components/ui/orb'
 import { integrantes as integrantesBase } from '@/dados/exemplo'
 import { useAparencia } from '@/hooks/useAparencia'
@@ -88,7 +88,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
   const podeAlcada = usePode('alcada.alterar', { cliente_id: e.clienteId })
   const admin = usuario.papel === 'administrador'
   const [gaveta, setGaveta] = useState<'erp' | 'banco' | 'alcadas' | null>(null)
-  const [modo, setModo] = useState<{ m: BpoPerfil['modo_pagamento']; teto: string } | null>(null)
+  const [modo, setModo] = useState<{ m: BpoPerfil['modo_pagamento']; teto: number | null } | null>(null)
   const tAlcada = useTabela('bpo_alcada')
   const historico = useMemo(() => tAlcada.filter((a) => a.cliente_id === e.clienteId).sort((a, b) => b.criado_em.localeCompare(a.criado_em)), [tAlcada, e.clienteId])
   const limites = limitesDa(e)
@@ -147,7 +147,7 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
                       role="radio"
                       aria-checked={atual}
                       disabled={!podeAlcada || m === 'M3' || atual}
-                      onClick={() => (m === 'M2' ? setModo({ m, teto: String(e.perfil.teto_m2 ?? 10_000) }) : void proporModo(m))}
+                      onClick={() => (m === 'M2' ? setModo({ m, teto: e.perfil.teto_m2 ?? 10_000 }) : void proporModo(m))}
                       className={cn('flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left text-sm disabled:cursor-default', m === 'M3' && 'text-muted-foreground grayscale', atual ? 'bg-raised shadow-contorno' : 'hover:bg-sunken/60')}
                     >
                       <span className={cn('mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border', atual && 'border-foreground')}>{atual && <span className="bg-foreground size-2 rounded-full" />}</span>
@@ -268,8 +268,8 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
               </dl>
               <ul className="flex flex-col gap-1.5" aria-label="Aprovadores da ficha">
                 {(e.ficha?.contatos ?? []).length === 0 && <li className="text-muted-foreground text-sm">Nenhum contato na ficha: convide o sócio e o financeiro no app.</li>}
-                {(e.ficha?.contatos ?? []).map((c) => (
-                  <li key={c.nome} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+                {(e.ficha?.contatos ?? []).map((c, i) => (
+                  <li key={`${i}-${c.nome}`} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
                     <span className="min-w-0 flex-1 basis-40">
                       {c.nome}
                       <span className="text-muted-foreground block text-xs">
@@ -353,9 +353,9 @@ function ConfigEmpresa({ e }: { e: EmpresaVista }) {
       {gaveta === 'banco' && <ConectarGaveta tipo="banco" perfil={e.perfil} nome={e.nome} onFechar={() => setGaveta(null)} />}
       {gaveta === 'alcadas' && <PropostaAlcadas e={e} onFechar={() => setGaveta(null)} usuario={usuario.nome} />}
       {modo && (
-        <GavetaFormulario aberta onFechar={() => setModo(null)} titulo="M2 · pagamento por API após o cartão" descricao="O cartão aprovado agenda o pagamento no banco, com credencial de escopo só de pagamento e teto por pagamento. Conta acima do teto vai como M1." acao="Propor ao sócio" acaoDesabilitada={!(Number(modo.teto) > 0)} onAcao={() => void proporModo('M2', Number(modo.teto))}>
-          <Campo rotulo="Teto por pagamento (R$)" erro={Number(modo.teto) > 0 ? undefined : 'Informe o teto.'}>
-            {(id) => <CampoTexto id={id} tipo="number" valor={modo.teto} onMudar={(v) => setModo({ ...modo, teto: v })} />}
+        <GavetaFormulario aberta onFechar={() => setModo(null)} titulo="M2 · pagamento por API após o cartão" descricao="O cartão aprovado agenda o pagamento no banco, com credencial de escopo só de pagamento e teto por pagamento. Conta acima do teto vai como M1." acao="Propor ao sócio" acaoDesabilitada={!modo.teto} onAcao={() => modo.teto && void proporModo('M2', modo.teto)}>
+          <Campo rotulo="Teto por pagamento (R$)" erro={modo.teto ? undefined : 'Informe o teto.'}>
+            {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Teto" valor={modo.teto} onMudar={(v) => setModo({ ...modo, teto: v })} />}
           </Campo>
         </GavetaFormulario>
       )}
@@ -369,17 +369,17 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
   const contatos = e.ficha?.contatos ?? []
   const lim = limitesDa(e)
   const [r, setR] = useState({
-    f1: String(e.faixa1),
-    f2: String(e.faixa2),
+    f1: e.faixa1 as number | null,
+    f2: e.faixa2 as number | null,
     janela: e.alcada?.janela ?? e.perfil.janela.dias,
-    dia: lim.dia ? String(lim.dia) : '',
-    mes: lim.mes ? String(lim.mes) : '',
+    dia: lim.dia || null,
+    mes: lim.mes || null,
     vigencia: e.alcada?.vigencia_ate ?? '2027-11-18',
-    pessoas: Object.fromEntries(contatos.map((c) => [c.nome, String(c.alcadaPagamento ?? 0)])) as Record<string, string>,
+    pessoas: Object.fromEntries(contatos.map((c) => [c.nome, c.alcadaPagamento ?? 0])) as Record<string, number | null>,
     reforcada: Object.fromEntries(contatos.map((c) => [c.nome, !!c.reforcada])) as Record<string, boolean>,
   })
-  const erro = !(Number(r.f1) > 0) ? 'A faixa 1 precisa ser maior que zero.' : !(Number(r.f2) > Number(r.f1)) ? 'A faixa 2 precisa ser maior que a faixa 1.' : undefined
-  const erroDia = r.dia && r.mes && Number(r.dia) > Number(r.mes) ? 'O limite do dia não pode passar o do mês.' : undefined
+  const erro = !r.f1 ? 'A faixa 1 precisa ser maior que zero.' : !r.f2 || r.f2 <= r.f1 ? 'A faixa 2 precisa ser maior que a faixa 1.' : undefined
+  const erroDia = r.dia && r.mes && r.dia > r.mes ? 'O limite do dia não pode passar o do mês.' : undefined
   const marcadas = Object.values(r.reforcada).filter(Boolean).length
   return (
     <GavetaFormulario
@@ -390,14 +390,16 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
       acao="Mandar para o aceite"
       acaoDesabilitada={!!erro || !!erroDia}
       onAcao={() => {
+        const { f1, f2 } = r
+        if (!f1 || !f2) return
         const ok = executar(
           () =>
             repos.bpo.alcadas.propor(e.clienteId, {
-              faixa1: Number(r.f1),
-              faixa2: Number(r.f2),
+              faixa1: f1,
+              faixa2: f2,
               janela: r.janela,
-              pessoas: Object.fromEntries(Object.entries(r.pessoas).map(([k, v]) => [k, Number(v) || 0])),
-              extras: { modo_pagamento: e.perfil.modo_pagamento, teto_m2: e.perfil.teto_m2 ?? null, limite_dia: Number(r.dia) || null, limite_mes: Number(r.mes) || null, reforcada: r.reforcada, vigencia_ate: r.vigencia },
+              pessoas: Object.fromEntries(Object.entries(r.pessoas).map(([k, v]) => [k, v ?? 0])),
+              extras: { modo_pagamento: e.perfil.modo_pagamento, teto_m2: e.perfil.teto_m2 ?? null, limite_dia: r.dia || null, limite_mes: r.mes || null, reforcada: r.reforcada, vigencia_ate: r.vigencia },
             }),
           { sucesso: `Proposta enviada: vale depois do aceite do sócio no app. ${usuario}, você não confere pagamentos desta empresa.` },
         )
@@ -405,23 +407,23 @@ function PropostaAlcadas({ e, onFechar, usuario }: { e: EmpresaVista; onFechar: 
       }}
     >
       <Campo rotulo="Faixa 1 (1 aprovador, 1 conferência), até R$" erro={erro?.includes('faixa 1 precisa ser maior que zero') ? erro : undefined}>
-        {(id) => <CampoTexto id={id} tipo="number" valor={r.f1} onMudar={(v) => setR((x) => ({ ...x, f1: v }))} />}
+        {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Faixa 1" valor={r.f1} onMudar={(v) => setR((x) => ({ ...x, f1: v }))} />}
       </Campo>
       <Campo rotulo="Faixa 2 (aprovador com alçada; analista e gestor conferem), até R$" ajuda="Acima disso, duas pessoas aprovam." erro={erro?.includes('faixa 2') ? erro : undefined}>
-        {(id) => <CampoTexto id={id} tipo="number" valor={r.f2} onMudar={(v) => setR((x) => ({ ...x, f2: v }))} />}
+        {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Faixa 2" valor={r.f2} onMudar={(v) => setR((x) => ({ ...x, f2: v }))} />}
       </Campo>
       <Campo rotulo="Limite por dia (R$)" ajuda="Soma do que fica com o cliente no dia; vazio = sem limite." erro={erroDia}>
-        {(id) => <CampoTexto id={id} tipo="number" valor={r.dia} onMudar={(v) => setR((x) => ({ ...x, dia: v }))} />}
+        {(id) => <CampoNumero opcional id={id} tipo="dinheiro" nome="Limite por dia" valor={r.dia} onMudar={(v) => setR((x) => ({ ...x, dia: v }))} />}
       </Campo>
-      <Campo rotulo="Limite por mês (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.mes} onMudar={(v) => setR((x) => ({ ...x, mes: v }))} />}</Campo>
+      <Campo rotulo="Limite por mês (R$)">{(id) => <CampoNumero opcional id={id} tipo="dinheiro" nome="Limite por mês" valor={r.mes} onMudar={(v) => setR((x) => ({ ...x, mes: v }))} />}</Campo>
       <Campo rotulo="Janela de aprovação">{(id) => <CampoTexto id={id} valor={r.janela} onMudar={(v) => setR((x) => ({ ...x, janela: v }))} />}</Campo>
       <Campo rotulo="Revisão anual até" ajuda="Cada alçada tem vigência e revisão anual (10, 3.7).">
         {(id) => <CampoTexto id={id} tipo="date" valor={r.vigencia} onMudar={(v) => setR((x) => ({ ...x, vigencia: v }))} />}
       </Campo>
-      {contatos.map((c) => (
-        <div key={c.nome} className="flex flex-col gap-1">
+      {contatos.map((c, i) => (
+        <div key={`${i}-${c.nome}`} className="flex flex-col gap-1">
           <Campo rotulo={`${c.nome} (${c.papel}) aprova até R$`} ajuda="0 = não aprova pagamentos">
-            {(id) => <CampoTexto id={id} tipo="number" valor={r.pessoas[c.nome] ?? '0'} onMudar={(v) => setR((x) => ({ ...x, pessoas: { ...x.pessoas, [c.nome]: v } }))} />}
+            {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Alçada" valor={r.pessoas[c.nome] ?? null} onMudar={(v) => setR((x) => ({ ...x, pessoas: { ...x.pessoas, [c.nome]: v } }))} />}
           </Campo>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={!!r.reforcada[c.nome]} onChange={(ev) => setR((x) => ({ ...x, reforcada: { ...x.reforcada, [c.nome]: ev.target.checked } }))} className="accent-foreground size-4" aria-label={`${c.nome} entra na aprovação reforçada`} />

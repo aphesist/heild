@@ -34,6 +34,7 @@ import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, I
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
 import { brl, brl0, COMPETENCIA, contabilS03, etapasFechamento, fiscalS03, pct, perfilS03, type ContabilS03, type EtapaFechamento, type SaidaSocio } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
+import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { servicos } from '@/servicos'
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
@@ -390,8 +391,8 @@ function TriagemBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       </ul>
       {tamanho === 'XL' && estado.extratos.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs">
-          {estado.extratos.map((x) => (
-            <li key={x.nome + x.quando} className="bg-raised rounded-sm px-2 py-1">
+          {estado.extratos.map((x, i) => (
+            <li key={`${i}-${x.nome + x.quando}`} className="bg-raised rounded-sm px-2 py-1">
               <strong className="font-medium">{x.nome}</strong> · {x.formato} · {plural(x.linhas, 'linha', 'linhas')}{x.duplicadas ? ` · ${plural(x.duplicadas, 'duplicada descartada', 'duplicadas descartadas')}` : ''} · sócios: {x.socios || '—'} · {x.quando}
             </li>
           ))}
@@ -652,8 +653,8 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
         </div>
       )}
       <Tabela colunas={[{ rotulo: 'Sócio' }, ...meses.map((m) => ({ rotulo: m, direita: true }))]} minimo={540}>
-        {totais.map((t) => (
-          <tr key={t.socio}>
+        {totais.map((t, i) => (
+          <tr key={`${i}-${t.socio}`}>
             <td className="py-1.5 pr-2">{t.socio}</td>
             {t.meses.map((m) => (
               <td key={m.mes} className={cn('py-1.5 pr-2 text-right tabular-nums', m.lucro > 50_000 && 'text-warning-text font-medium')}>
@@ -694,8 +695,8 @@ function LucrosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
       </div>
       {estado.regras.length > 0 && (
         <ul className="flex flex-wrap gap-1.5 text-xs">
-          {estado.regras.map((r) => (
-            <li key={r.favorecido} className="bg-sunken flex items-center gap-1 rounded-full px-2 py-0.5">
+          {estado.regras.map((r, i) => (
+            <li key={`${i}-${r.favorecido}`} className="bg-sunken flex items-center gap-1 rounded-full px-2 py-0.5">
               {r.favorecido}: <strong className="font-medium">{r.regra}</strong>
               <button type="button" className="text-muted-foreground hover:text-foreground ml-1 cursor-pointer" aria-label={`Tirar a regra de ${r.favorecido}`} onClick={() => atualizar((x) => ({ ...x, regras: x.regras.filter((g) => g.favorecido !== r.favorecido) }))}>
                 ×
@@ -775,8 +776,8 @@ function CoreBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWid
       )}
       {tamanho === 'G' && d.imobilizado.length > 0 && (
         <ul className="text-muted-foreground text-xs">
-          {d.imobilizado.map((i) => (
-            <li key={i.item}>
+          {d.imobilizado.map((i, k) => (
+            <li key={`${k}-${i.item}`}>
               Imobilizado: {i.item} · {brl0(i.valor)} · depreciação {i.depreciacao}
             </li>
           ))}
@@ -1128,11 +1129,13 @@ function DeclaracaoBloco({ cliente }: { cliente: Cliente }) {
           onAcao={() => {
             r.paraFila(gerar, 'Declaração de faturamento', 'declaracoes')
             setGerar(null)
+            // numero: opção de uma lista fechada
             loja.registrar(usuario.nome, `Gerou a declaração de faturamento de ${cliente.nome} (${plural(Number(meses), 'mês', 'meses')})`)
           }}
         >
           <Campo rotulo="Período">{() => <Segmentado rotulo="Período" valor={meses} onMudar={setMeses} opcoes={[{ valor: '6', rotulo: '6 meses' }, { valor: '12', rotulo: '12 meses' }]} />}</Campo>
           <Tabela colunas={[{ rotulo: 'Mês' }, { rotulo: 'Faturamento', direita: true }]} minimo={240}>
+            {/* numero: opção de uma lista fechada */}
             {Array.from({ length: Number(meses) }, (_, i) => {
               const m = ((10 - i - 1 + 120) % 12) + 1
               const a = 10 - i <= 0 ? 2025 : 2026
@@ -1216,7 +1219,7 @@ const fases = ['Completo', 'Parcial', 'A conferir', 'Pendente', 'Estrutura incom
 function useCarteiraContabil() {
   const loja = useLoja()
   const [kanban, setKanban] = usePersistente<Record<string, string>>(CHAVE_KANBAN, {})
-  const clientes = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  const clientes = loja.clientes.filter(doContabil)
   const linhas = clientes.map((c) => {
     const p = perfilS03(c)
     const d = contabilS03(p)
@@ -1330,8 +1333,8 @@ function FilaCarteira() {
   if (!itens.length) return <Vazio>Nada na fila de assinatura da carteira.</Vazio>
   return (
     <ul className="divide-border/70 flex flex-col divide-y">
-      {itens.map((i) => (
-        <Linha key={i.cliente + i.nome} inicio={<PenNibIcon className="text-muted-foreground size-4 shrink-0" />} titulo={i.nome} detalhe={i.cliente} fim={<Rotulo tom={rotuloSituacao[i.s][1]}>{rotuloSituacao[i.s][0]}</Rotulo>} />
+      {itens.map((i, k) => (
+        <Linha key={`${k}-${i.cliente + i.nome}`} inicio={<PenNibIcon className="text-muted-foreground size-4 shrink-0" />} titulo={i.nome} detalhe={i.cliente} fim={<Rotulo tom={rotuloSituacao[i.s][1]}>{rotuloSituacao[i.s][0]}</Rotulo>} />
       ))}
     </ul>
   )

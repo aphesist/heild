@@ -6,7 +6,7 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, EstadoVazio, Quadro, SePode, useAcao, useConfirmar, usePode, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import type { BolaBpo, BpoItemFila, Evento } from '@/nucleo/modelo/entidades'
@@ -379,8 +379,8 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
             o integrante está cuidando…
           </span>
         ) : f.faltando.length > 0 ? (
-          f.faltando.map((x) => (
-            <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
+          f.faltando.map((x, i) => (
+            <Button key={`${i}-${x}`} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
               <CheckIcon /> {faltam(x, ['Chegou', 'Chegaram'])}
             </Button>
           ))
@@ -407,8 +407,8 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
   const { usuario } = useSessao()
   const docs = useDocumentosBpo([e.clienteId]).filter((d) => d.fila_id === f.id && d.leitura)
   const doc = docs[0]
-  const [r, setR] = useState({ fornecedor: doc?.leitura?.fornecedor ?? fornecedorDoPedido(f.texto), valor: String(doc?.leitura?.valor ?? f.valor ?? ''), vencimento: doc?.leitura?.vencimento ?? f.prazo, categoria: doc?.leitura?.categoria ?? 'Despesas gerais' })
-  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !(Number(r.valor) > 0) ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
+  const [r, setR] = useState({ fornecedor: doc?.leitura?.fornecedor ?? fornecedorDoPedido(f.texto), valor: doc?.leitura?.valor ?? f.valor ?? null, vencimento: doc?.leitura?.vencimento ?? f.prazo, categoria: doc?.leitura?.categoria ?? 'Despesas gerais' })
+  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !r.valor ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
   return (
     <GavetaFormulario
       aberta
@@ -418,9 +418,11 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
       acao="Lançar a conta"
       acaoDesabilitada={!!erro}
       onAcao={() => {
+        const { valor } = r
+        if (!valor) return
         const ok = executar(
           () => {
-            const ajuste = { fornecedor: r.fornecedor.trim(), valor: Number(r.valor), vencimento: r.vencimento, categoria: r.categoria }
+            const ajuste = { fornecedor: r.fornecedor.trim(), valor, vencimento: r.vencimento, categoria: r.categoria }
             if (doc) documentosBpo.lancar(doc.id, { ajuste })
             else {
               if (!e.fornecedores.some((x) => x.nome.toLowerCase() === ajuste.fornecedor.toLowerCase())) repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: ajuste.fornecedor, risco: 'novo', banco: 'a confirmar por segundo canal' })
@@ -436,7 +438,7 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
       {doc && <p className="bg-sunken/60 rounded-md px-3 py-2 text-xs">Preenchido com a leitura de {doc.nome_arquivo} ({doc.lido_por}).</p>}
       <Campo rotulo="Fornecedor">{(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}</Campo>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento">{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria">{(id) => <CampoTexto id={id} valor={r.categoria} onMudar={(v) => setR((x) => ({ ...x, categoria: v }))} />}</Campo>
@@ -565,8 +567,8 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
               </p>
             ) : (
               <ul className="flex flex-col gap-1.5">
-                {f.faltando.map((x) => (
-                  <li key={x} className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
+                {f.faltando.map((x, i) => (
+                  <li key={`${i}-${x}`} className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
                     <span className="flex-1">{faltam(x, ['Falta', 'Faltam'])}</span>
                     <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
                       <CheckIcon /> Chegou
@@ -689,13 +691,13 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
   const executar = useAcao()
   const pedir = usePedirBpo()
   const { usuario } = useSessao()
-  const vazio = { empresa: empresas[0]?.clienteId ?? '', texto: '', tipo: 'pedido' as BpoItemFila['tipo'], canal: 'whatsapp' as BpoItemFila['canal'], valor: '', prazo: '', anexo: false, responsavel: '' }
+  const vazio = { empresa: empresas[0]?.clienteId ?? '', texto: '', tipo: 'pedido' as BpoItemFila['tipo'], canal: 'whatsapp' as BpoItemFila['canal'], valor: null as number | null, prazo: '', anexo: false, responsavel: '' }
   const [r, setR] = useState(vazio)
   const [tentou, setTentou] = useState(false)
   const equipe = useAcoesFila().equipe
   const empresa = empresas.find((e) => e.clienteId === r.empresa) ?? empresas[0]
   const pagamento = /pag/i.test(r.texto)
-  const faltando = [...(pagamento && !r.anexo ? ['boleto ou nota'] : []), ...(pagamento && !(Number(r.valor) > 0) ? ['valor'] : []), ...(!r.prazo ? ['prazo'] : [])]
+  const faltando = [...(pagamento && !r.anexo ? ['boleto ou nota'] : []), ...(pagamento && !r.valor ? ['valor'] : []), ...(!r.prazo ? ['prazo'] : [])]
   const erroTexto = !r.texto.trim() ? 'Descreva o pedido.' : undefined
   const interno = r.canal === 'interno'
   return (
@@ -721,7 +723,7 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
               responsavel_nome: r.responsavel || empresa.perfil.analista_nome,
               faltando: interno ? faltando.filter((x) => x !== 'prazo') : faltando,
               sla_meta_h: r.tipo === 'pendencia' ? 8 : 24,
-              valor: Number(r.valor) || null,
+              valor: r.valor || null,
               visibilidade: interno ? 'interna_bpo' : 'compartilhada',
               extras: interno ? { pedido_por: usuario.nome } : undefined,
             }),
@@ -771,7 +773,7 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
         </Campo>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)">{(id) => <CampoNumero opcional id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Prazo">{(id) => <CampoTexto id={id} tipo="date" valor={r.prazo} onMudar={(v) => setR((x) => ({ ...x, prazo: v }))} />}</Campo>
       </div>
       <Campo rotulo="Responsável">{(id) => <CampoEscolha id={id} valor={r.responsavel} onMudar={(v) => setR((x) => ({ ...x, responsavel: v }))} opcoes={[{ valor: '', rotulo: `O analista da empresa (${empresa?.perfil.analista_nome ?? '—'})` }, ...equipe.map((u) => ({ valor: u.nome, rotulo: u.nome }))]} />}</Campo>

@@ -5,9 +5,14 @@
 ## Como rodar
 
 ```
-cd app && npx vite --port 6300 --strictPort
+cd app && NODE_ENV=development npx vite build --mode development --outDir /tmp/heild-dev
+npx vite preview --outDir /tmp/heild-dev --port 6300 --strictPort
 URL_APP=http://localhost:6300/ node scripts/ui-lab-qa.cjs /caminho/fora/do/git [--frente=lab|telas|widgets|ambas|tudo] [--filtro=<regex>] [--larguras=390,768,1024,1080,1440,1920] [--variantes=demo,horizonte,membro,escuro] [--doc] [--resumo]
 ```
+
+**O build tem de ser de desenvolvimento.** Os avisos do React (chave repetida, propriedade inválida, atualização durante a renderização) não existem no build de produção: lá o console fica limpo com ou sem o defeito. A régua reprova a rodada se o React não estiver em modo de desenvolvimento.
+
+**Erro de console é falha**, na régua e em todos os roteiros. Os roteiros abrem o navegador por `scripts/lib/navegador.cjs`, que ouve toda página; na régua, o erro sai com rota, variante e largura. Um erro provocado de propósito se declara com `permitir(/texto/)`.
 
 A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao fim de cada frente, e cada caso de widget vai para `widgets.jsonl` assim que termina (uma página que cai é reaberta e o caso, refeito). `--resumo` refaz o resumo sem abrir o navegador. Para a rodada longa, use uma cópia do build (`npm run build` e `npx vite preview --outDir <cópia>`): o servidor de desenvolvimento recarrega a cada edição e mudaria o que está sendo medido. O Lab avisa que desenhou cada endereço (`window.__labDesenhado`) e o QA espera por esse sinal, nunca por um tempo fixo.
 
@@ -23,6 +28,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 | Regra | O que é |
 | --- | --- |
 | `texto-cortado` | texto cortado pela própria caixa ou por uma de fora sem reticências; ou com reticências e sem `title` |
+| `casas-demais` | porcentagem com mais de três casas ("33,333333%"): resultado de conta que ninguém arredondou |
 | `sobreposicao` | dois irmãos que se cobrem; a caixa de cada um soma o que vaza dele (como a tag "aguard. cliente" sobre "manual · 2 d"), sem os absolutos de propósito |
 | `rolagem-sem-esmaecido` | área que rola sem a máscara de esmaecer, ou com conteúdo abaixo (ou à direita) e o esmaecido parado em zero |
 | `rolagem-lateral` | a página rola de lado; ou o conteúdo é mais largo que a área que só rola para baixo, e o que passa some |
@@ -51,7 +57,7 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
 - **`prova-lotes.cjs`:** cada ação em lote muda exatamente quem devia, e quem fica de fora fica de fora. Roda inteira ou por nome (`node scripts/prova-lotes.cjs guias captura`). Lote novo entra com um caso; a tabela de lotes e casos está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 13.
-- **`prova-numeros.cjs`:** a conta de cada tipo de número e, com `URL_APP`, todo campo de número editado no lugar: o foco abre no campo, e Enter sem mexer não muda o texto nem o banco. Campo novo em tela ou gaveta nova entra na lista `CAMPOS`.
+- **`prova-numeros.cjs`:** a conta de cada tipo de número e, com `URL_APP`, todo campo de número editado no lugar: o foco abre no campo, e Enter sem mexer não muda o texto nem o banco. Também digita quatro escritas em cada `CampoNumero` (lista `DIGITADOS`) e falha se o código tiver um campo que a lista não conhece; e confere a comanda sem valor. `PARTE=digitados SO=<texto>` roda só um pedaço.
 
 ### Regras que nasceram da leitura independente do `c9f607e1`
 
@@ -65,7 +71,8 @@ Cada defeito que a leitura achou e a régua não via virou regra, no detector ou
 | `plural` | detector | "(s)" à vista e "1" seguido de plural ("1 tarefas", "1 atras.") ou de verbo no plural ("1 esperam"). Também "2 rejeitado", "São 1", "o 1 cartão", e o número e a legenda em elementos vizinhos (o "1" grande com "divergências" embaixo). Lê ainda "falta documentos", "faltam o recibo", "falta aguardando…" e o verbo no meio da frase ("2 em implantação ainda não conta"). Rode com `cen:i0`, `cen:i1`, `cen:i2` e `cen:i15`. A prova do próprio detector é `prova-plural.cjs` |
 | `regra-plural.cjs` | `npm run build` | O mesmo no código, para o aviso, o cartão e o evento que só aparecem depois de um clique. A regra lê a frase inteira: verbo e particípio também concordam. O certo é `plural(n, 'dia', 'dias')` e, no verbo, `concorda(n, 'espera', 'esperam')` (`src/lib/plural.ts`). `Numero` e `Contagem` nem compilam com legenda fixa: pedem o par ou `semPlural('em risco')` |
 | `regra-concordancia.mjs` | `npm run build` | O que a `regra-plural` não vê porque só o tipo diz que é número: `${n} empresas`, `{total} abertas`, a legenda que chega por propriedade, o rótulo ao lado da contagem, o verbo adiante na frase e o par errado dentro do próprio `plural()`. Pergunta ao verificador do TypeScript o tipo de cada expressão ao lado de um texto. Os casos que ela tem de acusar e os que tem de deixar passar estão em `scripts/lib/casos-concordancia/` |
-| `regra-numeros.mjs` | `npm run build` | Número escrito à mão: `toLocaleString`, `toFixed` ou `Intl.NumberFormat` fora de `src/lib/{numeros,plural,tamanho}.ts`, e número cru antes de `%`, `h`, `min`, `KB`, `MB` ou `GB`. Também o campo lido à mão (`.replace(/\./g, '').replace(',', '.')`) ou preenchido com `String(valor)`, que voltava multiplicado por cem. O certo é `porcento`, `dinheiro`, `horas`, `duracao`, `decimal`, `tamanhoLegivel` ou `comMilhar`; no campo, `paraCampo` e `lerNumero`. Exceção na linha: `// numero: motivo`. Os casos estão em `scripts/lib/casos-numeros/` |
+| `regra-numeros.mjs` | `npm run build` | Número escrito à mão: `toLocaleString`, `toFixed` ou `Intl.NumberFormat` fora de `src/lib/{numeros,plural,tamanho}.ts`, e número cru antes de `%`, `h`, `min`, `KB`, `MB` ou `GB`. Também o texto livre que vira número fora de `lerNumero` (`Number`, `parseFloat`, `parseInt`, `+t`), o valor com casas preenchido com `String(valor)` e o `type="number"`. O certo é `porcento`, `dinheiro`, `horas`, `duracao`, `decimal`, `tamanhoLegivel` ou `comMilhar`; no campo, `CampoNumero`. Exceção na linha: `// numero: motivo`. Os casos estão em `scripts/lib/casos-numeros/` |
+| `regra-chaves.mjs` | `npm run build` | `key` ou `chave` feita de nome, rótulo ou texto livre, que podem repetir, também dentro de `??`, `\|\|`, `?:` e texto montado. Passa id, código, posição, união fechada, chaves de objeto, `Set`, `Map` e lista escrita ali sem repetição. O tipo decide, não o nome da variável. Exceção: `// chave: <motivo>` na linha ou na de cima. Prova: `scripts/lib/casos-chaves/` (`--prova`) |
 | `prova-numeros.cjs` | à mão; com `URL_APP`, também na tela | O número que o campo mostra e lê de volta diferente, a planilha com ponto de milhar e os extremos de cada conta |
 | `prova-lotes.cjs` | à mão, com o app servido | Lote ou ação em massa que leva quem não está pronto, ou que muda algo além do que devia. Lote novo que exclui alguém entra como mais um caso |
 | `milhar` | detector | Contagem de quatro algarismos ou mais sem o ponto ("1200 itens"). Ano, código, NSU e número de documento não contam |

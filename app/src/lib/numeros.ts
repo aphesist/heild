@@ -59,16 +59,70 @@ export const variacao = (v: Numero, ate = 6, min = 0) => {
 export const paraPlanilha = (v: Numero) => (ehNumero(v) ? v.toFixed(2).replace('.', ',') : '')
 
 /** Valor dentro de um campo que a pessoa vai editar: vírgula, sem ponto do milhar nem resto de conta ("1234,5"). `lerNumero` lê de volta. */
-export const paraCampo = (v: Numero) => (ehNumero(v) ? String(+v.toFixed(6)).replace('.', ',') : '')
+export const paraCampo = (v: Numero) => (ehNumero(v) ? v.toLocaleString('pt-BR', { useGrouping: false, maximumFractionDigits: 6 }).replace(/^-0$/, '0') : '')
 
 /**
- * O número que a pessoa escreveu num campo: "1.234,56", "1234,56" e "R$ 49,90". Sem vírgula, o ponto só é milhar se
- * separa de três em três ("1.234"); em "49.90" ele é a vírgula. Nada que se leia como número: NaN.
+ * O número que a pessoa escreveu num campo, exatamente como ela o vê, ou NaN. Nunca adivinha: letra ou sinal no meio, ponto
+ * depois da vírgula, "1e3" e sobra de texto não são número. Aceita "R$" na frente, "%" no fim e os espaços.
+ * Sem vírgula, o ponto é milhar quando separa de três em três ("1.234"); em "49.90" só pode ser a vírgula.
+ * Texto livre que traz um valor no meio não é campo: ver `valorNoTexto`.
  */
+const NUMERO = /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$|^,\d+$/
 export const lerNumero = (texto: string) => {
-  const t = texto.replace('−', '-').replace(/[^\d.,-]/g, '')
-  const semMilhar = t.includes(',') || /^-?[1-9]\d{0,2}(?:\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t
-  return /\d/.test(t) ? Number(semMilhar.replace(',', '.')) : NaN
+  const [, antes, depois, n] = texto.trim().match(/^([-−]?)\s*(?:R\$\s*)?([-−]?)\s*([\d.,]+)\s*%?$/) ?? []
+  if (!n || (antes && depois)) return NaN
+  const v = NUMERO.test(n) && !/^0\d*\./.test(n) ? Number(n.replace(/\./g, '').replace(',', '.')) : /^\d+\.\d+$/.test(n) ? Number(n) : NaN
+  return antes || depois ? -v : v
+}
+
+/**
+ * O valor em reais dentro de um texto livre ("aprox. R$ 360", "R$ 1.500.", "360,00 -"). Só responde quando há um só e ele está
+ * dito: com "R$" ou "reais", ou sozinho, sem palavra em volta. Nenhum, mais de um ou uma conta ("2x R$ 180"): null, e quem chama pergunta.
+ */
+export const valorNoTexto = (texto: string): number | null => {
+  const N = '\\d[\\d.]*(?:,\\d+)?'
+  const ditos = [...texto.matchAll(new RegExp(`R\\$\\s*(${N})|(${N})\\s*(?:reais|real)(?!\\p{L})`, 'giu'))]
+  const sozinho = !ditos.length && !/[\p{L}%/]/u.test(texto) ? [...texto.matchAll(new RegExp(`(${N})`, 'g'))] : []
+  const achados = [...ditos, ...sozinho]
+  const resto = achados.reduce((s, m) => s.replace(m[0], ' '), texto)
+  if (achados.length !== 1 || /\d\s*(?:x|×|vezes|parcelas?|por|mil)(?!\p{L})|(?<!\p{L})[x×](?!\p{L})|[+*]|(?<!\p{L})mil/iu.test(resto)) return null
+  // Sinal colado antes do valor ("-360") muda o que ele diz: pergunta. O travessão no fim ("360,-") é só o jeito de escrever.
+  if (/[-−]\s*(?:R\$\s*)?$/.test(texto.slice(0, achados[0].index)) || /^,\d|^\.\d/.test(texto.slice(achados[0].index + achados[0][0].length))) return null
+  const v = lerNumero((achados[0][1] ?? achados[0][2]).replace(/\.+$/, ''))
+  return Number.isNaN(v) ? null : v
+}
+
+/** O que um campo de número aceita. Sem `min` e `max`, valem os do tipo. */
+export interface FaixaNumero {
+  tipo: 'dinheiro' | 'porcento' | 'horas' | 'minutos' | 'dias' | 'quantidade'
+  min?: number
+  max?: number
+  /** Aceita casas; dinheiro, porcentagem e horas já aceitam. */
+  fracao?: boolean
+}
+const PLAUSIVEL: Record<FaixaNumero['tipo'], [number, number]> = { dinheiro: [0, 99_999_999_999.99], porcento: [0, 100], horas: [0, 9_999], minutos: [0, 99_999], dias: [0, 3_650], quantidade: [0, 9_999_999] }
+const noTipo = (v: number, tipo: FaixaNumero['tipo']) =>
+  tipo === 'dinheiro' ? dinheiro(v) : tipo === 'porcento' ? `${escrever(v, 0, 6)}%` : `${escrever(v, 0, 6)}${{ horas: ' h', minutos: ' min', dias: v === 1 ? ' dia' : ' dias', quantidade: '' }[tipo]}`
+
+/**
+ * Lê um campo de número e confere a faixa: devolve o valor, ou a frase que diz por que não. É a única porta: o que não dá para
+ * ler não vira zero nem o valor padrão. "2.125" num campo de juros é 2125%: a frase mostra o que foi lido e como escrever.
+ */
+export const conferirNumero = (texto: string, faixa: FaixaNumero, nome = 'Isto'): { valor: number; erro?: undefined } | { valor: null; erro?: string; fora?: 'min' | 'max' } => {
+  if (!texto.trim()) return { valor: null }
+  const v = lerNumero(texto)
+  const casas = faixa.fracao ?? /^(?:dinheiro|porcento|horas)$/.test(faixa.tipo)
+  if (Number.isNaN(v)) return { valor: null, erro: `Não dá para ler “${texto.trim()}” como um número. Escreva só o valor, como ${faixa.tipo === 'dinheiro' ? '1.234,50' : casas ? '12,5' : '12'}.` }
+  const min = faixa.min ?? PLAUSIVEL[faixa.tipo][0]
+  const max = faixa.max ?? PLAUSIVEL[faixa.tipo][1]
+  if (v > max || v < min) {
+    const comVirgula = Number(texto.replace(/[^\d.]/g, ''))
+    if (v > max && /^\D*\d{1,3}\.\d{3}\D*$/.test(texto) && comVirgula >= min && comVirgula <= max) return { valor: null, fora: 'max', erro: `${nome}: ${noTipo(v, faixa.tipo)}? Use a vírgula para as casas: ${paraCampo(comVirgula)}.` }
+    return { valor: null, fora: v > max ? 'max' : 'min', erro: v > max ? `O máximo é ${noTipo(max, faixa.tipo)}.` : `O mínimo é ${noTipo(min, faixa.tipo)}.` }
+  }
+  if (faixa.tipo === 'dinheiro' && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return { valor: null, erro: 'Dinheiro vai até os centavos: duas casas depois da vírgula.' }
+  if (!Number.isInteger(v) && !casas) return { valor: null, erro: 'Só número inteiro, sem casas depois da vírgula.' }
+  return { valor: v }
 }
 
 /**

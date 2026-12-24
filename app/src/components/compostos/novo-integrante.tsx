@@ -161,7 +161,7 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
             const atual = e.id.includes(passo)
             const feito = etapas.findIndex((x) => x.id.includes(passo)) > i
             return (
-              <li key={e.rotulo} className="flex items-center gap-2">
+              <li key={`${i}-${e.rotulo}`} className="flex items-center gap-2">
                 {i > 0 && <span className="bg-border h-px w-6" />}
                 <span className={cn('flex items-center gap-1.5 rounded-full px-2.5 py-1', atual ? 'bg-primary text-primary-foreground' : feito ? 'bg-sunken text-foreground' : 'text-muted-foreground')}>
                   {feito ? <CheckIcon weight="bold" className="size-3" /> : <span className="tabular-nums">{i + 1}</span>}
@@ -193,9 +193,9 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
             <div className="flex flex-col gap-1.5">
               <span className="text-muted-foreground text-xs">Ou comece de um modelo publicado no escritório</span>
               <div className="flex flex-wrap gap-2">
-                {modelosPublicados.map((m) => (
+                {modelosPublicados.map((m, i) => (
                   <button
-                    key={m.nome}
+                    key={`${i}-${m.nome}`}
                     type="button"
                     aria-pressed={modelo === m.nome}
                     onClick={() => {
@@ -260,8 +260,8 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
             </Secao>
             <Secao titulo="Setores">
               <div className="flex gap-2">
-                {proposta.setores.map((s) => (
-                  <Badge key={s} variant="secondary">
+                {proposta.setores.map((s, i) => (
+                  <Badge key={`${i}-${s}`} variant="secondary">
                     {s}
                   </Badge>
                 ))}
@@ -269,8 +269,8 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
             </Secao>
             <Secao titulo="Ferramentas" ajuda="Só as que você tem, até o nível que você tem.">
               <ul className="flex flex-col gap-1.5">
-                {proposta.ferramentas.map((f) => (
-                  <li key={f.nome}>
+                {proposta.ferramentas.map((f, i) => (
+                  <li key={`${i}-${f.nome}`}>
                     <label className={cn('flex items-start gap-3 rounded-md px-3 py-2', f.semPermissao ? 'text-muted-foreground bg-sunken/60' : 'hover:bg-sunken cursor-pointer')}>
                       <input
                         type="checkbox"
@@ -308,8 +308,8 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
             </Secao>
             <Secao titulo="Gatilhos">
               <ul className="list-disc pl-5 text-sm">
-                {proposta.gatilhos.map((g) => (
-                  <li key={g}>{g}</li>
+                {proposta.gatilhos.map((g, i) => (
+                  <li key={`${i}-${g}`}>{g}</li>
                 ))}
               </ul>
             </Secao>

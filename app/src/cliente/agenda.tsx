@@ -115,8 +115,8 @@ export function Agenda({ ctx }: { ctx: Ctx }) {
                   <SparkleIcon className="size-3" /> Pauta preparada pelo assistente
                 </span>
                 <ul className="list-disc pl-4">
-                  {r.pauta.map((p) => (
-                    <li key={p}>{p}</li>
+                  {r.pauta.map((p, i) => (
+                    <li key={`${i}-${p}`}>{p}</li>
                   ))}
                 </ul>
               </div>
@@ -158,8 +158,8 @@ export function Agenda({ ctx }: { ctx: Ctx }) {
             {!livres && !erro && <Carregando linhas={3} rotulo="Buscando horários" />}
             {erro && <EstadoErro titulo="O calendário não respondeu" descricao={erro} onTentar={carregar} />}
             {livres?.horarios.length === 0 && <EstadoVazio compacto icone={CalendarBlankIcon} titulo="Sem horários nesta semana" descricao="Escreva na conversa que o escritório propõe outro dia." />}
-            {livres?.horarios.map((h) => (
-              <button key={h} type="button" onClick={() => setHora(h)} aria-pressed={hora === h} className={cn('flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left text-sm', hora === h ? 'bg-foreground text-background' : 'bg-sunken/60')}>
+            {livres?.horarios.map((h, i) => (
+              <button key={`${i}-${h}`} type="button" onClick={() => setHora(h)} aria-pressed={hora === h} className={cn('flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left text-sm', hora === h ? 'bg-foreground text-background' : 'bg-sunken/60')}>
                 <VideoCameraIcon className="size-4" /> {h} · {duracao}
               </button>
             ))}
@@ -186,8 +186,8 @@ export function Agenda({ ctx }: { ctx: Ctx }) {
           <p className="text-sm">
             De {remarcar.quando} para:
           </p>
-          {(livres?.horarios ?? janelasReuniao.filter((h) => !/feriado/.test(h))).filter((h) => h !== remarcar.quando).map((h) => (
-            <button key={h} type="button" onClick={() => mudar(remarcar, 'remarcar', h)} className="bg-sunken cursor-pointer rounded-md px-3 py-2 text-left text-sm">
+          {(livres?.horarios ?? janelasReuniao.filter((h) => !/feriado/.test(h))).filter((h) => h !== remarcar.quando).map((h, i) => (
+            <button key={`${i}-${h}`} type="button" onClick={() => mudar(remarcar, 'remarcar', h)} className="bg-sunken cursor-pointer rounded-md px-3 py-2 text-left text-sm">
               {h}
             </button>
           ))}

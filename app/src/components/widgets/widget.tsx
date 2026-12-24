@@ -94,6 +94,7 @@ function useTransbordo(corpo: React.RefObject<HTMLDivElement | null>, ativo: boo
       for (const lista of el.querySelectorAll<HTMLElement>('ul, ol, tbody, [role="table"]')) {
         const filhos = [...lista.children].filter((f) => !f.hasAttribute('data-cabecalho') && !f.hasAttribute('data-estado-vazio'))
         const mais = filhos.map((f) => /^\s*e mais ([\d.]+)/i.exec(f.textContent ?? '')).find(Boolean)
+        // numero: contagem que a própria lista escreveu
         const total = Number(lista.dataset.total) || (mais ? filhos.length - 1 + Number(mais[1].replace(/\./g, '')) : filhos.length)
         n = Math.max(n, total)
       }

@@ -2,7 +2,7 @@
 // documentos, pedidos C2-02 e C2-14, conversa, assinatura, financeiro, empresa, avisos, aprovação no escritório).
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e `node scripts/s10-app-cliente.cjs <pasta-das-capturas>`;
 // URL_APP=http://localhost:6200/ muda o endereço, como nos outros testes.
-const { chromium } = require('playwright');
+const { chromium } = require('./lib/navegador.cjs');
 (async () => {
   const out = process.argv[2] || '/tmp'; const b = await chromium.launch(); const errs = []; let falhas = 0;
   const p = await b.newPage({ viewport: { width: 1440, height: 900 } });

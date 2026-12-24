@@ -5,7 +5,9 @@
 //   - a primeira gravação de um estado de tela não leva as seguintes;
 //   - a mesma coisa mudada duas vezes: recusa, e nada volta pela metade;
 //   - item excluído depois não ressuscita; ordem trocada volta;
-//   - tempo interno nunca fica faturável, venha de que tela vier.
+//   - tempo interno nunca fica faturável, venha de que tela vier;
+//   - a semente nova chega a quem já tem o banco guardado, sem tocar no que a pessoa fez; e a semente que mudou sem subir a
+//     versão é acusada pela digital (lib/digital-semente.json; `--digital` grava a de agora).
 // Uso: node scripts/nucleo-desfazer.cjs
 const path = require('path')
 
@@ -453,6 +455,41 @@ const dito = duas.desfazer()
     const doNovo = repos.tarefas.obter(tz.id).titulo
     const rVelho = dizer(velho.desfazer)
     ok(/recarregados depois disto/.test(rVelho) && repos.tarefas.obter(tz.id).titulo === doNovo, `restaurar e desfazer o de antes: recusa ("${rVelho}")`)
+
+    // Num bloco: os nomes daqui não são os de cima.
+    {
+      // A versão da semente: o banco guardado antes dela recebe só o que mudou.
+      const { VERSAO_SEMENTE, atualizarSemente } = await vite.ssrLoadModule('/src/nucleo/semente/versao.ts')
+      const { adaptadorLocal } = await vite.ssrLoadModule('/src/nucleo/banco/navegador.ts')
+      const atual = escritorioDeExemplo('esc-andrade').semente()
+      const antiga = structuredClone(atual)
+      antiga.registro_tela = antiga.registro_tela.filter((r) => r.id !== 's03:fiscal:c7')
+      antiga.evento = antiga.evento.filter((r) => r.id !== 'ev-s03-conf-c7')
+      antiga.mensagem_integrante.find((r) => r.id === 'd1').extras = { velho: true }
+      Object.assign(antiga.notificacao.find((r) => r.id === 'av4'), { titulo: 'Escrito pela pessoa', atualizado_em: '2026-12-01T10:00:00.000Z' })
+      antiga.cobranca = antiga.cobranca.filter((r) => r.id !== 'cb-c5-10')
+      antiga.tarefa = antiga.tarefa.slice(1)
+      const f2 = atualizarSemente(antiga, atual, 1)
+      const de = (f, t, x) => f[t].find((r) => r.id === x)
+      ok(de(f2, 'registro_tela', 's03:fiscal:c7') && de(f2, 'evento', 'ev-s03-conf-c7') && !de(f2, 'mensagem_integrante', 'd1').extras.velho, 'semente nova: o cliente conferido, o histórico dele e a terceira decisão chegam ao banco guardado')
+      ok(de(f2, 'notificacao', 'av4').titulo === 'Escrito pela pessoa' && !de(f2, 'cobranca', 'cb-c5-10') && f2.tarefa.length === antiga.tarefa.length, 'semente nova: o que a pessoa mudou fica, e o que ela apagou não volta')
+      const mexido = { ...antiga, registro_tela: [...antiga.registro_tela, { ...de(atual, 'registro_tela', 's03:fiscal:c7'), valor: { da: 'pessoa' } }] }
+      const f3 = atualizarSemente(mexido, atual, 1)
+      ok(de(f3, 'registro_tela', 's03:fiscal:c7').valor.da === 'pessoa' && !de(f3, 'evento', 'ev-s03-conf-c7'), 'semente nova: se a pessoa já mexeu no Fiscal do Café Central, fica o dela, sem histórico inventado')
+      const local = adaptadorLocal()
+      await local.substituir('esc-versao', antiga)
+      ok((await local.semente.versao('esc-versao')) === 1, 'banco guardado antes de haver versão conta como a primeira')
+      await local.semente.marcar('esc-versao', VERSAO_SEMENTE)
+      ok((await local.semente.versao('esc-versao')) === VERSAO_SEMENTE, 'atualizado uma vez, a versão fica guardada')
+
+      // A digital: tira os horários do relógio (que mudam a cada geração) e resume cada escritório de exemplo.
+      const fs = require('fs')
+      const arquivo = path.join(__dirname, 'lib', 'digital-semente.json')
+      const semRelogio = (x) => JSON.stringify(x).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T').replace(/"(?:seg|inicioEm|passo|progresso)":-?[\d.]+/g, '')
+      const digital = { versao: VERSAO_SEMENTE, resumo: Object.fromEntries(['esc-andrade', 'esc-horizonte'].map((e) => [e, require('crypto').createHash('sha256').update(semRelogio(escritorioDeExemplo(e).semente())).digest('hex').slice(0, 16)])) }
+      if (process.argv.includes('--digital')) fs.writeFileSync(arquivo, `${JSON.stringify(digital, null, 2)}\n`)
+      ok(igual(digital, JSON.parse(fs.readFileSync(arquivo, 'utf8'))), 'a semente é a da versão declarada (mudou? suba VERSAO_SEMENTE, descreva em semente/versao.ts e rode com --digital)')
+    }
   } catch (e) {
     ok(false, e.stack)
   } finally {

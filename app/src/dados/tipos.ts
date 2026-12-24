@@ -11,7 +11,7 @@ export interface Cliente {
   nome: string
   documento: string
   regime: 'Simples Nacional' | 'Lucro Presumido' | 'Lucro Real' | 'MEI' | 'Pessoa física'
-  situacao?: 'ativo' | 'implantacao' | 'saida'
+  situacao?: 'proposta' | 'ativo' | 'implantacao' | 'saida' | 'encerrado'
   /** Serviços contratados (estado por serviço, 10 F5). Sem o campo: só o contábil. */
   servicos?: ('contabil' | 'bpo')[]
 }

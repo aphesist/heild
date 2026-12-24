@@ -7,7 +7,7 @@ export function fotografiaVazia(): Fotografia {
 }
 
 const prefixo = 'heild:banco'
-const chave = (escritorioId: Id, tabela: NomeTabela | '_semeado') => `${prefixo}:${escritorioId}:${tabela}`
+const chave = (escritorioId: Id, tabela: NomeTabela | '_semeado' | '_semente') => `${prefixo}:${escritorioId}:${tabela}`
 
 /** localStorage: uma chave por tabela de cada escritório. Síncrono por baixo, então carrega sem espera perceptível. */
 export function adaptadorLocal(): Adaptador {
@@ -44,6 +44,11 @@ export function adaptadorLocal(): Adaptador {
     async substituir(escritorioId, foto) {
       for (const t of nomesTabelas) gravarTabela(escritorioId, t, foto)
       ls().setItem(chave(escritorioId, '_semeado'), new Date().toISOString())
+    },
+    semente: {
+      // Banco guardado antes de haver versão: é a primeira.
+      versao: async (escritorioId) => Number(ls().getItem(chave(escritorioId, '_semente')) ?? 1), // numero: gravado por nós
+      marcar: async (escritorioId, versao) => ls().setItem(chave(escritorioId, '_semente'), String(versao)),
     },
     async esquecer(escritorioId) {
       const s = ls()
@@ -98,9 +103,13 @@ export function adaptadorIndexedDb(): Adaptador {
         l.put(new Date().toISOString(), chave(escritorioId, '_semeado'))
       })
     },
+    semente: {
+      versao: async (escritorioId) => (await transacao<number>('readonly', (l) => l.get(chave(escritorioId, '_semente')))) ?? 1,
+      marcar: async (escritorioId, versao) => void (await transacao('readwrite', (l) => void l.put(versao, chave(escritorioId, '_semente')))),
+    },
     async esquecer(escritorioId) {
       await transacao('readwrite', (l) => {
-        for (const t of [...nomesTabelas, '_semeado' as const]) l.delete(chave(escritorioId, t))
+        for (const t of [...nomesTabelas, '_semeado' as const, '_semente' as const]) l.delete(chave(escritorioId, t))
       })
     },
   }

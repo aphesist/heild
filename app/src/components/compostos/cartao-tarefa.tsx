@@ -8,6 +8,7 @@ import type { Responsavel, Tarefa } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { rotuloStatus } from './rotulos'
+import { comMilhar } from '@/lib/plural'
 
 export function StatusTarefaBadge({ tarefa }: { tarefa: Tarefa }) {
   if (tarefa.status === 'cancelada')
@@ -26,7 +27,7 @@ export function StatusTarefaBadge({ tarefa }: { tarefa: Tarefa }) {
     return (
       <Badge variant="destaque">
         <ClockIcon /> {rotuloStatus.aguardando_cliente}
-        {tarefa.diasAguardando ? ` (${tarefa.diasAguardando} d)` : ''}
+        {tarefa.diasAguardando ? ` (${comMilhar(tarefa.diasAguardando)} d)` : ''}
       </Badge>
     )
   if (tarefa.status === 'aguardando_terceiro')

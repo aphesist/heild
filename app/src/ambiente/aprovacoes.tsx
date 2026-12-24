@@ -211,11 +211,11 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
         </p>
         {setores.length > 1 && (
           <AreaRolagem eixo="x" role="radiogroup" aria-label="Setor" className="-mx-4 flex gap-1.5 px-4 [scrollbar-width:none]">
-            {([null, ...setores] as (SetorIntegrante | null)[]).map((s) => {
+            {([null, ...setores] as (SetorIntegrante | null)[]).map((s, k) => {
               const n = s ? doCliente.filter((i) => i.setor === s).length : doCliente.length
               const ativo = setorAtivo === s
               return (
-                <button key={s ?? 'todos'} type="button" role="radio" aria-checked={ativo} onClick={() => onFiltro({ ...filtro, cartao: undefined, setor: s ?? undefined })} className={cn('shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors', ativo ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised')}>
+                <button key={`${k}-${s ?? 'todos'}`} type="button" role="radio" aria-checked={ativo} onClick={() => onFiltro({ ...filtro, cartao: undefined, setor: s ?? undefined })} className={cn('shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors', ativo ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised')}>
                   {s ? rotuloSetorCurto[s] : 'Todos'} <span className="tabular-nums opacity-70">{n}</span>
                 </button>
               )

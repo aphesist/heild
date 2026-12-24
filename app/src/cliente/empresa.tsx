@@ -74,7 +74,7 @@ function Dados({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
     ['Razão social', cliente?.nome ?? ctx.clienteNome],
     ['CNPJ / CPF', cliente?.documento ?? '—'],
     ['Regime', cliente?.regime ?? '—'],
-    ['Situação', cliente?.situacao === 'implantacao' ? 'em implantação' : cliente?.situacao === 'saida' ? 'em saída' : 'ativa'],
+    ['Situação', cliente?.situacao === 'implantacao' ? 'em implantação' : cliente?.situacao === 'saida' ? 'em saída' : cliente?.situacao === 'encerrado' ? 'encerrada' : cliente?.situacao === 'proposta' ? 'em proposta' : 'ativa'],
     ['UF', perfil?.uf ?? '—'],
     ['Serviços contratados', (perfil?.servicos_contratados ?? ['contabil']).map((x) => (x === 'contabil' ? 'contabilidade' : x === 'bpo' ? 'BPO financeiro' : x)).join(', ')],
     ['Perfil vigente desde', perfil?.vigente_de?.split('-').reverse().join('/') ?? '—'],
@@ -156,10 +156,10 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
     <div className="flex flex-col gap-4">
       <TituloTela voltar={voltar}>Pessoas e papéis</TituloTela>
       <Bloco titulo="Quem tem contato com o escritório">
-        {contatos.map((c) => {
+        {contatos.map((c, i) => {
           const s = extras.saidas[c.nome]
           return (
-            <div key={c.nome} className="flex items-center gap-2 text-sm">
+            <div key={`${i}-${c.nome}`} className="flex items-center gap-2 text-sm">
               <span className="min-w-0 flex-1">
                 <span className="block">
                   {c.nome}
@@ -262,8 +262,8 @@ function RevisaoAnual({ ctx }: { ctx: Ctx }) {
   return (
     <Bloco titulo="Revisão anual de acessos" acao={<Selo tom="atencao">1 minuto</Selo>}>
       <p className="text-sm">Estas pessoas ainda trabalham com vocês?</p>
-      {contatos.map((c) => (
-        <div key={c.nome} className="flex items-center gap-2 text-sm">
+      {contatos.map((c, i) => (
+        <div key={`${i}-${c.nome}`} className="flex items-center gap-2 text-sm">
           <span className="min-w-0 flex-1">
             {c.nome} <span className="text-muted-foreground text-xs">· {c.papel}</span>
           </span>
@@ -491,9 +491,9 @@ function Procuracoes({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
     <div className="flex flex-col gap-4">
       <TituloTela voltar={voltar}>Procurações</TituloTela>
       <p className="text-muted-foreground text-xs">O que o escritório pode fazer por você em cada órgão, com a validade. Serve também para revogar tudo se um dia vocês saírem.</p>
-      {lista.map((p) => (
+      {lista.map((p, i) => (
         <Bloco
-          key={p.orgao}
+          key={`${i}-${p.orgao}`}
           titulo={p.orgao}
           acao={<Selo tom={p.situacao === 'ativa' ? 'ok' : p.situacao === 'vence_em_breve' ? 'atencao' : p.situacao === 'vencida' ? 'erro' : 'neutro'}>{p.situacao === 'vence_em_breve' ? 'vence em breve' : p.situacao}</Selo>}
         >
@@ -521,7 +521,7 @@ function Procuracoes({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
         <Folha titulo={passos} onFechar={() => setPassos(null)}>
           <ol className="flex flex-col gap-2 text-sm">
             {def.passos?.map((x, i) => (
-              <li key={x} className="flex gap-2">
+              <li key={`${i}-${x}`} className="flex gap-2">
                 <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">{i + 1}</span>
                 {x}
               </li>
@@ -652,8 +652,8 @@ function Acessos({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
         />
       </Bloco>
       <Bloco titulo="Histórico de entradas">
-        {historicoEntradas.map((h) => (
-          <Linha key={h.quando} titulo={`${h.quando} · ${h.aparelho}`} apoio={`${h.local} · ${h.forma}`} />
+        {historicoEntradas.map((h, i) => (
+          <Linha key={`${i}-${h.quando}`} titulo={`${h.quando} · ${h.aparelho}`} apoio={`${h.local} · ${h.forma}`} />
         ))}
       </Bloco>
       {ctx.areas.includes('societario') && (
@@ -665,8 +665,8 @@ function Acessos({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
           ].map(([q, s, por]) => (
             <Linha key={q} titulo={`${q} · ${s}`} apoio={por === 'escritório' ? 'pelo escritório' : 'automático'} />
           ))}
-          {acessosLinks.map((a) => (
-            <Linha key={a.quando + a.nome} titulo={`${a.quando} · link de ${a.nome}`} apoio={`aberto por ${a.para} · IP ${a.ip}`} />
+          {acessosLinks.map((a, i) => (
+            <Linha key={`${i}-${a.quando + a.nome}`} titulo={`${a.quando} · link de ${a.nome}`} apoio={`aberto por ${a.para} · IP ${a.ip}`} />
           ))}
         </Bloco>
       )}
@@ -734,8 +734,8 @@ function PreferenciasAviso({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
       <Bloco titulo="Por onde chega cada aviso">
         <div className="grid grid-cols-[1fr_repeat(3,auto)] items-center gap-x-2 gap-y-1.5 text-sm">
           <span />
-          {canais.map(([, r]) => (
-            <span key={r} className="text-muted-foreground text-center text-xs">
+          {canais.map(([, r], i) => (
+            <span key={`${i}-${r}`} className="text-muted-foreground text-center text-xs">
               {r}
             </span>
           ))}

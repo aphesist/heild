@@ -235,8 +235,8 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
         <AreaRolagem eixo="x">
         {visao === 'mes' ? (
           <div className="grid grid-cols-7 gap-1" role="grid" aria-label={titulo}>
-            {nomesDia.slice(1).concat('dom').map((n) => (
-              <div key={n} className="text-muted-foreground px-1 text-xs">
+            {nomesDia.slice(1).concat('dom').map((n, i) => (
+              <div key={`${i}-${n}`} className="text-muted-foreground px-1 text-xs">
                 {n}
               </div>
             ))}

@@ -12,7 +12,7 @@ const rotasDeDataContratantes = ['visao', 'carteira', 'fila', 'rotinas', 'aprova
 module.exports = { rotasDeData, rotasDeDataContratantes }
 
 if (require.main === module) {
-  const { chromium } = require('playwright')
+  const { chromium } = require('./navegador.cjs')
   const { entrar, espera } = require('./entrar.cjs')
   const base = process.env.URL_APP || 'http://localhost:6100/'
   const DIAS = ['2026-11-18T10:00:00-03:00', '2027-06-15T10:00:00-03:00']

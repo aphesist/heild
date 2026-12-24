@@ -55,6 +55,21 @@ export const acusa = [
   `${n}`.replace('.', ','), // acusa
   Number(nome.replace(/\./g, '').replace(',', '.')), // acusa
   Number(nome.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')), // acusa
+  Number(nome.replace(',', '.')), // acusa
+  Number(nome), // acusa
+  Number(nome.trim() || 0), // acusa
+  parseFloat(nome), // acusa
+  Number.parseFloat(nome), // acusa
+  parseInt(nome, 10), // acusa
+  +nome, // acusa
+  +nome.replace(',', '.'), // acusa
+  Number(nome.replaceAll('.', '').replaceAll(',', '.')), // acusa
+  Number(nome.split('.').join('').split(',').join('.')), // acusa
+  Number(nome.split(',').join('.')), // acusa
+  Number(nome.replace(/[^\d,]/g, '').replace(',', '.')), // acusa
+  Number(`${nome}`), // acusa
+  item.valor.toString(), // acusa
+  `${item.valor}`, // acusa
   String(item.valor), // acusa
   String(item.valor_padrao ?? 0), // acusa
 ]
@@ -68,8 +83,23 @@ export const passa = [
   lerNumero(nome), // passa
   paraCampo(item.valor), // passa
   String(item.versao), // passa
-  Number(nome.replace(',', '.')), // passa
   nome.replace(/\./g, ''), // passa
+  Number(nome.slice(0, 4)), // passa
+  +nome.slice(0, 2), // passa
+  Number(nome.match(/\d+/)?.[0]), // passa
+  Number(nome.split('/')[0]), // passa
+  <input type="number" />, // acusa
+  <input type="text" inputMode="decimal" />, // passa
+  parseInt(nome, 16), // passa
+  Number(/(\d+)/.exec(nome)?.[1]), // passa
+  parseFloat(getComputedStyle(document.body).fontSize), // passa
+  <input type="range" onChange={(e) => Number(e.target.value)} />, // passa
+  <input onChange={(e) => Number(e.target.value)} />, // acusa
+  Number(n), // passa
+  +n, // passa
+  Number(nome), // numero: id gravado por nós // passa
+  item.versao.toString(), // passa
+  `${item.versao}`, // passa
   `${nome}%`, // passa
   <p>{comMilhar(n)} {unidade}</p>, // passa
   `${n} ${nome}`, // passa
@@ -79,6 +109,10 @@ export const passa = [
   <p>50%</p>, // passa
   <p style={{ width: `${n}%` }} />, // passa
   <svg><rect width={`${n}%`} /></svg>, // passa
+  `vencida há ${n} d`, // acusa
+  `(${n} d)`, // acusa
+  `vencida há ${comMilhar(n)} d`, // passa
+  `${n} de 12`, // passa
   { width: `${n}%` }, // passa
   `calc(${n}% - 1px)`, // passa
   `M${n} 0 h ${n} v 4`, // passa

@@ -8,7 +8,7 @@
 // tarefa se precisar). Um grupo com arquivo próprio em lib/ exporta `rotasDeData` e entra com `require`.
 const fs = require('fs')
 const path = require('path')
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar, espera } = require('./lib/entrar.cjs')
 const { abas } = require('./lib/rotas-qa.cjs')
 const base = process.env.URL_APP || 'http://localhost:6300/'

@@ -4,7 +4,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { BotaoAcoes, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import type { Lancamento } from '@/nucleo/modelo/financeiro'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
@@ -13,9 +13,7 @@ import { ConectarConta } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin, useTitularEscritorio } from './dados'
 import { dataCurta, diasEntre, HOJE } from './dominio'
 import { SeloTitular } from './pecas'
-import { lerNumero, paraCampo } from '@/lib/numeros'
 
-const numero = (s: string) => lerNumero(s) || 0
 
 /**
  * S07-T05 · Financeiro › Conciliação (FIN-004; 09, 6.2): o extrato chega pelo
@@ -361,7 +359,7 @@ function Regras({ fin, pode }: { fin: Fin; pode: boolean }) {
 /** S07-A31 · Ajuste manual: vira cartão; o lançamento original não muda (o ajuste é outro lançamento). */
 function Ajuste({ fin, l, onFechar }: { fin: Fin; l: Lancamento; onFechar: () => void }) {
   const integrante = useIntegranteFin()
-  const [valor, setValor] = useState(paraCampo(-l.valor))
+  const [valor, setValor] = useState<number | null>(-l.valor)
   const [categoria, setCategoria] = useState(l.sugestao ?? 'Tarifas bancárias')
   const [motivo, setMotivo] = useState('')
   return (
@@ -371,19 +369,20 @@ function Ajuste({ fin, l, onFechar }: { fin: Fin; l: Lancamento; onFechar: () =>
       titulo="Ajuste manual"
       descricao={`${l.descricao_extrato} · ${brl(l.valor, true)}. O lançamento do banco é imutável: o ajuste entra como outro lançamento, ligado a ele, depois do cartão aprovado.`}
       acao="Preparar o cartão"
-      acaoDesabilitada={!motivo.trim()}
+      acaoDesabilitada={!motivo.trim() || !valor}
       onAcao={() => {
-        integrante.pedirCartao({ id: `ajuste-${l.id}`, acao: { tipo: 'ajuste_conciliacao', lancamento_id: l.id, valor: numero(valor), categoria, motivo: motivo.trim() }, resumo: `Ajuste manual em ${l.descricao_extrato}`, argumentos: [{ rotulo: 'Ajuste', valor: brl(numero(valor), true) }, { rotulo: 'Categoria', valor: categoria }, { rotulo: 'Motivo', valor: motivo.trim() }], texto: 'Preparei o ajuste que você pediu; o lançamento do banco fica como veio e o ajuste entra ligado a ele.', aba: 'conciliacao', alcada: 'gestor', ferramenta: 'conciliacao.ajustar' })
+        if (!valor) return
+        integrante.pedirCartao({ id: `ajuste-${l.id}`, acao: { tipo: 'ajuste_conciliacao', lancamento_id: l.id, valor, categoria, motivo: motivo.trim() }, resumo: `Ajuste manual em ${l.descricao_extrato}`, argumentos: [{ rotulo: 'Ajuste', valor: brl(valor, true) }, { rotulo: 'Categoria', valor: categoria }, { rotulo: 'Motivo', valor: motivo.trim() }], texto: 'Preparei o ajuste que você pediu; o lançamento do banco fica como veio e o ajuste entra ligado a ele.', aba: 'conciliacao', alcada: 'gestor', ferramenta: 'conciliacao.ajustar' })
         onFechar()
       }}
     >
-      <Campo rotulo="Valor do ajuste (R$, com sinal)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+      <Campo rotulo="Valor do ajuste (R$, com sinal)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-99_999_999_999.99} nome="Ajuste" valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Categoria">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((c) => c.ativa).map((c) => ({ valor: c.nome, rotulo: c.nome }))} />}</Campo>
       <Campo rotulo="Motivo" ajuda="Ajuste exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: juros recebidos a mais na baixa" />}</Campo>
       <p className="text-muted-foreground flex items-center gap-1 text-xs">
         <PencilSimpleIcon className="size-3" /> O mês fechado não aceita ajuste retroativo: reabra com motivo.
       </p>
-      <Falta itens={[!motivo.trim() && 'o motivo']} />
+      <Falta itens={[!valor && 'o valor do ajuste', !motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }

@@ -129,11 +129,11 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
             {/* Um pagamento só no mês; os serviços em linhas e a nota de cada um (decisão de 8/11/2026). */}
             {f.linhas && (
               <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
-                {f.linhas.map((l) => {
+                {f.linhas.map((l, i) => {
                   const nota = f.notas?.find((n) => n.servicos.includes(l.servico))
                   const pausada = contestada && contestada.motivo.toLowerCase().includes(l.servico.split(' ')[0].toLowerCase())
                   return (
-                    <li key={l.servico} className="flex gap-2">
+                    <li key={`${i}-${l.servico}`} className="flex gap-2">
                       <span className="min-w-0 flex-1">
                         {l.servico}
                         {nota && <SemQuebra>{` · NFS-e ${nota.numero}`}</SemQuebra>}

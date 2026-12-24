@@ -7,7 +7,7 @@
 // celular de 390 px; tema escuro, Condesp e Requinte. Termina restaurando a demonstração.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s08c-aprovacoes.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

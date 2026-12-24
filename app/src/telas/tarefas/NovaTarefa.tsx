@@ -132,8 +132,8 @@ export function NovaTarefa({ p, onFechar, onCriada }: { p: PedidoNovaTarefa; onF
         {() => (
           <div className="flex flex-col gap-1">
             <ul className="flex flex-col gap-0.5 text-sm">
-              {molde.map((i) => (
-                <li key={i.item} className="text-muted-foreground">
+              {molde.map((i, k) => (
+                <li key={`${k}-${i.item}`} className="text-muted-foreground">
                   ☐ {i.item}
                   {i.obrigatorio ? ' · obrigatório' : ''}
                 </li>

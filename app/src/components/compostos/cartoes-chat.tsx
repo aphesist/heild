@@ -115,7 +115,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
       {args.length > 0 && (
         <dl className="bg-muted/60 grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
           {args.map((a, i) => (
-            <div key={a.rotulo} className="contents">
+            <div key={`${i}-${a.rotulo}`} className="contents">
               <dt className="text-muted-foreground min-w-0 break-words">{a.rotulo}</dt>
               <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>

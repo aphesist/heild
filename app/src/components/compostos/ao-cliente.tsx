@@ -37,8 +37,8 @@ export function OQueClienteRecebe({ envio, className }: { envio: AoCliente; clas
             </span>
           )}
           {envio.texto && <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{negritoWhatsApp(envio.texto)}</span>}
-          {envio.anexos?.map((a) => (
-            <span key={a.nome} data-anexo-envio className="flex min-w-0 items-start gap-1.5 text-xs">
+          {envio.anexos?.map((a, i) => (
+            <span key={`${i}-${a.nome}`} data-anexo-envio className="flex min-w-0 items-start gap-1.5 text-xs">
               <PaperclipIcon className="mt-px size-3.5 shrink-0" aria-label="Anexo" />
               <span className="min-w-0 wrap-anywhere">
                 {a.nome} · {a.tipo}

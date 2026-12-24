@@ -2,7 +2,7 @@
 // própria, quem devia entrar; faz a ação pela tela e confere que mudou exatamente isso, nem um a mais.
 //
 // Uso: URL_APP=http://localhost:6100/ node scripts/prova-lotes.cjs [caso…]
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 
 const base = process.env.URL_APP || 'http://localhost:6100/'
@@ -111,6 +111,52 @@ const casos = {
     await p.keyboard.press('Escape')
     await espera()
     ok(/transmitida/.test(await linha('Café Central').innerText()) && !/transmitida/.test(await linha('Loja Bela Vista').innerText()) && !/transmitida/.test(await linha('Padaria').innerText()), 'Fiscal: aprovar transmite só quem estava pronto')
+  },
+
+  async pgdas({ p, espera, ir, widget, tabela, preparar, ate }) {
+    // O cartão espera, e o mês anda: outro cartão transmite, o conector cai. Quem aprova confere de novo, pelos dois caminhos.
+    const estado = async () => (await tabela('registro_tela')).find((r) => r.id === 's03:fiscal:c7')?.valor
+    const recibos = async () => Object.values((await estado())?.transmitidas ?? {}).map((x) => x.recibo)
+    const partida = await tabela('registro_tela')
+    const aprovarO = async (resumo) => {
+      await p.evaluate(() => (location.hash = '#/painel/fiscal?cliente=todos&aprovacoes=todas'))
+      await espera(1200)
+      await p.locator('[id^="aprovacao-"]').filter({ hasText: resumo }).first().getByRole('button', { name: /^Aprovar/ }).first().click({ timeout: 8000 })
+    }
+    const dizNaTela = (re) => ate(async () => re.test(await p.evaluate(() => document.body.innerText)), 5000)
+    const pedirOsDois = async () => {
+      // O que cada cartão carrega fica: sem isso o cartão velho, ainda na lista, não teria o que fazer.
+      await preparar('registro_tela', (ls, antes) => [...antes, ...ls.filter((l) => l.id.startsWith('s03:cartao:') && !antes.some((a) => a.id === l.id))], partida)
+      // O lote primeiro: com o cartão do cliente esperando, a carteira já não o oferece no lote.
+      await ir('#/painel/fiscal?cliente=todos')
+      await widget('Visão do integrante').getByRole('button', { name: /Transmitir em lote/ }).click()
+      await espera(900)
+      await ir('#/painel/fiscal?cliente=c7')
+      await p.locator('li', { hasText: 'PGDAS-D' }).getByRole('button', { name: 'Transmitir', exact: true }).first().click()
+      await espera(900)
+    }
+    const doLote = /Transmitir PGDAS-D 10\/2026 de 1 cliente/
+    const doCliente = /Transmitir PGDAS-D 10\/2026 · Café/
+    for (const [primeiro, segundo, nome] of [[doLote, doCliente, 'lote e depois o cartão do cliente'], [doCliente, doLote, 'cartão do cliente e depois o lote']]) {
+      await pedirOsDois()
+      await aprovarO(primeiro)
+      await ate(async () => (await recibos()).length === 1)
+      const um = await recibos()
+      await p.keyboard.press('Escape')
+      await espera(6500) // o aviso da primeira transmissão sai da tela
+      await aprovarO(segundo)
+      const disse = await dizNaTela(/já transmitida, recibo/)
+      ok(um.length === 1 && disse && iguais(await recibos(), um), `PGDAS-D: ${nome}: o segundo não transmite de novo, diz o recibo e não troca (${um[0]})`)
+      await p.keyboard.press('Escape')
+    }
+    for (const [resumo, nome] of [[doLote, 'o lote'], [doCliente, 'o cartão do cliente']]) {
+      await pedirOsDois()
+      await preparar('registro_tela', (ls) => [...ls.filter((l) => l.id !== 's09:conectores:estado'), { id: 's09:conectores:estado', escritorio_id: 'esc-andrade', criado_em: '2026-11-18T08:00:00.000Z', atualizado_em: '2026-11-18T08:00:00.000Z', valor: { integra_contador: { estado: 'desconectado' } } }])
+      await aprovarO(resumo)
+      const disse = await dizNaTela(/(?:Nada foi transmitido|não foi transmitido): [^\n]*Integra Contador/)
+      ok(disse && !(await recibos()).length, `PGDAS-D: o conector caiu depois do pedido: ${nome} não transmite e diz por quê`)
+      await p.keyboard.press('Escape')
+    }
   },
 
   async aprovacoes({ p, espera, tabela, abrirCentral }) {
@@ -309,6 +355,11 @@ const casos = {
     await ir('#/painel/notas?cliente=todos')
     const w = p.locator('article').filter({ has: p.getByRole('button', { name: /^Forçar captura em lote/ }) }).first()
     const parados = await w.locator('tr', { hasText: /parada há|sem configuração/ }).evaluateAll((xs) => xs.map((x) => x.querySelector('input')?.getAttribute('aria-label')))
+    // Marcado à mão, quem está parado não conta no botão.
+    await w.getByRole('checkbox', { name: parados[0], exact: true }).check()
+    const doBotao = w.getByRole('button', { name: /^Forçar captura em lote/ })
+    ok(/em lote$/.test((await doBotao.innerText()).trim()) && (await doBotao.isDisabled()) && /1 marcado fica de fora/.test(await w.innerText()), 'Captura: marcar à mão quem está parado não entra no número do botão')
+    await w.getByRole('checkbox', { name: parados[0], exact: true }).uncheck()
     const total = await w.locator('input[type=checkbox]').count()
     await w.getByRole('button', { name: 'Marcar todos' }).click()
     const marcados = await w.locator('input[type=checkbox]:checked').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))
@@ -361,10 +412,10 @@ const casos = {
     ok(saem.length > 0 && iguais(foram, saem), `Gestão: férias repassam as ${saem.length} abertas e nenhuma concluída`)
   },
 
-  async processos({ p, ir, tabela, espera, preparar }) {
+  async processos({ p, ir, tabela, espera, preparar, ate }) {
     await ir('#/painel/gestao')
     // O relatório do mês é da Metalúrgica e da Rota Sul; a Rota Sul está de saída.
-    await preparar('cliente', (ls) => ls.map((c) => (c.id === 'c5' ? { ...c, estado_ciclo: 'saida' } : c)))
+    await preparar('cliente', (ls) => ls.map((c) => (c.id === 'c5' ? { ...c, estado_ciclo: 'em_saida' } : c)))
     const linha = p.locator('li').filter({ has: p.getByRole('button', { name: 'Gerar agora' }) }).filter({ hasText: 'Relatório gerencial do mês' }).first()
     const doProcesso = async () => (await tabela('tarefa')).filter((t) => t.extras?.processo_id === 'pr1').map((t) => t.cliente_id)
     await linha.getByRole('button', { name: 'Gerar agora' }).click()
@@ -373,12 +424,31 @@ const casos = {
     await linha.getByRole('button', { name: 'Gerar agora' }).click()
     await espera(700)
     ok(iguais(await doProcesso(), ['c1']), 'Processos: gerar de novo não repete a tarefa de quem já tem')
+    // Entregue no dia 5, "Gerar agora" no dia 6 não cria a segunda do mês. A cancelada, sim, pode voltar.
+    await preparar('tarefa', (ls) => ls.map((x) => (x.extras?.processo_id === 'pr1' ? { ...x, status: 'concluida' } : x)))
+    await linha.getByRole('button', { name: 'Gerar agora' }).click()
+    ok(await ate(async () => /quem participa já tem a tarefa deste mês/.test(await p.evaluate(() => document.body.innerText)), 4000), 'Processos: a tela diz que a tarefa do mês já existe')
+    ok(iguais(await doProcesso(), ['c1']), 'Processos: a tarefa concluída não é recriada')
+    await preparar('tarefa', (ls) => ls.map((x) => (x.extras?.processo_id === 'pr1' ? { ...x, status: 'cancelada' } : x)))
+    await linha.getByRole('button', { name: 'Gerar agora' }).click()
+    await espera(700)
+    ok(iguais(await doProcesso(), ['c1', 'c1']), 'Processos: a cancelada pode ser gerada de novo')
+    await preparar('cliente', (ls) => ls.map((c) => (c.id === 'c1' ? { ...c, estado_ciclo: 'encerrado' } : c)))
+    await linha.getByRole('button', { name: 'Gerar agora' }).click()
+    ok(await ate(async () => /nenhum dos clientes que participam está ativo/.test(await p.evaluate(() => document.body.innerText)), 4000), 'Processos: sem ninguém ativo, a tela diz isso, e não que “já tem a tarefa”')
   },
 
   async avisos({ p, ir }) {
     await ir('#/inicio/visao')
     const w = p.locator('article[aria-label^="Avisos do time"]').first()
-    ok((await w.getByText(/pede decisão/).count()) === 2 && (await w.getByText(/45\+45 ou 90 dias\?/).count()) > 0 && !(await w.getByRole('button', { name: /^Decidir em lote/ }).count()), 'Início: das 2 decisões do time, a que pede uma escolha (“45+45 ou 90 dias?”) não se aprova em lote')
+    ok((await w.getByText(/pede decisão/).count()) === 3 && (await w.getByText(/45\+45 ou 90 dias\?/).count()) > 0, 'Início: o time pede 3 decisões, uma delas com escolha (“45+45 ou 90 dias?”)')
+    await w.getByRole('button', { name: 'Decidir em lote (2)' }).click()
+    const d = p.getByRole('alertdialog').or(p.getByRole('dialog')).last()
+    const texto = await d.innerText()
+    ok(/Aprovar as 2 decisões\?/.test(texto) && /Transmitir os 14 em lote\?/.test(texto) && /Helena Andrade assinar\?/.test(texto) && !/45\+45/.test(texto), 'Início: o lote abre com as 2 de sim ou não e deixa a escolha de fora')
+    await d.getByRole('button', { name: 'Aprovar todas' }).click()
+    await p.waitForTimeout(900)
+    ok((await w.getByText(/pede decisão/).count()) === 1 && (await w.getByText(/45\+45 ou 90 dias\?/).count()) > 0 && !(await w.getByRole('button', { name: /^Decidir em lote/ }).count()), 'Início: aprovadas as 2, sobra a escolha, que se decide sozinha')
   },
 
   async raiox({ p, ir, tabela, espera }) {
@@ -400,7 +470,7 @@ const casos = {
 
   async acoes({ p, ir, tabela, espera, ate }) {
     // As ações da aba na carteira: a linha diz para quantos clientes é, e o cartão leva os mesmos.
-    const doPainel = (await tabela('cliente')).filter((c) => c.servicos_contratados.includes('contabil') && !c.arquivado_em).length
+    const doPainel = (await tabela('cliente')).filter((c) => c.servicos_contratados.includes('contabil') && !c.arquivado_em && c.estado_ciclo !== 'encerrado').length
     await ir('#/painel/societario?cliente=todos')
     const linha = p.locator('article[aria-label^="Ações"]').first().getByRole('button', { name: /Versionar perfil/ }).first()
     const diz = Number((await linha.innerText()).match(/(\d+) clientes? da carteira/)[1])
@@ -517,6 +587,160 @@ const casos = {
     await lista.getByRole('button', { name: /^Reenviar convite/ }).first().click()
     ok(await ate(async () => (await enviados()).length === antes + 1 && (await enviados()).some((t) => /reenviado/.test(t))), 'Pix Automático: reenviar é explícito e vai para um só')
   },
+
+  async segurasbpo({ p, ir, tabela, espera }) {
+    const antes = await tabela('bpo_transacao')
+    const por = (id) => antes.filter((t) => t.cliente_id === id && t.situacao === 'pendente' && !t.arquivado_em)
+    const alvo = [...new Set(antes.map((t) => t.cliente_id))].find((id) => por(id).some((t) => t.confianca === 'alta') && por(id).some((t) => t.confianca !== 'alta'))
+    const devem = por(alvo).filter((t) => t.confianca === 'alta').map((t) => t.id)
+    await ir(`#/bpo/rotinas?cliente=${alvo}`)
+    await p.getByRole('radio', { name: /^Conciliação/ }).or(p.getByRole('button', { name: /^Conciliação/ })).or(p.getByRole('tab', { name: /^Conciliação/ })).first().click()
+    await espera(500)
+    const botao = p.getByRole('button', { name: /^Aceitar as sugestões seguras/ }).first()
+    const diz = Number((await botao.innerText()).match(/\((\d+)\)/)[1])
+    await botao.click()
+    await espera(900)
+    const mudou = (await tabela('bpo_transacao')).filter((t) => t.situacao !== antes.find((a) => a.id === t.id)?.situacao).map((t) => t.id)
+    ok(devem.length > 0 && diz === devem.length && iguais(mudou, devem), `BPO: aceita as ${devem.length} seguras de ${por(alvo).length} pendentes, só deste cliente`)
+  },
+
+  async sincronizarbpo({ p, ir, tabela, ate }) {
+    const antes = await tabela('bpo_conexao_erp')
+    await ir('#/bpo/carteira?cliente=todos')
+    const botao = p.getByRole('button', { name: /^Sincronizar a carteira/ })
+    const diz = Number((await botao.innerText()).match(/\((\d+)\)/)[1])
+    await botao.click()
+    const mudou = async () => (await tabela('bpo_conexao_erp')).filter((c) => c.ultima_sincronizacao !== antes.find((a) => a.id === c.id)?.ultima_sincronizacao)
+    await ate(async () => (await mudou()).length > 0, 40000)
+    const m = await mudou()
+    ok(diz > 0 && diz < antes.length && m.length === diz && m.every((c) => c.modo === 'E1' && c.situacao !== 'credencial_vencida' && c.situacao !== 'desconectada'), `BPO: sincroniza ${m.length} de ${antes.length} ERPs, só por API e com credencial valendo`)
+  },
+
+  async lotebpo({ p, ir, tabela, espera, ate, preparar }) {
+    // Duas postas no lote desta empresa, uma só conferida e uma posta no lote de outra empresa.
+    const alvo = 'c2'
+    await preparar('bpo_conta', (ls) => {
+      const m = ls.find((c) => c.cliente_id === 'c2' && c.tipo === 'pagar')
+      const nova = (id, x) => ({ ...m, id, contraparte: `Prova ${id}`, conferido_por: 'u-lote', conferido_por_nome: 'Sandra Reis', etapa: 'em_lote', lote_id: null, ...x })
+      return [...ls, nova('pl1', { valor: 101.6 }), nova('pl2', { valor: 132.08 }), nova('pl3', { valor: 50, etapa: 'conferida' }), nova('pl4', { valor: 70, cliente_id: 'c4' })]
+    })
+    const antes = await tabela('bpo_conta')
+    const devem = antes.filter((c) => c.cliente_id === alvo && c.etapa === 'em_lote' && !c.lote_id && !c.arquivado_em).map((c) => c.id)
+    const lotes = (await tabela('bpo_lote')).map((l) => l.id)
+    await ir(`#/bpo/aprovacoes?cliente=${alvo}`)
+    await p.getByRole('button', { name: 'Montar lote e enviar ao cliente' }).first().click()
+    await espera(500)
+    const d = p.getByRole('alertdialog').or(p.getByRole('dialog')).last()
+    if (await d.count()) await d.getByRole('button', { name: /^(?:Mandar|Montar|Enviar|Confirmar)/ }).last().click()
+    const novo = async () => (await tabela('bpo_lote')).find((l) => !lotes.includes(l.id))
+    await ate(async () => !!(await novo()))
+    const l = await novo()
+    const soma = antes.filter((c) => devem.includes(c.id)).reduce((s, c) => s + Math.round(c.valor * 100), 0)
+    ok(devem.length > 0 && iguais(l?.conta_ids ?? [], devem) && Math.round(l.total * 100) === soma, `BPO: o lote de pagamento leva as ${devem.length} postas nele, com o total ao centavo; conferida fora do lote e de outro cliente não vão`)
+  },
+
+  async importarempresas({ p, ir, tabela, espera }) {
+    await ir('#/bpo/visao')
+    await p.getByRole('radio', { name: 'Contratantes' }).or(p.getByRole('button', { name: 'Contratantes' })).first().click()
+    await p.getByLabel('Contexto do BPO entre escritórios').selectOption('sb-alfa')
+    await espera(800)
+    await p.getByRole('button', { name: 'Carteira', exact: true }).or(p.getByRole('tab', { name: 'Carteira', exact: true })).or(p.getByRole('radio', { name: 'Carteira', exact: true })).first().click()
+    await espera(500)
+    const daAlfa = async () => (await tabela('subinquilino')).find((s) => s.id === 'sb-alfa').clientes_finais
+    const antes = await daAlfa()
+    await p.getByRole('button', { name: /Importar empresas/ }).first().click()
+    await espera(300)
+    const d = p.getByRole('dialog').last()
+    await d.getByRole('textbox').first().fill(['Padaria Aurora; 12.345.678/0001-95; Simples Nacional', 'Padaria Aurora de novo; 12345678000195', `Já está; ${antes[0].cnpj}`, 'Sem CNPJ; 11.111.111/0001-11', 'Oficina Leste; 98.765.432/0001-98; Lucro Presumido'].join('\n'))
+    const botao = d.getByRole('button', { name: /^Importar \d+ empresa/ })
+    const diz = Number((await botao.innerText()).match(/\d+/)[0])
+    await botao.click()
+    await espera(700)
+    const novas = (await daAlfa()).slice(antes.length).map((f) => f.nome)
+    ok(diz === 2 && iguais(novas, ['Padaria Aurora', 'Oficina Leste']), `BPO entre escritórios: importa ${novas.length} de 5 linhas (a repetida, a que já está na carteira e a de CNPJ inválido ficam de fora)`)
+  },
+
+  async importarclientes({ p, ir, tabela, espera, aprovar, preparar, ate }) {
+    await ir('#/config/escritorio')
+    await p.getByRole('button', { name: 'Rever os passos' }).click()
+    await espera(500)
+    await p.getByRole('button', { name: /4\. Importar clientes/ }).click()
+    await p.getByRole('button', { name: 'Ler e conferir' }).click()
+    await p.getByText(/^Prévia de/).first().waitFor({ timeout: 8000 })
+    const marcados = await p.getByRole('checkbox', { name: /^Incluir / }).evaluateAll((xs) => xs.filter((x) => x.checked).map((x) => x.getAttribute('aria-label').replace('Incluir ', '')))
+    const total = await p.getByRole('checkbox', { name: /^Incluir / }).count()
+    await p.getByRole('button', { name: 'Enviar para aprovação' }).click()
+    await espera(500)
+    // Enquanto o cartão espera, alguém cadastra a farmácia à mão.
+    await preparar('cliente', (ls) => [...ls, { ...ls[0], id: 'c-farmacia', nome: 'Farmácia Vida Plena Ltda', documento: '82345678000121' }])
+    const antes = (await tabela('cliente')).map((c) => c.id)
+    await p.evaluate(() => (location.hash = '#/inicio/time?integrante=i-geral'))
+    await espera(1200)
+    await p.getByRole('button', { name: /^Aprovar os/ }).last().click({ timeout: 8000 })
+    await ate(async () => (await tabela('cliente')).length > antes.length)
+    const novos = (await tabela('cliente')).filter((c) => !antes.includes(c.id))
+    ok(marcados.length > 0 && marcados.length < total && iguais(novos.map((c) => c.nome), marcados.filter((n) => !/Farmácia Vida Plena/.test(n))) && novos.every((c) => c.estado_ciclo === 'em_implantacao'), `Implantação: grava ${novos.length} dos ${marcados.length} marcados; o que foi cadastrado à mão no meio tempo não entra duas vezes`)
+  },
+
+  async folha({ p, ir, tabela, preparar, widget, aprovar, espera, ate }) {
+    const dps = async () => Object.fromEntries((await tabela('registro_tela')).filter((r) => r.valor?.variaveis).map((r) => [r.id, r.valor]))
+    await ir('#/painel/dp?cliente=c1')
+    await p.getByRole('button', { name: 'Pedir variáveis' }).first().click()
+    const w = widget('Fechamento da folha')
+    for (const nome of ['Gerar prévia', 'Enviar prévia ao cliente', 'Registrar ciência do cliente']) {
+      await w.getByRole('button', { name: nome }).click({ timeout: 40000 })
+      // Enviar abre a conversa com o rascunho; a folha segue atrás dela.
+      await espera()
+      if (nome.startsWith('Enviar')) await p.keyboard.press('Escape')
+    }
+    await espera()
+    for (let i = 1; i <= 2; i++) {
+      await w.getByRole('button', { name: 'Importar no core' }).click()
+      await ate(async () => (await tabela('cartao_aprovacao')).filter((c) => c.status === 'pendente' && /^Importar a folha/.test(c.resumo_humano ?? '')).length === i, 40000)
+    }
+    const importadas = async () => Object.entries(await dps()).filter(([, v]) => v.importada).map(([k]) => k)
+    const antes = await importadas()
+    await aprovar(/^Importar a folha/)
+    ok(!antes.length && (await importadas()).length === 1, `DP: importa a folha só deste cliente (${(await importadas()).join(', ')})`)
+    await ir('#/painel/dp?cliente=c1')
+    await aprovar(/^Importar a folha/)
+    ok(await ate(async () => /já foi importada no core/.test(await p.evaluate(() => document.body.innerText)), 5000), 'DP: o segundo cartão da mesma folha não importa de novo')
+  },
+
+  async revogar({ p, ir, tabela, espera }) {
+    const contas = await tabela('bpo_conta_bancaria')
+    const erps = await tabela('bpo_conexao_erp')
+    const alvo = erps.find((x) => x.situacao !== 'desconectada' && contas.some((c) => c.cliente_id === x.cliente_id && !c.arquivado_em)).cliente_id
+    const ficha = p.getByRole('dialog').filter({ hasText: 'Ficha BPO' }).last()
+    await ir('#/bpo/carteira?cliente=todos')
+    const nome = (await tabela('cliente')).find((c) => c.id === alvo).nome
+    await p.getByRole('button', { name: `Ver a ficha BPO de ${nome}` }).first().click()
+    await espera(800)
+    await ficha.getByRole('button', { name: 'Encerrar o BPO desta empresa' }).click()
+    await espera(300)
+    await p.getByRole('dialog').last().getByRole('textbox').last().fill('Prova do lote')
+    await p.getByRole('dialog').last().getByRole('button', { name: 'Abrir o encerramento' }).click()
+    await espera(600)
+    await ficha.getByRole('button', { name: 'Revogar em um passo' }).click()
+    await espera(300)
+    await p.getByRole('alertdialog').or(p.getByRole('dialog')).last().getByRole('button', { name: 'Revogar tudo' }).click()
+    await espera(700)
+    const foi = (await tabela('bpo_conta_bancaria')).filter((c) => c.arquivado_em && !contas.find((a) => a.id === c.id).arquivado_em).map((c) => c.id)
+    const cortados = (await tabela('bpo_conexao_erp')).filter((x) => x.situacao === 'desconectada' && erps.find((a) => a.id === x.id).situacao !== 'desconectada').map((x) => x.cliente_id)
+    ok(iguais(foi, contas.filter((c) => c.cliente_id === alvo && !c.arquivado_em).map((c) => c.id)) && iguais(cortados, [alvo]), `BPO: revoga ${foi.length} contas e o ERP de uma empresa só`)
+  },
+
+  async sessoes({ p, ir, espera }) {
+    await ir('#/inicio/visao')
+    await p.getByRole('button', { name: 'Conta', exact: true }).click()
+    await p.getByRole('button', { name: /Minha conta/ }).click()
+    await espera(500)
+    const lista = p.getByRole('dialog').last().locator('section').filter({ hasText: 'Sessões abertas' }).locator('li')
+    const antes = await lista.count()
+    await p.getByRole('button', { name: 'Encerrar as outras sessões' }).click()
+    await espera(400)
+    ok(antes > 2 && (await lista.count()) === 1 && /\(esta\)/.test(await lista.first().innerText()) && (await p.getByRole('button', { name: 'Encerrar as outras sessões' }).isDisabled()), `Minha conta: encerra as ${antes - 1} outras e fica com esta`)
+  },
 }
 
 ;(async () => {
@@ -528,7 +752,10 @@ const casos = {
     p.on('pageerror', (e) => ok(false, `${nome}: erro de página ${e.message}`))
     try {
       await entrar(p, base, { demonstracao: nome === 'aprovacoes' })
-      await caso(pecas(p))
+      const x = pecas(p)
+      // Toda carteira tem quem já saiu. Em todos os casos há um cliente encerrado, com CNPJ e serviço contábil: nenhum lote o leva.
+      await x.preparar('cliente', (ls) => (ls.some((c) => c.id === 'c-encerrado') ? ls : [...ls, { ...ls.find((c) => c.id === 'c3'), id: 'c-encerrado', codigo: '999', nome: 'Já Saiu Comércio Ltda', documento: '45.997.418/0001-53', estado_ciclo: 'encerrado' }]))
+      await caso(x)
     } catch (e) {
       ok(false, `${nome}: ${e.message.split('\n')[0]}`)
       if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/lotes-${nome}.png` })

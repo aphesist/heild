@@ -48,6 +48,7 @@ export function UsuariosTela() {
   const confirmar = useConfirmar()
   // Convites são a entidade `convite` (01, 2.4): reenviar renova os 7 dias; cancelar exclui (com desfazer).
   const convitesBanco = useTabela('convite')
+  // numero: teto do plano, gravado por nós
   const limite = Number(useTabela('assinatura').find((a) => a.dono_tipo === 'escritorio')?.limites.usuarios ?? 0)
   const convites = convitesBanco.filter((c) => c.tipo === 'usuario_escritorio' && !ehConviteDeCodigo(c) && !c.aceito_em && !c.recusado_em)
   useFimDaEspera(convitesBanco.map((c) => (c.extras as { bloqueado_ate?: string | null } | undefined)?.bloqueado_ate))

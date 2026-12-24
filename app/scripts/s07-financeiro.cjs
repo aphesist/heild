@@ -4,7 +4,7 @@
 // contratos (Horizonte), o celular de 390px e o tema escuro, e termina restaurando a demonstração.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s07-financeiro.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

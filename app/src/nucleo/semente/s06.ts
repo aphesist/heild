@@ -382,6 +382,7 @@ export function sementeS06(base: BaseS06, add: Add, escritorio: 'andrade' | 'hor
       })
     filaSemEquivalente.forEach((f) => add('equivalencia_core', { id: `eq-${f.id}`, core_sistema: f.core, core_tipo_tarefa: f.nome, departamento: f.departamento, ocorrencias: f.ocorrencias, sugestoes: f.sugestoes, atividade_id: null, situacao: 'sem_equivalente' }))
     ;[['Conciliação mensal', 'Contábil', 'CTB-015', 31], ['Conferência fiscal', 'Fiscal', 'FIS-004', 44], ['DCTFWeb', 'Fiscal', 'FIS-019', 63]].forEach(([nome, dep, at, oc], i) =>
+      // numero: escrito na semente
       add('equivalencia_core', { id: `eq-ok${i}`, core_sistema: 'Alterdata', core_tipo_tarefa: String(nome), departamento: String(dep), ocorrencias: Number(oc), sugestoes: [], atividade_id: String(at), situacao: 'equivalente' }),
     )
     calibracao.forEach((c) => {

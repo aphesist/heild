@@ -3,7 +3,7 @@
 // Uso: app servido em http://localhost:6100/ e
 //      node scripts/s09d-volume-e-celular.cjs <pasta-das-capturas>
 const fs = require('fs')
-const { chromium } = require('playwright')
+const { chromium, vigiar } = require('./lib/navegador.cjs')
 const { entrar, entrarApp } = require('./lib/entrar.cjs')
 const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos-config-app.cjs')
 
@@ -21,7 +21,7 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   const nova = async (opcoes) => {
     const p = await (await b.newContext(opcoes)).newPage()
     p.setDefaultTimeout(10000)
-    p.on('pageerror', (e) => erros.push(e.message))
+    vigiar(p, erros)
     return p
   }
   const espera = (p, ms = 900) => p.waitForTimeout(ms)
@@ -169,18 +169,24 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
 
   // "Pastas sem cliente" com 200: a gaveta virtualizada chega à última linha, sem metade em branco.
   const g = await noCenario('i200')
+  const antesDaGaveta = erros.length
   await g.goto(`${base}#/config/armazenamento`)
   await espera(g, 3000)
   const semCliente = g.locator('[data-total="200"]').first()
   await semCliente.locator('xpath=..').getByRole('button', { name: /^Ver todos \(200\)/ }).click()
   await espera(g, 1000)
   const gaveta = g.getByRole('dialog')
+  let pior = 0
   for (let k = 0; k < 12; k++) {
+    const inicio = Date.now()
     await gaveta.locator('ul[aria-rowcount]').evaluate((ul) => {
       let e = ul.parentElement
       while (e && e.scrollHeight <= e.clientHeight + 1) e = e.parentElement
       if (e) e.scrollTop = e.scrollHeight
+      // Respondeu quando a tela pintou depois da rolagem.
+      return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
     })
+    pior = Math.max(pior, Date.now() - inicio)
     await espera(g, 250)
   }
   const fim = await gaveta.locator('ul[aria-rowcount]').evaluate((ul) => {
@@ -189,6 +195,9 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
     return { indice: Number(ultima.dataset.indice), visivel: r.bottom <= window.innerHeight + 1 && r.top > 0, baixo: Math.round(window.innerHeight - r.bottom) }
   })
   ok(fim.indice === 199 && fim.visivel && fim.baixo < 120, `gaveta com 200 rolada até o fim mostra a última linha (${JSON.stringify(fim)})`)
+  ok(pior < 1000, `gaveta com 200: a rolagem responde em menos de 1 s (a mais lenta levou ${pior} ms)`)
+  const daGaveta = erros.length - antesDaGaveta
+  ok(daGaveta === 0, `gaveta com 200: nenhum erro de console (${daGaveta})`)
   await g.screenshot({ path: `${out}/s09d-gaveta-200.png` })
 
   // "Ver na pasta" dentro do "Ver todos" fecha a gaveta.
@@ -316,7 +325,7 @@ const { relogios, lerRotas, diferencas } = require('./lib/prova-de-data-arquivos
   } else ok(false, 'o cenário tem o agente local com as pastas editáveis')
 
   console.log('erros', JSON.stringify([...new Set(erros)].slice(0, 5)))
-  console.log(falhas || erros.length ? `${falhas} falha(s), ${erros.length} erro(s) de página` : 'tudo certo')
+  console.log(falhas || erros.length ? `${falhas} falha(s), ${erros.length} erro(s) de página ou de console` : 'tudo certo')
   process.exitCode = falhas || erros.length ? 1 : 0
   await b.close()
 })()

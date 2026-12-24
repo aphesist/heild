@@ -132,8 +132,8 @@ export function AutorizarNuvem({ tipo, onAutorizado }: { tipo: TipoArmazenamento
           </span>
           <span className="text-muted-foreground text-xs">Muitos Workspaces bloqueiam apps de terceiros. Mande este passo a passo para quem administra o Google do escritório:</span>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs">
-            {passosWorkspace.map((x) => (
-              <li key={x}>{x}</li>
+            {passosWorkspace.map((x, i) => (
+              <li key={`${i}-${x}`}>{x}</li>
             ))}
           </ol>
           <span className="flex flex-wrap items-center gap-2 text-xs">
@@ -260,8 +260,8 @@ export function ParearAgente({ onPareado }: { onPareado: (a: { dispositivo: stri
           </p>
           <span className="font-medium">Pastas que a Heild pode ler e gravar</span>
           <ul className="flex flex-col gap-1">
-            {pastasDoServidor[so].map((pasta) => (
-              <li key={pasta}>
+            {pastasDoServidor[so].map((pasta, i) => (
+              <li key={`${i}-${pasta}`}>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input type="checkbox" className="accent-foreground size-4" checked={pastas.includes(pasta)} onChange={(e) => setPastas((xs) => (e.target.checked ? [...xs, pasta] : xs.filter((x) => x !== pasta)))} />
                   <code className="text-xs">{pasta}</code>

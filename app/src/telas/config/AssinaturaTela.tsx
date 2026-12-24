@@ -109,6 +109,7 @@ export function AssinaturaTela() {
                 <BarraUso rotulo="Usuários" usado={a.uso.usuarios} total={plano.usuarios} />
                 <BarraUso rotulo="Clientes" usado={a.uso.clientes} total={plano.clientes} />
                 <BarraUso rotulo="Armazenamento" usado={a.uso.gb} total={plano.gb} unidade="GB" />
+                {/* numero: teto do plano, escrito nos dados */}
                 <BarraUso rotulo="Uso de IA no mês (milhões de tokens)" usado={a.uso.tokens} total={parseInt(plano.tokens)} />
               </div>
               <p className="text-muted-foreground text-xs">A 90% de qualquer limite você recebe um aviso. Uso de IA acima do plano é cobrado à parte, com teto que você define em Integrantes › Limites.</p>

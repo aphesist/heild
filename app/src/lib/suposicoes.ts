@@ -82,7 +82,7 @@ export function suporDoTexto(texto: string, ctx: ContextoSuposicoes): Suposicao[
   }
 
   // Valor: R$ 1.234,56 ou 1.234,56 reais.
-  const v = texto.match(/R\$\s?([\d.]+(?:,\d{1,2})?)|([\d.]+(?:,\d{1,2})?)\s?reais/i)
+  const v = texto.match(/R\$\s?(\d+(?:\.\d+)*(?:,\d{1,2})?)|(\d+(?:\.\d+)*(?:,\d{1,2})?)\s?reais/i)
   if (v?.index !== undefined) {
     const n = lerNumero(v[1] ?? v[2])
     if (!Number.isNaN(n)) saida.push({ campo: 'valor', valor: n, trecho: { ini: v.index, fim: v.index + v[0].length }, origem: 'regra' })

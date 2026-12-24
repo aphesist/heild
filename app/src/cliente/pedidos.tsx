@@ -297,8 +297,8 @@ function DetalhePedido({ t, ctx }: { t: Tarefa; ctx: Ctx }) {
           <p className="text-muted-foreground text-xs">{sim.resumo} · conferido pelo DP antes de chegar aqui</p>
           <table className="w-full text-xs">
             <tbody>
-              {sim.linhas.map(([r, v]) => (
-                <tr key={r}>
+              {sim.linhas.map(([r, v], i) => (
+                <tr key={`${i}-${r}`}>
                   <td className="py-0.5">{r}</td>
                   <td className={cn('py-0.5 text-right tabular-nums', v < 0 && 'text-destructive-text')}>{brl(v)}</td>
                 </tr>

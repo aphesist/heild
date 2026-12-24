@@ -10,7 +10,7 @@ import { BotaoLimpar, classeItem, isoLocal, moverNaGrade } from './comum'
 import { SeletorCor } from './seletor-cor'
 import { SeletorHora } from './seletor-hora'
 import type { ConfigValor, EstadoOpcoes, Opcao, PontoPlano, PropsSeletor } from './tipos'
-import { decimal, lerNumero, paraCampo, porcento } from '@/lib/numeros'
+import { conferirNumero, decimal, lerNumero, paraCampo, porcento, type FaixaNumero } from '@/lib/numeros'
 
 /**
  * Os seletores do ValorEditavel, um por tipo de dado. Todos recebem o valor
@@ -126,10 +126,11 @@ function SeletorMultipla({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const q = longa ? busca.trim().toLowerCase() : ''
   const visiveis = q ? todas.filter((o) => `${o.rotulo} ${o.detalhe ?? ''}`.toLowerCase().includes(q)) : todas
   const alternar = (v: string) => setMarcados((xs) => (xs.includes(v) ? xs.filter((x) => x !== v) : [...xs, v]))
-  // No toque, o foco não vai para a busca: o teclado cobriria a lista. Começa no "Pronto".
+  // Na lista curta, o foco abre no "Pronto": numa ficha, Enter mudaria a escolha em vez de confirmar. Na longa, abre na busca; no
+  // toque, também no "Pronto", porque o teclado cobriria a lista.
   const toque = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   const pronto = (
-    <Button size="sm" className="shrink-0 rounded-full" autoFocus={longa && toque} data-foco={(longa && toque) || undefined} onClick={() => aplicar(marcados, true)}>
+    <Button size="sm" className="shrink-0 rounded-full" autoFocus={!longa || toque} data-foco={!longa || toque || undefined} onClick={() => aplicar(marcados, true)}>
       Pronto{marcados.length ? ` (${marcados.length})` : ''}
     </Button>
   )
@@ -205,6 +206,15 @@ function SeletorIntervalo({ config, valor, rotulo, aplicar }: PropsSeletor) {
   )
 }
 
+/** A faixa do campo pelo que a configuração já diz: a unidade dá o tipo, e o tipo dá o mínimo e o máximo que faltam. */
+const faixaDe = (c: Extract<ConfigValor, { tipo: 'numero' | 'dinheiro' }>): FaixaNumero => {
+  const { min, max } = c
+  if (c.tipo === 'dinheiro') return { tipo: 'dinheiro', min, max }
+  const u = Array.isArray(c.unidade) ? c.unidade[0] : c.unidade
+  const tipo = u === '%' ? 'porcento' : u === 'h' ? 'horas' : u === 'min' ? 'minutos' : u === 'dia' ? 'dias' : 'quantidade'
+  return { tipo, min, max, ...(c.passo && !Number.isInteger(c.passo) ? { fracao: true } : {}) }
+}
+
 /** Número e dinheiro: campo com passos; Enter aplica. */
 function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const c = config as Extract<ConfigValor, { tipo: 'numero' | 'dinheiro' }>
@@ -214,13 +224,18 @@ function SeletorNumero({ config, valor, rotulo, aplicar }: PropsSeletor) {
   const [texto, setTexto] = useState(typeof valor === 'number' ? fmt(valor) : '')
   const [erro, setErro] = useState<string | null>(null)
   const confirmar = () => {
-    const n = lerNumero(texto)
-    if (!texto.trim() || Number.isNaN(n)) return setErro('Escreva um número')
-    if (c.min !== undefined && n < c.min) return setErro(`O mínimo é ${fmt(c.min)}`)
-    if (c.max !== undefined && n > c.max) return setErro(`O máximo é ${fmt(c.max)}`)
-    aplicar(n, true)
+    // Sem mexer, volta o que estava: um valor antigo fora da faixa não impede a pessoa de fechar.
+    if (typeof valor === 'number' && texto === fmt(valor)) return aplicar(valor, true)
+    const lido = conferirNumero(texto, faixaDe(c), rotulo)
+    if (lido.valor === null) return setErro(lido.erro ?? 'Escreva um número')
+    aplicar(lido.valor, true)
   }
-  const somar = (d: number) => setTexto((t) => fmt((lerNumero(t) || 0) + d))
+  const somar = (d: number) => {
+    const n = texto.trim() ? lerNumero(texto) : 0
+    if (Number.isNaN(n)) return confirmar()
+    setErro(null)
+    setTexto(fmt(n + d))
+  }
   return (
     <form
       className="flex flex-col gap-2 p-1"

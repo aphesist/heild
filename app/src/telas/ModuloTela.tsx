@@ -239,8 +239,8 @@ function ChatIntegranteGaveta({ integrante, nomeUsuario, onVoltar, onAbrirIntegr
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center text-sm">
             <p>{integrante.funcao}.</p>
             <div className="flex flex-wrap justify-center gap-2">
-              {integrante.sugestoes?.map((s) => (
-                <button key={s} type="button" onClick={() => enviar(s, [])} className="bg-raised hover:bg-sunken shadow-contorno cursor-pointer rounded-full px-3 py-1 text-xs">
+              {integrante.sugestoes?.map((s, i) => (
+                <button key={`${i}-${s}`} type="button" onClick={() => enviar(s, [])} className="bg-raised hover:bg-sunken shadow-contorno cursor-pointer rounded-full px-3 py-1 text-xs">
                   {s}
                 </button>
               ))}

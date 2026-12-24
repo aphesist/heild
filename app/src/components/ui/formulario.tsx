@@ -1,12 +1,25 @@
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react'
-import { useId, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { TextoLinha } from '@/components/compostos/texto-linha'
+import { conferirNumero, paraCampo, type FaixaNumero } from '@/lib/numeros'
 import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useDesvioCampo } from '@/lib/desvio-campo'
+
+/**
+ * Os campos de número com erro dentro de um formulário: enquanto houver um, a ação principal espera. Assim ninguém salva um
+ * número diferente do que está escrito na tela.
+ */
+const NumerosComErro = createContext<((id: string, erro: boolean) => void) | null>(null)
+export function useNumerosComErro() {
+  const [ids, setIds] = useState<string[]>([])
+  const [registrar] = useState(() => (id: string, erro: boolean) => setIds((xs) => (xs.includes(id) === erro ? xs : erro ? [...xs, id] : xs.filter((x) => x !== id))))
+  return { comErro: ids.length > 0, registrar }
+}
+export const ProvedorDeNumeros = NumerosComErro.Provider
 
 /**
  * Kit de formulário do sistema: a gaveta de cadastro e edição e os campos.
@@ -40,6 +53,8 @@ export function GavetaFormulario({
   largura?: 'md' | 'lg'
 }) {
   const refRodape = useDesvioCampo<HTMLElement>()
+  const { comErro, registrar } = useNumerosComErro()
+  const parada = acaoDesabilitada || comErro
   return (
     <Sheet open={aberta} onOpenChange={(v) => !v && onFechar()}>
       {/* Abre com o foco na gaveta, não no primeiro campo (senão o valor aparece todo selecionado). */}
@@ -58,17 +73,19 @@ export function GavetaFormulario({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!acaoDesabilitada) onAcao()
+            if (!parada) onAcao()
           }}
         >
-          <AreaRolagem className="pe-aviso flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
+          <AreaRolagem className="pe-aviso flex flex-1 flex-col gap-5 p-4">
+            <ProvedorDeNumeros value={registrar}>{children}</ProvedorDeNumeros>
+          </AreaRolagem>
           {/* O rodapé empurra os avisos e o botão Chat para cima (--desvio-campo): nada cobre a ação principal. */}
           <footer ref={refRodape} className="flex items-center gap-2 border-t p-3">
             {secundaria}
             <Button type="button" variant="ghost" className="ml-auto rounded-full" onClick={onFechar}>
               Cancelar
             </Button>
-            <Button type="submit" className="rounded-full" disabled={acaoDesabilitada}>
+            <Button type="submit" className="rounded-full" disabled={parada}>
               {acao}
             </Button>
           </footer>
@@ -82,7 +99,7 @@ export function GavetaFormulario({
 export function Campo({ rotulo, ajuda, erro, children, className }: { rotulo: string; ajuda?: ReactNode; erro?: string; children: (id: string) => ReactNode; className?: string }) {
   const id = useId()
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div className={cn('flex flex-col gap-1.5 has-[[data-erro-campo]]:[&>p]:hidden', className)}>
       <label htmlFor={id} className="text-sm font-medium">
         {semQuebrarCodigo(rotulo)}
       </label>
@@ -118,6 +135,99 @@ export function CampoTexto({
   readOnly?: boolean
 }) {
   return <input id={id} type={tipo} value={valor} onChange={(e) => onMudar(e.target.value)} placeholder={placeholder} className={cn(baseControle, 'h-10', mono && 'font-mono', className)} {...resto} />
+}
+
+/**
+ * O campo de número do sistema (nada de `type="number"`, que lê "2.300" como 2,3): texto com teclado decimal, lido por
+ * `conferirNumero`. Entrega o número lido, ou `null` quando está vazio ou não vale; nunca zero nem o valor de antes no lugar.
+ * Cada campo diz o que é (`tipo`) e, quando a faixa do tipo é larga demais, `min` e `max`.
+ */
+export function CampoNumero({
+  id,
+  valor,
+  onMudar,
+  nome,
+  className,
+  placeholder,
+  disabled,
+  opcional,
+  solto,
+  'aria-label': rotulo,
+  ...faixa
+}: FaixaNumero & {
+  id?: string
+  valor: number | null
+  /** O segundo argumento é o porquê, quando o que está escrito não vale. */
+  onMudar: (v: number | null, erro?: string) => void
+  /** Como a frase do erro chama o campo ("Juros"). */
+  nome?: string
+  className?: string
+  placeholder?: string
+  disabled?: boolean
+  /** Vazio também vale (sem limite, sem valor). Sem isto, apagar o que havia segura a ação principal da gaveta. */
+  opcional?: boolean
+  /** Dentro de uma linha estreita (grade ou flex que quebra): a frase do erro ocupa a linha inteira de baixo. */
+  solto?: boolean
+  'aria-label'?: string
+}) {
+  const proprio = useId()
+  const [texto, setTexto] = useState(() => paraCampo(valor))
+  const [saiu, setSaiu] = useState(false)
+  const [mexeu, setMexeu] = useState(false)
+  const entregue = useRef(valor)
+  // O valor mudou por fora (um padrão escolhido, o desfazer): o campo mostra o novo. O que a pessoa digita não volta reescrito.
+  useEffect(() => {
+    if (valor === entregue.current) return
+    entregue.current = valor
+    setTexto(paraCampo(valor))
+    setMexeu(false)
+  }, [valor])
+  const lido = conferirNumero(texto, faixa, nome ?? rotulo ?? 'Este valor')
+  // O número que já estava guardado não vira erro só porque a tela abriu.
+  const falta = mexeu && !texto.trim() && !opcional
+  const erro = falta ? 'Escreva um número.' : lido.valor === null && texto !== paraCampo(entregue.current) ? lido.erro : undefined
+  // Quem ainda está digitando passa pelo vazio, pela vírgula solta ("2,") e por abaixo do mínimo ("1" a caminho de "15"): essas frases esperam a saída do campo.
+  const esperar = falta || /^(?:R\$|[-−\s])*$|[.,]$/.test(texto) || (lido.valor === null && lido.fora === 'min')
+  const mostrar = erro && (saiu || !esperar) ? erro : undefined
+  const registrar = useContext(NumerosComErro)
+  useEffect(() => {
+    registrar?.(proprio, !!erro)
+    return () => registrar?.(proprio, false)
+  }, [registrar, proprio, erro])
+  return (
+    <span className={solto ? 'contents' : 'flex min-w-0 flex-col gap-1'}>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        data-numero={faixa.tipo}
+        data-valor={valor ?? ''}
+        aria-label={rotulo}
+        aria-invalid={mostrar ? true : undefined}
+        aria-describedby={mostrar ? `${proprio}-erro` : undefined}
+        value={texto}
+        placeholder={placeholder}
+        disabled={disabled}
+        onBlur={() => setSaiu(true)}
+        onChange={(e) => {
+          const t = e.target.value
+          setTexto(t)
+          setSaiu(false)
+          setMexeu(true)
+          const novo = conferirNumero(t, faixa)
+          entregue.current = novo.valor
+          onMudar(novo.valor, novo.erro)
+        }}
+        className={cn(baseControle, 'h-10 tabular-nums', className)}
+      />
+      {mostrar && (
+        <span id={`${proprio}-erro`} data-erro-campo role="alert" className={cn('text-destructive-text text-xs', solto && 'order-last col-span-full basis-full')}>
+          {semQuebrarCodigo(mostrar)}
+        </span>
+      )}
+    </span>
+  )
 }
 
 export function CampoArea({ id, valor, onMudar, placeholder, linhas = 4 }: { id?: string; valor: string; onMudar: (v: string) => void; placeholder?: string; linhas?: number }) {
@@ -246,7 +356,7 @@ export function Passos({ passos, atual }: { passos: string[]; atual: number }) {
   return (
     <ol className="flex gap-1.5" aria-label="Passos">
       {passos.map((p, i) => (
-        <li key={p} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
+        <li key={`${i}-${p}`} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
           <TextoLinha className={cn('text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</TextoLinha>
         </li>

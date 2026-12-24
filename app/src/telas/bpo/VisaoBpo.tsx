@@ -305,8 +305,8 @@ export function VisaoBpoTela({ empresa, onEscolher }: PropsBpo) {
                 <TituloBloco descricao="Quem está acumulando vermelho; clique para ver a carteira da pessoa.">Por analista</TituloBloco>
                 <ListaRolavel>
                   <ul className="divide-border/70 flex flex-col divide-y text-sm" aria-label="Carteira por analista">
-                    {porAnalista.map((a) => (
-                      <li key={a.nome}>
+                    {porAnalista.map((a, i) => (
+                      <li key={`${i}-${a.nome}`}>
                         <button
                           type="button"
                           className="hover:bg-raised/50 flex w-full cursor-pointer items-center gap-3 rounded-md px-1 py-2 text-left"
@@ -519,8 +519,8 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
   for (const e of empresas) contagem[e.audit.cor]++
   const analistas = [...new Set([...equipe.map((u) => u.nome), ...empresas.map((e) => e.perfil.analista_nome)])]
 
+  const prontas = empresas.filter((e) => e.erp.modo === 'E1' && e.erp.efetiva === 'ok' && (!e.erp.saude || e.erp.saude.funcionando))
   const sincronizarCarteira = () => {
-    const prontas = empresas.filter((e) => e.erp.modo === 'E1' && e.erp.efetiva === 'ok' && (!e.erp.saude || e.erp.saude.funcionando))
     const fora = empresas.filter((e) => !prontas.includes(e) && e.erp.modo !== 'E3')
     pedir({
       integrante: 'i-bpo-conciliacao',
@@ -554,8 +554,8 @@ export function CarteiraBpoTela({ empresa, onEscolher }: PropsBpo) {
           </Button>
         </SePode>
         {podeSincronizar && empresas.length > 0 && (
-          <Button size="sm" variant="outline" className="rounded-full" disabled={sincronizando} onClick={sincronizarCarteira}>
-            <ArrowsClockwiseIcon className={cn(sincronizando && 'animate-spin')} /> {sincronizando ? 'Sincronizando…' : 'Sincronizar a carteira'}
+          <Button size="sm" variant="outline" className="rounded-full" disabled={sincronizando || !prontas.length} title={prontas.length ? undefined : 'Nenhum ERP por API respondendo agora'} onClick={sincronizarCarteira}>
+            <ArrowsClockwiseIcon className={cn(sincronizando && 'animate-spin')} /> {sincronizando ? 'Sincronizando…' : `Sincronizar a carteira${prontas.length ? ` (${prontas.length})` : ''}`}
           </Button>
         )}
       </CabecalhoBpo>

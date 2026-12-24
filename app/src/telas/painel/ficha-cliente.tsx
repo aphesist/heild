@@ -9,7 +9,7 @@ import { EstadoVazio, ValorEditavel } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, Interruptor } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, Interruptor } from '@/components/ui/formulario'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { empresasBpo } from '@/dados/bpo'
 import * as exemplo from '@/dados/exemplo'
@@ -21,7 +21,7 @@ import { novoId, registrar, type PontoDesfazer } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { Contagem } from '@/components/compostos/blocos'
-import { type Par, plural } from '@/lib/plural'
+import { type Par, plural, comMilhar } from '@/lib/plural'
 import { dinheiro } from '@/lib/numeros'
 
 /**
@@ -467,13 +467,12 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
   const aceitas = loja.estado.bpoAlcadas[clienteId]
   const vigente = aceitas ? { ...empresa?.alcadas, ...aceitas } : empresa?.alcadas
   const proposta = loja.estado.bpoAlcadaProposta[clienteId]
-  const [f1, setF1] = useState(String(proposta?.faixa1 ?? vigente?.faixa1 ?? 2000))
-  const [f2, setF2] = useState(String(proposta?.faixa2 ?? vigente?.faixa2 ?? 20000))
+  const [f1, setF1] = useState<number | null>(proposta?.faixa1 ?? vigente?.faixa1 ?? 2000)
+  const [f2, setF2] = useState<number | null>(proposta?.faixa2 ?? vigente?.faixa2 ?? 20000)
   const [janela, setJanela] = useState(proposta?.janela ?? vigente?.janela ?? 'seg a sex, 9h às 17h')
-  const [pessoas, setPessoas] = useState<Record<string, string>>(() => Object.fromEntries(contatos.map((c) => [c.nome, String(proposta?.pessoas[c.nome] ?? c.alcadaPagamento ?? 0)])))
-  const n1 = Number(f1)
-  const n2 = Number(f2)
-  const erro = !(n1 > 0) || !(n2 > 0) ? 'Informe as duas faixas.' : n1 >= n2 ? 'A faixa 1 precisa ser menor que a 2.' : undefined
+  const [pessoas, setPessoas] = useState<Record<string, number | null>>(() => Object.fromEntries(contatos.map((c) => [c.nome, proposta?.pessoas[c.nome] ?? c.alcadaPagamento ?? 0])))
+  const semAlcada = contatos.filter((c) => (pessoas[c.nome] ?? null) === null)
+  const erro = !f1 || !f2 ? 'Informe as duas faixas.' : f1 >= f2 ? 'A faixa 1 precisa ser menor que a 2.' : undefined
   const aprovador = contatos.find((c) => papelNoServico(c, 'bpo_financeiro') === 'aprovador') ?? contatos.find((c) => c.papel.startsWith('sóci') || c.papel === 'titular')
   return (
     <div className="flex flex-col gap-2 border-t pt-4">
@@ -493,19 +492,17 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
         <>
           <div className="grid gap-2 sm:grid-cols-2">
             <Campo rotulo="Faixa 1 (até)" erro={erro}>
-              {(id) => <CampoTexto id={id} tipo="number" min={0} valor={f1} onMudar={setF1} />}
+              {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Faixa 1" valor={f1} onMudar={setF1} />}
             </Campo>
-            <Campo rotulo="Faixa 2 (até)">{(id) => <CampoTexto id={id} tipo="number" min={0} valor={f2} onMudar={setF2} />}</Campo>
+            <Campo rotulo="Faixa 2 (até)">{(id) => <CampoNumero id={id} tipo="dinheiro" nome="Faixa 2" valor={f2} onMudar={setF2} />}</Campo>
           </div>
           <Campo rotulo="Janela de pagamento">{(id) => <CampoTexto id={id} valor={janela} onMudar={setJanela} />}</Campo>
           <div className="flex flex-col gap-1.5">
             <span className="text-muted-foreground text-xs">Até quanto cada pessoa aprova (0 = não aprova)</span>
-            {contatos.map((c) => (
-              <div key={c.nome} className="flex items-center gap-2 text-sm">
-                <TextoLinha className="flex-1">{c.nome}</TextoLinha>
-                <div className="w-32 shrink-0">
-                  <CampoTexto tipo="number" min={0} aria-label={`Alçada de ${c.nome}`} valor={pessoas[c.nome] ?? '0'} onMudar={(v) => setPessoas({ ...pessoas, [c.nome]: v })} />
-                </div>
+            {contatos.map((c, i) => (
+              <div key={`${i}-${c.nome}`} className="grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 text-sm">
+                <TextoLinha>{c.nome}</TextoLinha>
+                <CampoNumero solto tipo="dinheiro" aria-label={`Alçada de ${c.nome}`} nome="Alçada" valor={pessoas[c.nome] ?? null} onMudar={(v) => setPessoas((p) => ({ ...p, [c.nome]: v }))} />
               </div>
             ))}
           </div>
@@ -514,10 +511,11 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
               type="button"
               size="sm"
               className="rounded-full"
-              disabled={!!erro}
+              disabled={!!erro || !!semAlcada.length}
               onClick={() => {
-                loja.proporAlcada(clienteId, { faixa1: n1, faixa2: n2, janela, pessoas: Object.fromEntries(Object.entries(pessoas).map(([k, v]) => [k, Number(v) || 0])), por: usuario.nome })
-                registrar(`${usuario.nome} propôs alçada de pagamento (até ${brl(n1)} · até ${brl(n2)} · ${janela}); vale depois do aceite no app`, 'ficha.atualizar', { cliente_id: clienteId })
+                if (!f1 || !f2) return
+                loja.proporAlcada(clienteId, { faixa1: f1, faixa2: f2, janela, pessoas: Object.fromEntries(Object.entries(pessoas).map(([k, v]) => [k, v ?? 0])), por: usuario.nome })
+                registrar(`${usuario.nome} propôs alçada de pagamento (até ${brl(f1)} · até ${brl(f2)} · ${janela}); vale depois do aceite no app`, 'ficha.atualizar', { cliente_id: clienteId })
                 loja.toast(`Proposta enviada ao app. Vale quando ${aprovador?.nome ?? 'o sócio aprovador'} aceitar.`)
               }}
             >
@@ -652,7 +650,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
                       {f.competencia} · {brl(f.valor)}
                     </span>
                     <span className={cn('rounded-full px-2 py-0.5 text-xs', f.situacao === 'vencida' ? 'bg-destructive/12 text-foreground' : 'bg-sunken text-muted-foreground')}>
-                      {f.situacao === 'vencida' ? `vencida há ${f.diasAtraso ?? 0} d` : f.situacao === 'em_acordo' ? 'em acordo' : `vence ${f.vencimento}`}
+                      {f.situacao === 'vencida' ? `vencida há ${comMilhar(f.diasAtraso ?? 0)} d` : f.situacao === 'em_acordo' ? 'em acordo' : `vence ${f.vencimento}`}
                     </span>
                   </li>
                 ))}

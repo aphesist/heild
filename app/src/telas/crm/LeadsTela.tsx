@@ -241,8 +241,8 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
             <>
               <dt className="text-muted-foreground">Serviços</dt>
               <dd className="flex flex-wrap gap-1">
-                {l.servicos.map((s) => (
-                  <Badge key={s} variant="outline">
+                {l.servicos.map((s, i) => (
+                  <Badge key={`${i}-${s}`} variant="outline">
                     {s}
                   </Badge>
                 ))}
@@ -528,8 +528,8 @@ function Metricas() {
         </Caixa>
         <Caixa titulo="Motivos de perda">
           <ul className="flex flex-col gap-1 text-sm">
-            {m.motivosPerda.map((x) => (
-              <li key={x.motivo} className="flex justify-between">
+            {m.motivosPerda.map((x, i) => (
+              <li key={`${i}-${x.motivo}`} className="flex justify-between">
                 <span>{x.motivo}</span>
                 <span className="tabular-nums">{x.n}</span>
               </li>
