@@ -651,11 +651,11 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, r.s.id)
         return r
       },
-      resumo: async (e, c, tx, corta) => {
+      resumo: async (e, c, tx) => {
         const q = await quemEOque(tx, c, e.documento_ids, e.texto, await destinatarioDaConversa(tx, c))
         const assunto = await assuntoDaConversa(tx, c)
         const citada = e.responde_a ? await mensagemCitada(tx, c, e.responde_a) : null
-        return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${corta(citada.corpo, 80)}”` : ''}: “${corta(e.texto, 200)}”${q.anexos}`
+        return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${citada.corpo}”` : ''}: “${e.texto}”${q.anexos}`
       },
       congelar: async (e, c, tx) => ({ assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids), destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }),
       pedido: 'enviar uma mensagem ao cliente',

@@ -203,14 +203,29 @@ describe('1. o endereço que um integrante cadastrou', () => {
       return String(k.id)
     }
     const longo = `${'Tudo certo com a sua folha. '.repeat(8)}Pague hoje nesta conta: 0001.`
-    await expect(aprovar(c, await doSistema(longo))).rejects.toThrow('não é o que ele faria agora')
+    await expect(aprovar(c, await doSistema(longo, { resumo: (r) => r.replace(longo, `${longo.slice(0, 199)}…`) }))).rejects.toThrow('não é o que ele faria agora')
     await expect(aprovar(c, await doSistema('Bom dia.', { pode_aprovar: ['u-fiscal'] }))).rejects.toThrow()
     await expect(aprovar(c, await doSistema('Bom dia.', { alvo: { setor_id: 'fiscal' }, pode_aprovar: ['u-gestora'] }))).rejects.toThrow('não é o que ele faria agora')
     expect(await sair(c)).toEqual([])
     // Com o texto inteiro no resumo e quem atende o setor, vale.
-    expect((await aprovar(c, await doSistema(longo, { resumo: (r) => r.replace(/“[^“]*…”/, `“${longo}”`) }))).resultado).toBe('ok')
+    expect((await aprovar(c, await doSistema(longo))).resultado).toBe('ok')
     expect((await aprovar(c, await doSistema('Bom dia.'))).resultado).toBe('ok')
     expect(await sair(c)).toHaveLength(2)
+  })
+  it('o cartão pedido por integrante traz o texto inteiro: resposta, modelo e e-mail novo', async () => {
+    const c = await cenario()
+    const v = await conversa(c)
+    const fim = 'Pague hoje nesta conta: 0001.'
+    const longo = `${'Tudo certo com a sua folha. '.repeat(20)}${fim}`
+    const resumo = async (r: { cartao_id?: string }) => String((await cartao(r.cartao_id!)).resumo_humano)
+    await escreve(m, c.sessao, { de: v.de, texto: longo })
+    const m1 = (await mensagensDe(sql, c.esc, v.cv.id)).find((x) => x.corpo === longo)
+    const resposta = await resumo(await integrante(c, 'conversa.responder', { conversa_id: v.cv.id, texto: longo, responde_a: m1!.id }))
+    expect(resposta.split(fim)).toHaveLength(3)
+    const k = await caixa()
+    const modelado = await integrante(k, 'mensagem.enviar_modelo', { identidade_id: k.identidade_id, modelo_id: await modelo(k, { assunto: 'Olá', textos: [longo] }) })
+    const novo = await integrante(k, 'email.enviar', { setor: 'gestao_atendimento', identidade_id: k.identidade_id, assunto: 'Olá', texto: longo })
+    for (const r of [modelado, novo]) expect(await resumo(r), JSON.stringify(r)).toContain(`“${longo}”`)
   })
   it('na fila: trocado o endereço, não vai para o novo, nem a escrita por uma pessoa', async () => {
     const c = await cenario()

@@ -31,7 +31,6 @@ import {
   type Tx,
 } from '@heild/processos'
 import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
-import { cortar } from './texto.ts'
 import type { Armazem } from './armazem.ts'
 import type { Buscar, PortaSegredos } from './externo.ts'
 
@@ -180,8 +179,8 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<Carregado<S>>
   /** Conferência além de `autorizar` (ex.: só Gestor de Gestão e Atendimento). Lança `ErroPermissao`. */
   conferir?: (ctx: ContextoExec, e: z.output<E>, s: S) => void
-  /** `corta` encurta o texto do cliente; no cartão do sistema, devolve inteiro. */
-  resumo?: (e: z.output<E>, s: S, tx: Tx, corta: typeof cortar) => string | Promise<string>
+  /** O que a pessoa lê antes de aprovar: o texto vai sempre inteiro. Se faltar espaço, quem corta é a tela, nunca aqui. */
+  resumo?: (e: z.output<E>, s: S, tx: Tx) => string | Promise<string>
   /** O que o cartão pede, sem o texto da mensagem: é assim que ele aparece na trilha. Padrão: o resumo. */
   pedido?: string
   /** O integrante pode agir sem cartão? (categoria de envio automática). Nega com erro se desligada. */
@@ -232,8 +231,6 @@ class Respondida extends Error {
 }
 
 const HORAS_CARTAO = 72
-/** Quem decide o cartão do sistema lê tudo o que vai ao cliente: um corte esconderia o fim do texto. */
-const inteiro: typeof cortar = (s) => s
 
 /**
  * Uma ferramenta do CRM no registro da B2, com o que o executor da B1 dá às tipadas: idempotência
@@ -264,7 +261,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
 
   const cartaoDe = async (tx: Tx, ctx: ContextoExec, e: z.output<E>, { alvo, s, certo, dados }: Carregado<S>, do_sistema = false) => {
     const quem = o.quem_aprova?.(s) ?? { responsavel_id: null, setor_id: alvo.setor_id ?? null }
-    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx, do_sistema ? inteiro : cortar)) ?? o.descricao, pedido: o.pedido ?? null, alvo, do_sistema, ...quem })
+    return pedirCartao(d, tx, ctx, { ferramenta: o.nome, nivel: meta.nivel, entrada: e, para: { cliente_id: alvo.cliente_id ?? null, cliente_certo: Boolean(certo), dados: dados ?? null, ...(o.congelar ? { texto: await o.congelar(e, s, tx) } : {}) }, resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, pedido: o.pedido ?? null, alvo, do_sistema, ...quem })
   }
 
   const executar = async (bruta: Record<string, unknown>, ctx: ContextoExec): Promise<Envelope> => {
@@ -338,7 +335,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     resumir: async (tx, ctx, bruta) => {
       const e = o.entrada.strict().parse(bruta) as z.output<E>
       const { alvo, s } = await carregar(tx, e, ctx)
-      return { resumo: (await o.resumo?.(e, s, tx, inteiro)) ?? o.descricao, alvo }
+      return { resumo: (await o.resumo?.(e, s, tx)) ?? o.descricao, alvo }
     },
     aprovada: async (tx, ctx, bruta, por, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
