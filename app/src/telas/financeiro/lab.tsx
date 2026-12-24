@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { comoAtor, repos } from '@/nucleo/repositorios'
-import { dataCurta, HOJE } from './dominio'
+import { dataCurta, faltaNaContestacao, HOJE, lembreteDaContestacao, somarDias } from './dominio'
 import { concorda, plural } from '@/lib/plural'
 
 /*
@@ -27,8 +27,21 @@ export function LabS07({ onFeito }: { onFeito: () => void }) {
       () => {
         const c = aberta('c3') ?? banco.ler('cobranca').find((x) => x.situacao === 'emitida')
         if (!c) return loja.toast('Nenhuma fatura em aberto para contestar.')
-        comoAtor(sistema, () => repos.cobrancas.anotar(c.id, 'Contestação pelo app: "a faixa de notas não foi combinada". A régua pausou sozinha e a contestação virou tarefa do Financeiro.', { regua_pausada_ate: '2026-11-28', regua_pausa_motivo: 'contestação pelo app' }, { ferramenta: 'cobranca.pausar_regua' }))
-        loja.avisar({ para: [], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: 'Cliente contestou a fatura no app', detalhe: 'a régua pausou; resolva a contestação', destino: { modulo: 'financeiro', aba: 'cobranca', fatura: c.id } })
+        if (faltaNaContestacao(c)) return loja.toast('Esta fatura já está contestada e espera a resposta da gestão.')
+        comoAtor(sistema, () => repos.cobrancas.contestar(c.id, { em: HOJE, motivo: 'A faixa de notas não foi combinada' }, 'Contestação pelo app: “A faixa de notas não foi combinada”. Régua pausada até a gestão responder'))
+        loja.avisar({ para: [], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: 'Cliente contestou a fatura no app', detalhe: 'a régua parou até a gestão responder', destino: { modulo: 'financeiro', aba: 'cobranca', fatura: c.id } })
+      },
+    ],
+    [
+      <ClockCountdownIcon key="a2" />,
+      'Passam 3 dias sem resposta à contestação (lembrete à gestão)',
+      () => {
+        const c = banco.ler('cobranca').find((x) => faltaNaContestacao(x) === 'resposta')
+        if (!c?.contestacao) return loja.toast('Nenhuma contestação sem resposta.')
+        const contestacao = { ...c.contestacao, em: somarDias(c.contestacao.em, -3) }
+        const { dias } = lembreteDaContestacao(contestacao.em)
+        comoAtor(sistema, () => repos.cobrancas.anotar(c.id, `${plural(dias, 'dia', 'dias')} sem resposta à contestação: a gestão foi lembrada`, { contestacao }, { ferramenta: 'cobranca.pausar_regua' }))
+        loja.avisar({ para: [], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: `Contestação sem resposta há ${plural(dias, 'dia', 'dias')}`, detalhe: `${c.numero}: a cobrança continua parada`, destino: { modulo: 'financeiro', aba: 'cobranca', fatura: c.id } })
       },
     ],
     [

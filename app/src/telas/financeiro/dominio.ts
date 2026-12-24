@@ -131,6 +131,28 @@ export function etapaDaRegua(c: Cobranca, p: PoliticaFinanceira, hoje = HOJE) {
   const proxima = passos.find((x) => x.dias > d)
   return { dias: d, feita, proxima }
 }
+/** O que falta na contestação: a resposta da gestão ou, aceita numa fatura já paga, registrar o desfecho. */
+export function faltaNaContestacao(c: Pick<Cobranca, 'contestacao' | 'situacao'>): 'resposta' | 'desfecho' | null {
+  if (!c.contestacao || ['cancelada', 'substituida', 'baixada_perda'].includes(c.situacao)) return null
+  if (!c.contestacao.aceita_em) return 'resposta'
+  return c.situacao === 'paga' && !c.contestacao.desfecho ? 'desfecho' : null
+}
+
+/** Por que a régua está parada: a contestação não tem data para acabar; o "pago" informado tem. */
+export function pausaDaRegua(c: Cobranca): { motivo: string; ate: string | null } | null {
+  if (faltaNaContestacao(c) === 'resposta') return { motivo: 'contestada pelo cliente', ate: null }
+  return c.regua_pausada_ate ? { motivo: c.regua_pausa_motivo ?? '', ate: c.regua_pausada_ate } : null
+}
+export const textoDaPausa = (p: { ate: string | null }) => (p.ate ? `régua pausada até ${dataCurta(p.ate)}` : 'régua pausada até a gestão responder')
+
+/** Sem resposta, a gestão é lembrada em 3, 7 e 15 dias, e depois a cada 15. */
+export function lembreteDaContestacao(em: string, hoje = HOJE) {
+  const dias = Math.max(0, diasEntre(em, hoje))
+  const marcos = [3, 7, 15]
+  while (marcos[marcos.length - 1] <= dias) marcos.push(marcos[marcos.length - 1] + 15)
+  return { dias, enviados: marcos.filter((m) => m <= dias).length, hoje: marcos.includes(dias), proximo: somarDias(em, marcos.find((m) => m > dias)!) }
+}
+
 export const rotuloDia = (d: number) => (d === 0 ? 'D0' : d > 0 ? `D+${d}` : `D${d}`)
 
 export const centavos = (v: number) => Math.round(v * 100) / 100

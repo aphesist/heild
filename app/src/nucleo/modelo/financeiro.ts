@@ -135,6 +135,18 @@ export interface LinhaCobranca {
   nota_id?: Id | null
 }
 
+/**
+ * O que o cliente contestou, com as palavras dele. A régua da cobrança inteira para, e só a resposta da
+ * gestão encerra: nem o pagamento nem o tempo. Aceita numa cobrança já paga, fica pendente até alguém
+ * registrar o que foi feito do dinheiro.
+ */
+export interface ContestacaoCobranca {
+  em: Data
+  motivo: string
+  aceita_em?: Data | null
+  desfecho?: 'devolvido' | 'abatido' | 'mantido' | null
+}
+
 /** Cobrança (fatura): uma por cliente por mês, serviços em linhas. "Vencida" é derivada. */
 export interface Cobranca extends Registro {
   cliente_id: Id
@@ -150,7 +162,8 @@ export interface Cobranca extends Registro {
   lote_id?: Id | null
   substitui_id?: Id | null
   motivo?: string | null
-  /** Etapa da régua já cumprida ("D+3") e pausa (contestação, "pago" informado, acordo). */
+  contestacao?: ContestacaoCobranca | null
+  /** Etapa da régua já cumprida ("D+3") e pausa com data ("pago" informado). A da contestação vem de `contestacao`. */
   regua_etapa?: string | null
   regua_pausada_ate?: Data | null
   regua_pausa_motivo?: string | null

@@ -1876,6 +1876,33 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `ambiente/loja.tsx`, `nucleo/mapeadores/index.ts`, `dados/{crm,arquivos,financeiro,exemplo,avisos,simulacao}.ts`, `cliente/avisos.tsx`.
 - **Situação:** pedido da coordenação, que confirmou também o Financeiro na lista.
 
+#### 2026-12-24 · WF-CRM · Contestação: a cobrança inteira para, e só a resposta da gestão encerra
+
+- **Problema:** o app dizia "Pausa parcial: o item contestado fica em espera; o resto segue a cobrança normal", e a régua para na cobrança inteira. A contestação acabava em 10 dias, sozinha, e era lida do texto da pausa.
+- **Decisão (da coordenação, igual no backend):**
+  - contestar para a régua da cobrança inteira; não existe pausa por item;
+  - só a resposta da gestão encerra: nem o pagamento integral nem o tempo. Sem resposta, a gestão é lembrada em 3, 7 e 15 dias, e depois a cada 15;
+  - o que o cliente escreveu é dado próprio (`cobranca.contestacao`, com data e motivo); a pausa diz só "contestada pelo cliente";
+  - aceita numa cobrança já paga, fica pendente até alguém registrar o desfecho: devolvido, abatido na próxima ou mantido.
+- **Na tela:** a Visão geral do Financeiro lista as contestações em "Precisa de você", com há quantos dias e o próximo lembrete. A fatura mostra o que o cliente escreveu. Enquanto falta a resposta, "Retomar a régua", a cobrança firme, o aviso formal e a pausa parcial ficam desligados, e o cartão de cobrança já preparado não envia. O painel Demonstração tem "Passam 3 dias sem resposta à contestação".
+- **Fatura em acordo:** saiu da conta de "vencido" em Cobranças, que somava 2 faturas onde a Visão geral dizia 1. Quem está em acordo deve as parcelas.
+- **Fica em aberto:** as telas da gestão para responder e registrar o desfecho, e os nomes dos estados, esperam a BE-E7B. Até lá, nenhuma tela encerra uma contestação; os campos `aceita_em` e `desfecho` são provisórios.
+- **Prova:** `scripts/fatura-unica.cjs`.
+- **Situação:** pedido da coordenação.
+
+#### 2026-12-24 · WF-CRM · Proposta: a fatura do BPO entre escritórios sai do extrato de volume
+
+- **Problema:** os dois contratantes de exemplo (Escritório Alfa e Contábil Beta) têm honorário na Rentabilidade do BPO e nenhuma cobrança no Financeiro. "Faturar", em BPO › Volume, diz "Faturado no Financeiro" e só marca o extrato.
+- **Por que não virou contrato com fatura mensal, como os outros:** o modelo é outro. O preço é por empresa ativa mais o que foi feito no mês, e a fatura só sai depois do extrato, do prazo de contestação e da glosa (plano 10, 7.2 e 7.3; BPO-015). Os honorários de exemplo são só a parte por empresa: Alfa, 32 × R$ 180 = R$ 5.760; Beta, 21 × R$ 210 = R$ 4.410. O extrato do mês soma mais: Alfa, R$ 6.120, com 3 rescisões; Beta, R$ 4.770, com 4 admissões, uma contestada. O contratante também não é cliente do escritório: é um subinquilino, e a `cobranca` exige um cliente.
+- **Proposta:**
+  1. "Faturar" cria a cobrança no Financeiro com as linhas do extrato já sem a glosa, e a NFS-e do serviço de BPO;
+  2. o contratante entra no Financeiro como quem paga, ligado ao subinquilino, e conta como um cliente. As empresas dele não contam;
+  3. a receita recorrente soma só a parte por empresa; o que varia entra como receita do mês;
+  4. o contratante vê a fatura no portal dele, e não no app do cliente.
+- **Impacto se aceita:** a receita do escritório completo passa de R$ 207.620 para R$ 217.790 por mês, e a do cenário "Só BPO", de R$ 9.220 para R$ 19.390. Mudam o Resultado, o caixa e a prova `fatura-unica`.
+- **Falta decidir:** de quem é a entidade que paga (cliente com tipo próprio ou subinquilino direto na cobrança), porque o backend precisa do mesmo desenho.
+- **Situação:** proposta.
+
 #### 2026-12-24 · WF-CRM · O Financeiro mostra só o que o escritório contratou
 
 - **Problema:** no cenário "Só BPO", o Financeiro e o app do cliente mostravam honorário contábil, 13º, notas acima da faixa e a carteira contábil. Com o Pacote BPO desligado, continuavam os contratos e as faturas de BPO. No escritório completo, o Resultado somava R$ 198.400, sem os R$ 9.220 do BPO que a Visão geral e Contratos contavam.

@@ -5,7 +5,7 @@ import { banco } from '@/nucleo/banco'
 import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { linhasDoMes } from './cartoes'
 import type { AcaoCartao } from './dados'
-import { centavos, dataCurta, dataLonga, HOJE, rotuloCompetencia, rotuloMeio, somarDias } from './dominio'
+import { centavos, dataCurta, dataLonga, rotuloCompetencia, rotuloMeio, somarDias } from './dominio'
 import { reguaPadrao } from '@/nucleo/semente/s07'
 import { plural } from '@/lib/plural'
 
@@ -176,5 +176,5 @@ export function envioPixAutomatico(clienteId: string, valor: number, dia: number
 
 export const envioContestacao = (c: Cobranca): Envio => {
   const p = para(c.cliente_id)
-  return { ...p, texto: `Oi, ${p.nome}! Recebemos a sua contestação da ${c.numero}, de ${brl(c.valor)}. A cobrança fica parada até ${dataCurta(somarDias(HOJE, 10))}, enquanto conferimos.` }
+  return { ...p, texto: `Oi, ${p.nome}! Recebemos a sua contestação da ${c.numero}, de ${brl(c.valor)}. A cobrança fica parada enquanto conferimos, até a nossa resposta.` }
 }

@@ -66,6 +66,13 @@ export class RepositorioCobrancas extends Repositorio<'cobranca'> {
     const ctx = op.ctx ?? contextoAtual()
     return this.atualizar(id, { situacao: 'cancelada', motivo, historico: [...c.historico, { quando: agora(), texto: `Cancelada por ${nomeDoAtor(ctx.ator)}: ${motivo}` }] }, { ...op, ferramenta: 'cobranca.cancelar', texto: `${nomeDoAtor(ctx.ator)} cancelou a cobrança ${c.numero}: ${motivo}` })
   }
+  /** O cliente contesta: a régua para até a gestão responder. Uma contestação por vez. */
+  contestar(id: Id, contestacao: { em: string; motivo: string }, texto: string, op: OpcoesEscrita = {}): Cobranca {
+    const c = this.exigir(id)
+    if (!contestacao.motivo.trim()) throw new ErroRegra('Contestar uma fatura exige o motivo.')
+    if (c.contestacao && !c.contestacao.aceita_em) throw new ErroRegra('Esta fatura já está contestada e espera a resposta da gestão.')
+    return this.anotar(id, texto, { contestacao: { em: contestacao.em, motivo: contestacao.motivo.trim() } }, { ...op, ferramenta: 'cobranca.pausar_regua' })
+  }
   /** Linha do histórico da fatura, com evento. */
   anotar(id: Id, texto: string, patch: Partial<Cobranca> = {}, op: OpcoesEscrita = {}): Cobranca {
     const c = this.exigir(id)

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import type { Cobranca, Parcela, PoliticaFinanceira, Recebimento } from '@/nucleo/modelo/financeiro'
 import { useTabela } from '@/nucleo/react'
 import { garantirSementeS07 } from './dados'
-import { atualizarValor, centavos, dataCurta, diasDeAtraso, HOJE, itensVigentes, rotuloCompetencia, situacaoDaCobranca, somaItens, somarDias, type SituacaoTela } from './dominio'
+import { atualizarValor, centavos, dataCurta, diasDeAtraso, faltaNaContestacao, HOJE, itensVigentes, rotuloCompetencia, situacaoDaCobranca, somaItens, somarDias, type SituacaoTela } from './dominio'
 
 /*
  * As faturas e o contrato de um cliente para quem está fora do Financeiro (o
@@ -30,8 +30,8 @@ export interface FaturaDoCliente {
   parcelas: Parcela[]
   /** O que falta pagar agora: a fatura toda, a próxima parcela do acordo ou o resto. */
   aPagar: { valor: number; vencimento: string; parcela?: string; parcelaId?: string } | null
-  /** O que o cliente contestou, enquanto a régua está parada por isso. */
-  contestacao: { motivo: string; ate: string } | null
+  /** O que o cliente contestou, enquanto falta a resposta da gestão ou o desfecho. */
+  contestacao: { em: string; motivo: string; falta: 'resposta' | 'desfecho' } | null
 }
 
 /** O cliente não vê a fatura que não saiu, a trocada por outra nem a baixa interna. */
@@ -82,6 +82,7 @@ export function useFaturas(clienteId?: string | null) {
         const parcelas = tParcelas.filter((p) => p.cobranca_id === c.id).sort((a, b) => a.numero - b.numero)
         const rec = recebimentos.filter((r) => r.cobranca_id === c.id)
         const informada = rec.some((r) => r.situacao === 'informado')
+        const falta = faltaNaContestacao(c)
         const nota = (codigo?: string) => notas.find((n) => n.cobranca_id === c.id && n.codigo === codigo && n.situacao === 'emitida')?.numero
         return {
           id: c.id,
@@ -97,7 +98,7 @@ export function useFaturas(clienteId?: string | null) {
           linhas: c.linhas.map((l) => ({ id: l.id, descricao: l.descricao, valor: l.valor, nota: l.codigo ? nota(l.codigo) : undefined })),
           parcelas,
           aPagar: oQueFalta(c, parcelas, rec.filter((r) => r.situacao === 'confirmado')),
-          contestacao: c.regua_pausada_ate && /contest/i.test(c.regua_pausa_motivo ?? '') ? { motivo: c.regua_pausa_motivo!.replace(/^contestação:\s*/i, ''), ate: dataCurta(c.regua_pausada_ate) } : null,
+          contestacao: c.contestacao && falta ? { em: dataCurta(c.contestacao.em), motivo: c.contestacao.motivo, falta } : null,
         }
       })
     const ct = contratos.find((c) => c.cliente_id === clienteId && !c.arquivado_em && c.situacao !== 'cancelado' && c.situacao !== 'encerrado')

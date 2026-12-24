@@ -9,7 +9,7 @@ import { BotaoAcoes, Deslizante, DuasPilhas, EstadoErro, EstadoVazio, SeloDemons
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
-import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
+import type { ContestacaoCobranca, Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
@@ -17,7 +17,7 @@ import { linhasDoMes } from './cartoes'
 import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
-import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
+import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, faltaNaContestacao, HOJE, lembreteDaContestacao, pausaDaRegua, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro, textoDaPausa } from './dominio'
 import { envioContestacao, envioNaoLocalizado, envioPixAutomatico, envioRecibo } from './envios'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
@@ -44,7 +44,8 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
   const lista = daComp
     .filter((c) => (filtro === 'todas' ? true : filtro === 'abertas' ? ['a_vencer', 'vencida', 'em_acordo', 'aguardando_confirmacao'].includes(fin.situacao(c)) : filtro === 'vencidas' ? fin.situacao(c) === 'vencida' : fin.situacao(c) === 'paga'))
     .filter((c) => !busca || fin.nomeCliente(c.cliente_id).toLowerCase().includes(busca.toLowerCase()) || c.numero.toLowerCase().includes(busca.toLowerCase()))
-  const vencidas = fin.cobrancas.filter((c) => fin.situacao(c) === 'vencida' || c.situacao === 'em_acordo')
+  // Quem está em acordo deve as parcelas, com o vencimento delas: não é fatura vencida (a mesma conta da Visão geral).
+  const vencidas = fin.cobrancas.filter((c) => fin.situacao(c) === 'vencida')
   const soma = (xs: Cobranca[]) => xs.reduce((s, c) => s + c.valor, 0)
   const doMes = fin.cobrancas.filter((c) => c.competencia === COMPETENCIA_ATUAL && c.situacao !== 'cancelada' && c.situacao !== 'substituida')
   const lote = fin.lotes.find((l) => l.competencia === PROXIMA_COMPETENCIA)
@@ -157,7 +158,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
                       <span className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">
                         {plural(servicosLinha, 'serviço', 'serviços')}, {notas.filter((n) => n.situacao === 'emitida').length} NFS-e
                         {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> · NFS-e rejeitada</span>}
-                        {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
+                        {pausaDaRegua(c) && ` · ${textoDaPausa(pausaDaRegua(c)!)}`}
                       </span>
                       <span className="text-right md:col-start-3">
                         <span className="block whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
@@ -271,6 +272,9 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
   const atraso = diasDeAtraso(c)
   const regua = fin.politica ? etapaDaRegua(c, fin.politica) : undefined
   const aberto = ['a_vencer', 'vencida', 'aguardando_confirmacao', 'em_acordo'].includes(s)
+  const pausada = pausaDaRegua(c)
+  const falta = faltaNaContestacao(c)
+  const contestada = falta === 'resposta' ? 'contestada: espera a resposta da gestão' : undefined
   const formal = fin.politica?.regua.find((p) => p.tom === 'formal')?.dias ?? 30
   const pausa = fin.politica?.regua.find((p) => p.tom === 'pausa')?.dias ?? 45
   const cartao = (id: string, acao: Parameters<typeof integrante.pedirCartao>[0]['acao'], resumo: string, argumentos: { rotulo: string; valor: string }[], texto: string, alcada: 'gestor' | 'administrador', ferramenta: string) =>
@@ -280,30 +284,30 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
     { rotulo: 'Registrar pagamento fora do provedor', motivo: !aberto ? 'fatura sem saldo em aberto' : undefined, onSelecionar: () => setModal('pagamento') },
     { rotulo: 'Propor acordo', motivo: s !== 'vencida' ? 'só para fatura vencida' : undefined, onSelecionar: () => setModal('acordo') },
     {
-      rotulo: c.regua_pausada_ate ? 'Retomar a régua' : 'Pausar a régua (contestação)',
-      motivo: !aberto ? 'fatura sem saldo em aberto' : undefined,
+      rotulo: pausada ? 'Retomar a régua' : 'Pausar a régua (contestação)',
+      motivo: !aberto ? 'fatura sem saldo em aberto' : contestada,
       separar: true,
       onSelecionar: async () => {
-        if (c.regua_pausada_ate) return executar(() => repos.cobrancas.anotar(c.id, `${usuario.nome} retomou a régua`, { regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'cobranca.pausar_regua' }), { sucesso: 'Régua retomada.' })
-        const motivo = await confirmar({ titulo: 'Pausar a régua desta fatura?', descricao: 'O cliente contestou (no app ou na conversa). A régua para até alguém resolver; a contestação vira tarefa do Financeiro.', acao: 'Pausar', exigirMotivo: true, rotuloMotivo: 'O que o cliente contestou' })
+        if (pausada) return executar(() => repos.cobrancas.anotar(c.id, `${usuario.nome} retomou a régua`, { regua_pausada_ate: null, regua_pausa_motivo: null }, { ferramenta: 'cobranca.pausar_regua' }), { sucesso: 'Régua retomada.' })
+        const motivo = await confirmar({ titulo: 'Pausar a régua desta fatura?', descricao: 'O cliente contestou (no app ou na conversa). A régua para até a gestão responder; o pagamento não encerra a contestação.', acao: 'Pausar', exigirMotivo: true, rotuloMotivo: 'O que o cliente contestou' })
         if (typeof motivo !== 'string') return
-        if (!(await enviarDireto('cobranca.contestacao', { titulo: 'Pausar e avisar o cliente?', detalhe: 'A régua fica parada por 10 dias.', acao: 'Pausar e avisar', envio: envioContestacao(c) }))) return
-        executar(() => repos.cobrancas.anotar(c.id, `Régua pausada por contestação: ${motivo}`, { regua_pausada_ate: somarDias(HOJE, 10), regua_pausa_motivo: `contestação: ${motivo}` }, { ferramenta: 'cobranca.pausar_regua' }), { sucesso: 'Régua pausada por 10 dias; o cliente foi avisado.' })
+        if (!(await enviarDireto('cobranca.contestacao', { titulo: 'Pausar e avisar o cliente?', detalhe: 'A régua da fatura inteira fica parada até a gestão responder.', acao: 'Pausar e avisar', envio: envioContestacao(c) }))) return
+        executar(() => repos.cobrancas.contestar(c.id, { em: HOJE, motivo }, `${usuario.nome} registrou a contestação do cliente: “${motivo}”. Régua pausada até a gestão responder`), { sucesso: 'Régua pausada até a gestão responder; o cliente foi avisado.' })
       },
     },
     {
       rotulo: 'Mandar a cobrança firme (D+10)',
-      motivo: atraso < 10 ? `a partir de D+10 (hoje ${rotuloDia(atraso)})` : c.regua_etapa === 'D+10' ? 'já enviada' : undefined,
+      motivo: contestada ? contestada : atraso < 10 ? `a partir de D+10 (hoje ${rotuloDia(atraso)})` : c.regua_etapa === 'D+10' ? 'já enviada' : undefined,
       onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
     },
     {
       rotulo: 'Aviso formal (D+30)',
-      motivo: atraso < formal ? `a partir de D+${formal}` : c.aviso_formal_em ? 'já enviado' : undefined,
+      motivo: contestada ? contestada : atraso < formal ? `a partir de D+${formal}` : c.aviso_formal_em ? 'já enviado' : undefined,
       onSelecionar: () => cartao('formal', { tipo: 'aviso_formal', cobranca_id: c.id }, 'Enviar o aviso formal', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }, { rotulo: 'Prazo', valor: '10 dias' }, { rotulo: 'Pausa em', valor: dataCurta(somarDias(c.vencimento, pausa)) }], 'Preparei o aviso formal com prazo de regularização e a data da pausa parcial. Documentos e obrigações nunca são retidos.', 'administrador', 'suspensao.aplicar'),
     },
     {
       rotulo: 'Pausa parcial (D+45)',
-      motivo: atraso < pausa ? `a partir de D+${pausa}` : c.pausa_parcial_em ? 'já aplicada' : !c.aviso_formal_em ? 'precisa do aviso formal antes' : undefined,
+      motivo: contestada ? contestada : atraso < pausa ? `a partir de D+${pausa}` : c.pausa_parcial_em ? 'já aplicada' : !c.aviso_formal_em ? 'precisa do aviso formal antes' : undefined,
       onSelecionar: () => cartao('pausa', { tipo: 'pausa_parcial', cobranca_id: c.id }, 'Aplicar a pausa parcial', [{ rotulo: 'Em espera', valor: 'pedidos novos e extras' }, { rotulo: 'Continua', valor: 'obrigações, guias, documentos' }, { rotulo: 'Reativa', valor: 'sozinha, com o pagamento' }], 'O aviso formal venceu sem pagamento. A pausa parcial põe em espera só os pedidos novos e os extras; a faixa no app explica.', 'administrador', 'suspensao.aplicar'),
     },
     { rotulo: 'Substituir (valor ou vencimento)', motivo: !aberto ? 'fatura sem saldo em aberto' : undefined, separar: true, onSelecionar: () => setModal('substituir') },
@@ -368,14 +372,15 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
       <div className="flex flex-wrap items-center gap-2">
         <SeloSituacao s={s} />
         {atraso > 0 && aberto && <Badge variant="erro">{plural(atraso, 'dia', 'dias')} de atraso</Badge>}
-        {c.regua_pausada_ate && <Badge variant="destaque">régua pausada até {dataCurta(c.regua_pausada_ate)}</Badge>}
+        {pausada && aberto && <Badge variant="destaque">{textoDaPausa(pausada)}</Badge>}
         {c.pausa_parcial_em && <Badge variant="destaque">pausa parcial no app</Badge>}
         <span className="ml-auto flex items-center gap-2">
           <span className="font-heading text-2xl font-light whitespace-nowrap tabular-nums">{brl(c.valor, true)}</span>
           {pode && <BotaoAcoes rotulo="Ações da fatura" acoes={acoes} />}
         </span>
       </div>
-      {c.regua_pausa_motivo && <Nota tom="alerta">Régua pausada: {c.regua_pausa_motivo}. O pago informado não baixa: só o extrato ou o webhook confirmam.</Nota>}
+      {falta && c.contestacao && <NotaContestacao c={c} contestacao={c.contestacao} falta={falta} />}
+      {!falta && pausada?.motivo && <Nota tom="alerta">Régua pausada: {pausada.motivo}. O pago informado não baixa: só o extrato ou o webhook confirmam.</Nota>}
       {(s === 'aguardando_confirmacao' || (s === 'em_acordo' && fin.informada(c))) && pode && <ConfirmarInformado fin={fin} c={c} />}
       <section className="flex flex-col gap-1.5">
         <h3 className="text-sm font-medium">Linhas (uma cobrança, serviços em linhas)</h3>
@@ -439,7 +444,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
       {regua && aberto && (
         <Nota>
           Régua: {regua.feita ? `${rotuloDia(regua.feita.dias)} cumprido (${regua.feita.tom})` : 'nenhum passo ainda'}
-          {regua.proxima && !c.regua_pausada_ate ? ` · próximo: ${rotuloDia(regua.proxima.dias)} em ${dataCurta(somarDias(c.vencimento, regua.proxima.dias))} (${regua.proxima.quem === 'sozinho' ? 'o integrante manda sozinho' : 'cartão'})` : ''}
+          {regua.proxima && !pausada ? ` · próximo: ${rotuloDia(regua.proxima.dias)} em ${dataCurta(somarDias(c.vencimento, regua.proxima.dias))} (${regua.proxima.quem === 'sozinho' ? 'o integrante manda sozinho' : 'cartão'})` : ''}
         </Nota>
       )}
       <section className="flex flex-col gap-1.5">
@@ -454,6 +459,22 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         </ol>
       </section>
     </GavetaFormulario>
+  )
+}
+
+/** O que o cliente contestou e o que falta: a resposta da gestão ou o desfecho do que já foi pago. */
+function NotaContestacao({ c, contestacao, falta }: { c: Cobranca; contestacao: ContestacaoCobranca; falta: 'resposta' | 'desfecho' }) {
+  const l = lembreteDaContestacao(contestacao.em)
+  if (falta === 'desfecho')
+    return (
+      <Nota tom="alerta">
+        Contestação aceita numa fatura já paga: falta registrar se o valor foi devolvido, abatido na próxima ou mantido. O cliente escreveu em {dataCurta(contestacao.em)}: “{contestacao.motivo}”.
+      </Nota>
+    )
+  return (
+    <Nota tom="alerta">
+      {c.situacao === 'paga' ? 'Contestação sem resposta, e o pagamento não encerra' : 'Régua pausada: contestada pelo cliente'}. Em {dataCurta(contestacao.em)}, escreveu: “{contestacao.motivo}”. Só a resposta da gestão encerra; o próximo lembrete é em {dataCurta(l.proximo)}.
+    </Nota>
   )
 }
 

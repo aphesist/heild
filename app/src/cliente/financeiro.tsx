@@ -7,7 +7,7 @@ import type { Cobranca } from '@/nucleo/modelo/financeiro'
 import { comoAtor, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import { plural } from '@/telas/financeiro/comum'
-import { dataCurta, HOJE, mesesExtenso, rotuloCompetencia, rotuloContrato, rotuloSituacao, somarDias } from '@/telas/financeiro/dominio'
+import { dataCurta, HOJE, mesesExtenso, rotuloCompetencia, rotuloContrato, rotuloSituacao } from '@/telas/financeiro/dominio'
 import { depoisDeUteis, faturaAberta, segundaVia, useFaturas, visivelNoApp, type FaturaDoCliente } from '@/telas/financeiro/faturas'
 import { ator, ctxCliente, type Ctx } from './contexto'
 import { agoraTexto, brl, informeAnual } from './dados'
@@ -37,7 +37,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
   const [informe, setInforme] = useState(false)
   const [pixAuto, setPixAuto] = useState<'autorizar' | 'cancelar' | null>(null)
   const minhas = faturas.filter(visivelNoApp)
-  const lista = minhas.filter((f) => filtro === 'todas' || faturaAberta(f))
+  const lista = minhas.filter((f) => filtro === 'todas' || faturaAberta(f) || f.contestacao)
   const pixAtivo = estado.pixAutomatico?.situacao === 'ativo' || (contrato?.meio_pagamento === 'pix_automatico' && estado.pixAutomatico?.situacao !== 'cancelado')
   const mensal = contrato?.total ?? 0
 
@@ -148,29 +148,30 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
             {/* Um pagamento só no mês; os serviços em linhas e a nota de cada um (decisão de 8/11/2026). */}
             {f.linhas.length > 0 && (
               <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
-                {f.linhas.map((l) => {
-                  const pausada = contestada && contestada.motivo.toLowerCase().includes(l.descricao.split(' ')[0].toLowerCase())
-                  return (
-                    <li key={l.id} className="flex gap-2">
-                      <span className="min-w-0 flex-1">
-                        {l.descricao}
-                        {l.nota && (
-                          <>
-                            {' · '}
-                            <span className="whitespace-nowrap">NFS-e {l.nota}</span>
-                          </>
-                        )}
-                        {pausada && ' · em espera'}
-                      </span>
-                      <span className="text-foreground tabular-nums">{brl(l.valor)}</span>
-                    </li>
-                  )
-                })}
+                {f.linhas.map((l) => (
+                  <li key={l.id} className="flex gap-2">
+                    <span className="min-w-0 flex-1">
+                      {l.descricao}
+                      {l.nota && (
+                        <>
+                          {' · '}
+                          <span className="whitespace-nowrap">NFS-e {l.nota}</span>
+                        </>
+                      )}
+                    </span>
+                    <span className="text-foreground tabular-nums">{brl(l.valor)}</span>
+                  </li>
+                ))}
               </ul>
             )}
             {contestada && (
               <Faixa tom="atencao" icone={<PauseCircleIcon weight="fill" />}>
-                {f.linhas.length > 1 ? 'Pausa parcial: o item contestado fica em espera; o resto segue a cobrança normal.' : 'Contestação em análise: a cobrança desta fatura está pausada.'} Motivo: “{contestada.motivo}”. O escritório responde até {contestada.ate}.
+                {contestada.falta === 'desfecho'
+                  ? 'Contestação aceita: o escritório vai acertar com você o valor já pago.'
+                  : f.situacao === 'paga'
+                    ? 'Contestação em análise. O pagamento não encerra a contestação: o escritório ainda vai responder.'
+                    : 'Contestação em análise: a cobrança desta fatura inteira fica parada até o escritório responder.'}{' '}
+                Você escreveu em {contestada.em}: “{contestada.motivo}”.
               </Faixa>
             )}
             {via && <p className="text-xs">2ª via gerada em {via.em}: {brl(via.valor)}, vence {via.vencimento}.</p>}
@@ -217,7 +218,7 @@ export function Financeiro({ ctx }: { ctx: Ctx }) {
           onFechar={() => setContestar(null)}
           onEnviar={(motivo) => {
             loja.criarTarefa({ codigo: 'FIN-011', titulo: `Contestação da fatura ${contestar.competencia}: ${motivo}`, cliente: ctx.clienteNome, setor: 'financeiro_escritorio', prazo: '20/11', status: 'a_fazer', origem: 'pedido_cliente', responsavel: { tipo: 'pessoa', nome: 'Fernanda Lima' } })
-            anotar(contestar.id, `${ctx.contato.nome} contestou pelo app: “${motivo}”. Régua pausada até a resposta (FIN-011)`, { regua_pausada_ate: somarDias(HOJE, 10), regua_pausa_motivo: `contestação: ${motivo}` })
+            comoAtor(ctxCliente(ctx), () => repos.cobrancas.contestar(contestar.id, { em: HOJE, motivo }, `${ctx.contato.nome} contestou pelo app: “${motivo}”. Régua pausada até a gestão responder (FIN-011)`, { semAutorizar: true }))
             loja.avisar({ para: ['u1'], tipo: 'cliente', setor: 'financeiro_escritorio', titulo: `${ctx.clienteNome} contestou a fatura ${contestar.competencia}`, detalhe: `${ctx.contato.nome} pelo app · ${motivo.slice(0, 60)}`, destino: { modulo: 'financeiro', aba: 'cobranca', fatura: contestar.id } })
             loja.registrar(ator(ctx), `Contestou a fatura ${contestar.competencia} (${ctx.clienteNome}): ${motivo}`)
             ctx.avisarApp('Contestação enviada; a régua desta fatura pausa até a resposta.')

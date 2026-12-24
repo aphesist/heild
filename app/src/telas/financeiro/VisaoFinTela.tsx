@@ -8,7 +8,7 @@ import { resultadoDe } from '@/dados/financeiro'
 import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { margemDe } from './ContratosTela'
 import { projecaoCaixa, useFin, useTitularEscritorio } from './dados'
-import { COMPETENCIA_ATUAL, diasDeAtraso, rotuloCompetencia, servicos } from './dominio'
+import { COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, faltaNaContestacao, lembreteDaContestacao, rotuloCompetencia, servicos } from './dominio'
 import { FluxoMensal, SeloTitular } from './pecas'
 
 function Decisao({ icone, titulo, detalhe, destino, rotulo }: { icone: ReactNode; titulo: string; detalhe: string; destino: Destino; rotulo: string }) {
@@ -83,8 +83,11 @@ export function VisaoFinTela() {
     { faixa: 'mais de 30 dias', valor: vencidas.filter((c) => diasDeAtraso(c) > 30).reduce((s, c) => s + c.valor, 0) },
   ]
   // As três vencidas de maior valor aparecem uma a uma; o resto vira uma linha só, com o total.
-  const vencidasTopo = [...vencidas].sort((a, b) => b.valor - a.valor).slice(0, 3)
-  const vencidasResto = vencidas.filter((c) => !vencidasTopo.includes(c))
+  // A contestada tem linha própria: ela pede resposta, e não cobrança.
+  const contestadas = fin.cobrancas.flatMap((c) => (faltaNaContestacao(c) ? [{ c, falta: faltaNaContestacao(c), l: lembreteDaContestacao(c.contestacao!.em) }] : [])).sort((a, b) => b.l.dias - a.l.dias)
+  const aCobrar = vencidas.filter((c) => !faltaNaContestacao(c))
+  const vencidasTopo = [...aCobrar].sort((a, b) => b.valor - a.valor).slice(0, 3)
+  const vencidasResto = aCobrar.filter((c) => !vencidasTopo.includes(c))
   const maxIdade = Math.max(1, ...idades.map((i) => i.valor))
   const proj = projecaoCaixa(fin)
   const i0 = proj.inicio
@@ -133,13 +136,17 @@ export function VisaoFinTela() {
                 {lote && loteSemDecisao && <Decisao icone={<CalendarCheckIcon className="size-5" />} titulo={`Lote de ${rotuloCompetencia(lote.competencia)}: ${plural(lote.quantidade, 'cliente', 'clientes')}, ${brl(lote.total)}`} detalhe={`${lote.decimos} com 13º · ${plural(lote.excecoes.length, 'exceção', 'exceções')} · cartão do Financeiro`} destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Decidir" />}
                 {comunicados.length > 0 && <Decisao icone={<TrendUpIcon className="size-5" />} titulo={`${plural(comunicados.length, 'reajuste comunicado', 'reajustes comunicados')} para aplicar na data-base`} detalhe="as cartas saíram; aplicar é cartão do Administrador" destino={{ modulo: 'financeiro', aba: 'contratos' }} rotulo="Contratos" />}
                 {aAprovar.length > 0 && <Decisao icone={<ReceiptIcon className="size-5" />} titulo={`${plural(aAprovar.length, 'conta', 'contas')} a pagar esperando aprovação`} detalhe={`${brl(aAprovar.reduce((s, c) => s + c.valor, 0), true)} · ${aAprovar.filter((c) => c.alerta).length} com alerta de duplicidade ou fornecedor novo`} destino={{ modulo: 'financeiro', aba: 'pagar' }} rotulo="Contas a pagar" />}
+                {contestadas.slice(0, 3).map(({ c, falta, l }) => (
+                  <Decisao key={`ct-${c.id}`} icone={<ScalesIcon className="size-5" />} titulo={falta === 'desfecho' ? `${fin.nomeCliente(c.cliente_id)}: contestação aceita da fatura de ${rotuloCompetencia(c.competencia)}, já paga` : `${fin.nomeCliente(c.cliente_id)} contestou a fatura de ${rotuloCompetencia(c.competencia)}`} detalhe={falta === 'desfecho' ? `${brl(c.valor, true)} · falta registrar: devolvido, abatido na próxima ou mantido` : `${l.dias ? `sem resposta há ${plural(l.dias, 'dia', 'dias')}` : 'contestada hoje'} · próximo lembrete em ${dataCurta(l.proximo)}`} destino={{ modulo: 'financeiro', aba: 'cobranca', fatura: c.id }} rotulo="Abrir a fatura" />
+                ))}
+                {contestadas.length > 3 && <Decisao icone={<ScalesIcon className="size-5" />} titulo={`Mais ${plural(contestadas.length - 3, 'contestação pendente', 'contestações pendentes')}`} detalhe="a cobrança delas fica parada até a gestão responder" destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Cobranças" />}
                 {vencidasTopo.map((c) => (
                   <Decisao key={c.id} icone={<WarningIcon className="size-5" />} titulo={`${fin.nomeCliente(c.cliente_id)}: fatura de ${rotuloCompetencia(c.competencia)} vencida há ${plural(diasDeAtraso(c), 'dia', 'dias')}`} detalhe={`${brl(c.valor, true)} · régua em ${c.regua_etapa ?? 'andamento'}`} destino={{ modulo: 'financeiro', aba: 'cobranca', fatura: c.id }} rotulo="Cobrança" />
                 ))}
                 {vencidasResto.length > 0 && <Decisao icone={<WarningIcon className="size-5" />} titulo={`Mais ${plural(vencidasResto.length, 'fatura vencida', 'faturas vencidas')}`} detalhe={`${brl(vencidasResto.reduce((t, c) => t + c.valor, 0), true)} no total`} destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Cobranças" />}
                 {aConciliar.length > 0 && <Decisao icone={<ScalesIcon className="size-5" />} titulo={`${plural(aConciliar.length, 'lançamento', 'lançamentos')} para conciliar`} detalhe={plural(aConciliar.filter((l) => l.situacao === 'nao_conciliado').length, 'divergência', 'divergências')} destino={{ modulo: 'financeiro', aba: 'conciliacao' }} rotulo="Conciliação" />}
                 {estouradas.length > 0 && <Decisao icone={<TrendUpIcon className="size-5" />} titulo={`${plural(estouradas.length, 'cliente', 'clientes')} acima da faixa contratada`} detalhe={`${estouradas.slice(0, 3).map((c) => c.cliente).join(', ')}${estouradas.length > 3 ? ` e mais ${estouradas.length - 3}` : ''}`} destino={{ modulo: 'financeiro', aba: 'contratos' }} rotulo="Contratos" />}
-                {!lote && !comunicados.length && !aAprovar.length && !vencidas.length && !aConciliar.length && !estouradas.length && <li className="text-muted-foreground py-3 text-sm">Nada pede você agora.</li>}
+                {!lote && !comunicados.length && !aAprovar.length && !vencidas.length && !contestadas.length && !aConciliar.length && !estouradas.length && <li className="text-muted-foreground py-3 text-sm">Nada pede você agora.</li>}
               </ul>
             </Caixa>
             <Caixa>

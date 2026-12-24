@@ -79,8 +79,7 @@ export function cenarioFinanceiro(foto: Fotografia, base: Fotografia, c: Cenario
         paga_em: situacao === 'paga' ? venc : null,
         lote_id: `cn-lf-${comp}`,
         regua_etapa: opcional(c, venc < HOJE ? (['D+3', 'D+10', 'D+20', 'D+30'] as const)[i % 4] : 'D-5'),
-        regua_pausada_ate: opcional(c, i % 9 === 3 ? maisDias(5) : null),
-        regua_pausa_motivo: opcional(c, i % 9 === 3 ? 'o cliente contestou a faixa de notas' : null),
+        contestacao: opcional(c, i % 9 === 3 ? { em: maisDias(-(i % 20)), motivo: texto(c, 'A faixa de notas não foi combinada', i), ...(situacao === 'paga' && i % 2 ? { aceita_em: HOJE } : {}) } : null),
         pausa_parcial_em: opcional(c, i % 13 === 5 ? HOJE : null),
         historico: [{ quando: `${comp}-01T06:10:00.000Z`, texto: 'Cobrança gerada pelo lote' }],
       })
