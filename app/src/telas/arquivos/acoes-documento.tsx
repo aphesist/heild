@@ -1,6 +1,7 @@
 import { ArrowsLeftRightIcon, CheckCircleIcon, PrinterIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useState } from 'react'
+import { chaveEnvioS09 } from '@/ambiente/efeitos-s09'
 import { integranteDoSetor } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -331,10 +332,11 @@ export function GavetaEnviarCliente({ d, onFechar, onEscrever }: { d: Documento;
       acao="Preparar o cartão"
       acaoDesabilitada={!confere || !para}
       onAcao={() => {
+        loja.lembrar(chaveEnvioS09(`s09-envio-${d.id}`), null, { para, setor })
         loja.mensagemTime(integranteDoSetor(setor), {
           autor: { tipo: 'integrante', setor },
           texto: `Preparei o envio de ${d.nome} para ${para} (${cliente?.nome}). Conferi o CNPJ do documento com o do cliente: bate.`,
-          cartoes: [{ tipo: 'aprovacao', id: `s09-envio-${d.id}`, resumo: `Enviar ${d.nome} a ${para}`, argumentos: [{ rotulo: 'Cliente', valor: cliente?.nome ?? '' }, { rotulo: 'CNPJ conferido', valor: cnpjDoc }, { rotulo: 'Canal', valor: 'app e WhatsApp' }], expiraEm: 'expira em 1 dia' }],
+          cartoes: [{ tipo: 'aprovacao', id: `s09-envio-${d.id}`, resumo: `Enviar ${d.nome} a ${para}`, argumentos: [{ rotulo: 'Cliente', valor: cliente?.nome ?? '' }, { rotulo: 'CNPJ conferido', valor: cnpjDoc }], expiraEm: 'expira em 1 dia' }],
         })
         registrar(`${usuario.nome} preparou o envio de ${d.nome} ao cliente (CNPJ conferido)`, 'documento.enviar_cliente')
         loja.toast('Cartão de envio no chat do integrante do setor.', { modulo: 'inicio', aba: 'time', integrante: integranteDoSetor(setor) }, 'Abrir o cartão')

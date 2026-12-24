@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { destinoDo, enviarDoCartao, enviosDoCartao } from '@/ambiente/envios'
+import { registrarEnvio, registrarLeitor } from '@/ambiente/envios-registro'
 import { useLoja } from '@/ambiente/loja'
 import type { FimFluxo } from '@/dados/simulacao'
 import { banco } from '@/nucleo/banco'
@@ -131,9 +133,25 @@ export function usePedirS08a() {
   }
 }
 
+registrarLeitor('s08a-', (id) => {
+  const c = cartoes()[id]
+  return c && { acao: 's08a.convite', dados: c }
+})
+registrarEnvio('s08a.convite', (d) => {
+  const p = banco.obter('bpo_perfil', d.perfilId)
+  if (!p) return []
+  return (extrasS08a(p).convites ?? [])
+    .filter((v) => v.situacao === 'preparado')
+    .map((v) => {
+      // O convite chega fora do app: a pessoa ainda não entrou.
+      const x = destinoDo({ clienteId: d.clienteId, setor: 'bpo_financeiro', contato: v.nome, whatsapp: v.whatsapp, canal: 'whatsapp' })
+      return { ...x, texto: `Oi, ${x.nome}! Este é o convite para o app do cliente, onde você aprova os pagamentos de ${x.cliente} até ${brl(v.alcada)}${v.reforcada ? ', com confirmação reforçada' : ''}. Toque no link para criar o acesso.` }
+    })
+})
+
 /**
  * O que os cartões `s08a-*` fazem quando a pessoa decide (chamado por
- * `ambiente/efeitos.tsx`). Convite aprovado sai pelo app; recusado, nada sai.
+ * `ambiente/efeitos.tsx`). Convite aprovado sai a cada pessoa; recusado, nada sai.
  */
 export function efeitoCartaoS08a(loja: ReturnType<typeof useLoja>, cartao: string, decisao: string, quem: string): boolean {
   if (!cartao.startsWith('s08a-')) return false
@@ -147,8 +165,10 @@ export function efeitoCartaoS08a(loja: ReturnType<typeof useLoja>, cartao: strin
     loja.toast('Recusado: nenhum convite saiu. Ajuste e peça de novo na ficha.')
     return true
   }
-  const enviados = (extrasS08a(p).convites ?? []).filter((v) => v.situacao === 'preparado').map((v) => v.nome)
-  gravarS08a(p.id, (x) => ({ ...x, convites: (x.convites ?? []).map((v) => (v.situacao === 'preparado' ? { ...v, situacao: 'enviado' as const, enviado_em: agoraBpo() } : v)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} aprovou: convite do app enviado a ${enviados.join(' e ')}` })
+  // Quem não tem endereço continua com o convite preparado.
+  const enviados = enviosDoCartao(cartao).flatMap((e) => (e.falta ? [] : [e.pessoa!.nome]))
+  enviarDoCartao(loja, cartao)
+  gravarS08a(p.id, (x) => ({ ...x, convites: (x.convites ?? []).map((v) => (v.situacao === 'preparado' && enviados.includes(v.nome) ? { ...v, situacao: 'enviado' as const, enviado_em: agoraBpo() } : v)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${quem} aprovou: convite do app enviado a ${enviados.join(' e ')}` })
   loja.avisar({ para: [], tipo: 'cliente', setor: 'bpo_financeiro', titulo: `Convite do app enviado a ${enviados.length} pessoa${enviados.length > 1 ? 's' : ''} de ${nome}`, detalhe: 'aguardando o primeiro acesso', destino: { modulo: 'bpo', aba: 'carteira', cliente: c.clienteId } })
   loja.toast(`Convite enviado a ${enviados.join(' e ')}. O passo fecha quando entrarem no app.`)
   return true

@@ -1,5 +1,6 @@
 import { ArrowSquareOutIcon, CheckCircleIcon, CircleDashedIcon, CircleHalfIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, EyeIcon, FileArchiveIcon, LockSimpleIcon, PaperPlaneTiltIcon, SparkleIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { registrarEnvio } from '@/ambiente/envios-registro'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -446,7 +447,27 @@ registrarEfeitoS04('ciclo.mudar', (cartao, ctx) => {
   }
 })
 
+registrarEnvio('trilha.dossie', (d) => {
+  const e = lerTrilha(d.cliente, 'saida')
+  const cliente = repos.clientes.obter(d.cliente)?.nome ?? 'cliente'
+  const sucessor = e?.saida?.sucessor?.trim()
+  const email = e?.saida?.sucessor_email?.trim()
+  return {
+    para: sucessor || 'Escritório sucessor',
+    pessoa: { nome: sucessor || 'Escritório sucessor', papel: 'escritório sucessor' },
+    canal: 'email',
+    endereco: email || undefined,
+    falta: !sucessor ? 'informar o escritório sucessor' : !email ? 'informar o e-mail do escritório sucessor' : undefined,
+    setor: 'societario',
+    clienteId: d.cliente,
+    cliente,
+    assunto: `Dossiê de saída · ${cliente}`,
+    texto: `Olá! Segue o dossiê de saída de ${cliente}, com ${plural(e?.dossie?.manifesto.length ?? 0, 'pacote', 'pacotes')} e o manifesto. Pedimos a assinatura do termo de entrega, que vai junto.`,
+    anexos: [...(e?.dossie?.manifesto ?? []).map((m) => ({ nome: m.arquivo, tipo: 'pacote' })), { nome: 'Termo de entrega.pdf', tipo: 'para assinar' }],
+  }
+})
 registrarEfeitoS04('trilha.dossie', (cartao, ctx) => {
+  ctx.enviar()
   const id = (cartao.extras?.dados as { cliente?: string })?.cliente
   const e = id ? lerTrilha(id, 'saida') : undefined
   if (!id || !e?.dossie) return
@@ -579,6 +600,10 @@ function TrilhaSaida({ c, estado }: { c: ClienteE; estado?: EstadoTrilha }) {
           <label className="flex items-center gap-2 text-sm">
             Sucessor
             <Entrada className="h-8" placeholder="Nome do escritório sucessor" value={s.sucessor ?? ''} onChange={(e) => atualizar({ saida: { ...s, sucessor: e.target.value } })} />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            E-mail
+            <Entrada className="h-8" type="email" placeholder="E-mail do escritório sucessor" value={s.sucessor_email ?? ''} onChange={(e) => atualizar({ saida: { ...s, sucessor_email: e.target.value } })} />
           </label>
         </Secao>
       </div>

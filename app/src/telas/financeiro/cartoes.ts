@@ -1,3 +1,4 @@
+import { enviar, enviosDoCartao } from '@/ambiente/envios'
 import type { useLoja } from '@/ambiente/loja'
 import type { UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
@@ -6,7 +7,8 @@ import type { Cobranca, LinhaCobranca } from '@/nucleo/modelo/financeiro'
 import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
-import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos, somarDias } from './dominio'
+import { CARTOES_DO_LOTE, loteDoChat, parcelasDoAcordo } from './envios'
+import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos } from './dominio'
 import { plural } from '@/lib/plural'
 
 /*
@@ -159,11 +161,10 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
     }
     case 'acordo': {
       const cb = repos.cobrancas.obter(a.cobranca_id)!
-      const total = centavos(cb.valor * (1 - a.desconto / 100))
-      const parcela = centavos(total / a.parcelas)
-      for (let i = 0; i < a.parcelas; i++) repos.parcelas.criar({ cobranca_id: cb.id, numero: i + 1, vencimento: somarDias(a.primeira, 30 * i), valor: i === a.parcelas - 1 ? centavos(total - parcela * (a.parcelas - 1)) : parcela, situacao: 'aberta' }, { texto: `Parcela ${i + 1} de ${a.parcelas} do acordo` })
+      const parcelas = parcelasDoAcordo(cb.valor, a)
+      for (const p of parcelas) repos.parcelas.criar({ cobranca_id: cb.id, ...p, situacao: 'aberta' }, { texto: `Parcela ${p.numero} de ${a.parcelas} do acordo` })
       repos.cobrancas.anotar(cb.id, `Acordo em ${plural(a.parcelas, 'parcela', 'parcelas')}${a.desconto ? ` com ${a.desconto}% de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
-      return { texto: `Acordo registrado: ${a.parcelas}× ${brl(parcela)}. A proposta vai ao cliente pelo número de Gestão e Atendimento.` }
+      return { texto: `Acordo registrado: ${a.parcelas}× ${brl(parcelas[0].valor)}. A proposta foi ao cliente pelo número de Gestão e Atendimento.` }
     }
     case 'regua_firme':
       repos.cobrancas.anotar(a.cobranca_id, `D+10: cobrança firme enviada ao financeiro e ao sócio (pré-visualização aprovada por ${quem})`, { regua_etapa: 'D+10' }, { ferramenta: 'cobranca.pausar_regua' })
@@ -260,12 +261,12 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
   }
 }
 
-/** O cartão `fik1` (o lote de dezembro do chat do Financeiro) e todos os `s07-*`. Devolve `true` se tratou. */
+/** Os cartões do lote de dezembro no chat do Financeiro (`fik1`, `sim-fin1`) e todos os `s07-*`. Devolve `true` se tratou. */
 export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: Loja; usuario: UsuarioCfg; permissoes: Permissoes }): boolean {
-  if (!cartao.startsWith('s07-') && cartao !== 'fik1') return false
+  if (!cartao.startsWith('s07-') && !CARTOES_DO_LOTE.includes(cartao)) return false
   const { loja, usuario, permissoes } = ctx
   const registro = repos.cartoes.obter(cartao)
-  const acao: AcaoCartao | undefined = cartao === 'fik1' ? { tipo: 'lote', lote_id: banco.ler('lote_faturamento').find((l) => l.cartao_id === 'fik1')?.id ?? '' } : (registro?.argumentos as unknown as AcaoCartao)
+  const acao: AcaoCartao | undefined = CARTOES_DO_LOTE.includes(cartao) ? loteDoChat() : (registro?.argumentos as unknown as AcaoCartao)
   if (registro && registro.status !== 'pendente') {
     loja.toastErro(`Este cartão já foi decidido por ${String(registro.extras?.decidido_por_nome ?? registro.decidido_por)}.`)
     return true
@@ -285,7 +286,9 @@ export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: L
       return true
     }
   }
-  loja.decidir(cartao, decisao)
+  // O lote de dezembro tem dois cartões no chat: decidir um decide o outro.
+  if (CARTOES_DO_LOTE.includes(cartao)) CARTOES_DO_LOTE.forEach((id) => loja.decidir(id, decisao))
+  else loja.decidir(cartao, decisao)
   if (decisao === 'recusar') {
     loja.toast('Recusado. O integrante Financeiro não executa; o item continua como estava.')
     return true
@@ -295,7 +298,10 @@ export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: L
     return true
   }
   try {
+    // As mensagens são as que o cartão mostrava, montadas antes de a ação mudar os dados.
+    const envios = enviosDoCartao(cartao).filter((e) => !e.falta)
     const r = executar(acao, usuario.nome, loja)
+    envios.forEach((e) => enviar(loja, e))
     loja.toast(r.texto, r.destino, r.rotulo)
   } catch (e) {
     loja.toastErro(e instanceof Error ? e.message : String(e))

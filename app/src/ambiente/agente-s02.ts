@@ -5,6 +5,7 @@ import { nomeDoSetor, type FimFluxo } from '@/dados/simulacao'
 import type { ArgumentoCartao, Cartao } from '@/dados/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { argumentosParaGuardar } from './cartoes-aprovacao'
+import { enviarDoCartao } from './envios'
 import { integranteDoSetor } from './fluxos'
 import { useLoja, type Destino } from './loja'
 import { useSessao } from './sessao'
@@ -43,6 +44,8 @@ export interface ContextoExecucao {
   quem: string
   usuarioId: string
   editado: boolean
+  /** Manda ao cliente o que o cartão mostrou, antes de mudar os dados da ação. Devolve as conversas em que entrou. */
+  enviar: () => string[]
 }
 
 const executores = new Map<string, ExecutorS02>()
@@ -104,7 +107,7 @@ function fraseDoAprendizado(l: LicaoS02, decisao: string, editado: boolean): str
 /* ---------- Efeito dos cartões da S02 (chamado por efeitos.tsx) ---------- */
 
 /** Decide um cartão `s02-…`: executa (ou não), aprende e responde no chat do integrante. */
-export function efeitoCartaoS02(cartaoId: string, decisao: string, ctx: Omit<ContextoExecucao, 'editado'> & { /** Comentário de quem decidiu: entra na lição. */ comentario?: string }) {
+export function efeitoCartaoS02(cartaoId: string, decisao: string, ctx: Omit<ContextoExecucao, 'editado' | 'enviar'> & { /** Comentário de quem decidiu: entra na lição. */ comentario?: string }) {
   const cartao = banco.ler('cartao_aprovacao').find((c) => c.id === cartaoId)
   const acao = cartao?.argumentos as AcaoS02 | undefined
   const setor = (cartao?.extras?.setor as SetorIntegrante | undefined) ?? 'geral'
@@ -119,7 +122,7 @@ export function efeitoCartaoS02(cartaoId: string, decisao: string, ctx: Omit<Con
     return
   }
   const fn = acao && executores.get(acao.tipo)
-  if (fn) fn(acao, { ...ctx, editado })
+  if (fn) fn(acao, { ...ctx, editado, enviar: () => enviarDoCartao(ctx.loja, cartaoId) })
   else ctx.loja.toast('Aprovado. O integrante segue com o trabalho.')
   ctx.loja.registrar(ctx.quem, `Aprovou${editado ? ' (com edição)' : ''}: ${cartao?.resumo_humano ?? cartaoId}`)
   ctx.loja.mensagemTime(integrante, { autor: { tipo: 'integrante', setor }, texto: fraseDoAprendizado(licao, decisao, editado) })

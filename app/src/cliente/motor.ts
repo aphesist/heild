@@ -1,4 +1,6 @@
 import { retoques } from '@/nucleo/repositorios'
+import { destinoDo, enviar, enviosDoCartao, valorDaTela } from '@/ambiente/envios'
+import { registrarEnvio, registrarLeitor } from '@/ambiente/envios-registro'
 import { integranteDoSetor } from '@/ambiente/fluxos'
 import type { useLoja } from '@/ambiente/loja'
 import { P } from '@/dados/arquivos'
@@ -138,8 +140,38 @@ export function prepararResposta(loja: Loja, a: { clienteId: string; clienteNome
   })
 }
 
+/* ---------- O que cada cartão manda ao cliente (o cartão mostra; aprovar envia) ---------- */
+
+type Payload<T extends PayloadCartao['tipo']> = Extract<PayloadCartao, { tipo: T }>
+registrarLeitor('s10-', (id) => {
+  const p = valorDaTela<Record<string, PayloadCartao>>(CHAVE_CARTOES)?.[id]
+  return p && { acao: `s10.${p.tipo}`, dados: p }
+})
+registrarEnvio('s10.reenvio', (d) => {
+  const p = d as Payload<'reenvio'>
+  const x = destinoDo({ clienteId: p.clienteId, setor: 'gestao_atendimento', contato: p.contato, canal: p.canal, exato: true, conversa: p.conversa })
+  return { ...x, texto: `Oi, ${x.nome}! Reenviando ${p.docNome}: está no app, é só tocar no link (pede login). Qualquer dúvida, é por aqui.`, anexos: [{ nome: p.docNome, tipo: 'pdf' }] }
+})
+registrarEnvio('s10.simulado', (d) => {
+  const p = d as Payload<'simulado'>
+  const x = destinoDo({ clienteId: p.clienteId, cliente: p.clienteNome, setor: 'dp', contato: p.contato, canal: 'app' })
+  return { ...x, texto: `Oi, ${x.nome}! O simulado de rescisão de ${p.empregado} está no app, em Pedidos. Total líquido: ${brl(simuladoRescisao(p.empregado, p.tipoRescisao, p.data).total)}. Vai seguir com a rescisão?`, anexos: [{ nome: `Simulado de rescisão - ${p.empregado}.pdf`, tipo: 'pdf' }] }
+})
+registrarEnvio('s10.declaracao', (d) => {
+  const p = d as Payload<'declaracao'>
+  return { ...destinoDo({ clienteId: p.clienteId, cliente: p.clienteNome, setor: 'contabil', contato: p.contato, canal: 'app', exato: true }), assunto: 'Declaração de faturamento assinada', texto: `${p.periodo}: ${brl(p.receita)} · assinatura do contador conferida`, anexos: [{ nome: `Declaração de faturamento - ${p.periodo}.pdf`, tipo: 'pdf' }] }
+})
+registrarEnvio('s10.termo', (d) => {
+  const p = d as Payload<'termo'>
+  return { ...destinoDo({ clienteId: p.clienteId, cliente: p.clienteNome, setor: 'dp', contato: p.contato, canal: 'app', exato: true }), assunto: `Documento para assinar: ${p.titulo}`, texto: p.texto }
+})
+registrarEnvio('s10.resposta', (d) => {
+  const p = d as Payload<'resposta'>
+  return { ...destinoDo({ clienteId: p.clienteId, cliente: p.clienteNome, setor: 'gestao_atendimento', contato: p.contato, canal: 'app', conversa: p.conversa }), conversa: p.conversa, texto: p.texto }
+})
+
 /** O que cada cartão `s10-*` faz quando uma pessoa do escritório decide. */
-export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, quem: string, conversaDe: (cliente: string, setor: SetorIntegrante, contato?: string) => string) {
+export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, quem: string) {
   const payloads = (loja.estado.memoria[CHAVE_CARTOES] ?? {}) as Record<string, PayloadCartao>
   const p = payloads[cartao]
   const aprovou = decisao !== 'recusar'
@@ -154,10 +186,11 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
     loja.toast('Recusado. Nada foi ao cliente; o trabalho volta para uma pessoa decidir.')
     return
   }
+  // O que sai é o que o cartão mostrou.
+  const [envio] = enviosDoCartao(cartao)
   if (p.tipo === 'reenvio') {
     const doc = loja.documentos.find((d) => d.id === p.docId)
-    const conversa = p.conversa ?? conversaDe(loja.clientes.find((c) => c.id === p.clienteId)?.nome ?? '', 'gestao_atendimento', p.contato)
-    loja.mensagemCrm(conversa, { tipo: 'mensagem', de: 'integrante', autor: 'Atendimento', setor: 'gestao_atendimento', canal: p.canal === 'whatsapp' ? 'whatsapp' : 'email', texto: `Oi, ${p.contato.split(' ')[0]}! Reenviando ${p.docNome}: está no app, é só tocar no link (pede login). Qualquer dúvida, é por aqui.`, anexos: [{ nome: p.docNome, tipo: 'pdf' }], entrega: 'enviada' })
+    const conversa = enviar(loja, envio)
     if (doc) loja.ajustarDocumento(doc.id, { entregas: [...(doc.entregas ?? []), { quem: `${p.contato} (reenvio por ${p.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'})`, acao: 'enviado', quando: `hoje ${agoraTexto().slice(6)}` }] })
     loja.lembrar('s10:reenvios', retoques(), (m: Record<string, Reenvio>) => ({ ...m, [p.docId]: { ...m[p.docId], situacao: 'enviado', em: agoraTexto() } }))
     loja.registrar(quem, `Aprovou${editado} o reenvio de ${p.docNome} por ${p.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'} (D-17)`)
@@ -169,8 +202,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
     const doc = loja.adicionarDocumento({ nome: `Simulado de rescisão - ${p.empregado}.pdf`, clienteId: p.clienteId, pasta: P.folha, tipo: 'folha', competencia: '11/2026', origem: 'gerado_plataforma', conector: 'a1', tamanho: '96 KB', quando: HOJE, por: 'DP (integrante)', dados: { empregado: p.empregado, tipo: p.tipoRescisao, total: brl(s.total) }, forcarVisivel: true })
     loja.lembrar(`s10:pedidos:${p.clienteId}`, retoques(), (m: Record<string, ExtraPedido>) => ({ ...m, [p.tarefaId]: { ...m[p.tarefaId], simulado: { entregueEm: agoraTexto(), lembretes: ['D+1 agendado (19/11)', 'D+3 agendado (23/11)'] }, resultado: doc.id } }))
     loja.atualizarTarefa(p.tarefaId, { status: 'aguardando_cliente' })
-    const conversa = conversaDe(p.clienteNome, 'dp', p.contato)
-    loja.mensagemCrm(conversa, { tipo: 'mensagem', de: 'integrante', autor: 'DP', setor: 'dp', canal: 'app', texto: `Oi, ${p.contato.split(' ')[0]}! O simulado de rescisão de ${p.empregado} está no app, em Pedidos. Total líquido: ${brl(s.total)}. Vai seguir com a rescisão?`, anexos: [{ nome: doc.nome, tipo: 'pdf' }] })
+    enviar(loja, envio)
     publicarAviso(loja, p.clienteId, { categoria: 'tarefa', prioridade: 'alta', titulo: `Simulado de rescisão pronto: ${p.empregado}`, corpo: `Total líquido ${brl(s.total)} · responda se vai seguir`, area: 'folha', destino: { tela: 'pedidos', item: p.tarefaId } })
     loja.registrar(quem, `Aprovou${editado} o envio do simulado de rescisão de ${p.empregado} (${p.clienteNome}, C2-02)`)
     loja.toast(`Simulado enviado a ${p.contato}. O DP cobra a resposta em D+1 e D+3.`)
@@ -180,7 +212,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
     const doc = loja.adicionarDocumento({ nome: `Declaração de faturamento - ${p.periodo}.pdf`, clienteId: p.clienteId, pasta: P.contabil, tipo: 'relatorio', competencia: '11/2026', origem: 'gerado_plataforma', conector: 'a1', tamanho: '74 KB', quando: HOJE, por: 'Contábil (assinado pelo contador)', dados: { receita: brl(p.receita), finalidade: p.finalidade, periodo: p.periodo }, forcarVisivel: true })
     loja.lembrar(`s10:pedidos:${p.clienteId}`, retoques(), (m: Record<string, ExtraPedido>) => ({ ...m, [p.tarefaId]: { ...m[p.tarefaId], declaracao: { receita12m: p.receita, fontes: 'notas (XML) × PGDAS-D', assinadaEm: agoraTexto(), docId: doc.id }, resultado: doc.id } }))
     loja.atualizarTarefa(p.tarefaId, { status: 'concluida' })
-    publicarAviso(loja, p.clienteId, { categoria: 'documento', prioridade: 'alta', titulo: 'Declaração de faturamento assinada', corpo: `${p.periodo}: ${brl(p.receita)} · assinatura do contador conferida`, area: 'guias', destino: { tela: 'documentos', item: doc.id } })
+    publicarAviso(loja, p.clienteId, { categoria: 'documento', prioridade: 'alta', titulo: envio.assunto ?? '', corpo: envio.texto, area: 'guias', destino: { tela: 'documentos', item: doc.id } })
     loja.registrar(quem, `Assinou como contador${editado} e enviou a declaração de faturamento da ${p.clienteNome} (C2-14, D-16)`)
     loja.toast(`Declaração assinada e entregue no app da ${p.clienteNome}.`)
     return
@@ -194,7 +226,7 @@ export function efeitoCartaoS10(loja: Loja, cartao: string, decisao: string, que
     return
   }
   if (p.tipo === 'resposta') {
-    loja.mensagemCrm(p.conversa, { tipo: 'mensagem', de: 'integrante', autor: 'Atendimento', setor: 'gestao_atendimento', canal: 'app', texto: p.texto })
+    enviar(loja, { ...envio, setor: 'gestao_atendimento' })
     loja.statusConversa(p.conversa, 'em_atendimento')
     loja.registrar(quem, `Aprovou${editado} a resposta do assistente para ${p.contato} (${p.clienteNome})`)
     loja.toast(`Resposta enviada a ${p.contato}, assinada como assistente.`, { modulo: 'crm', aba: 'conversas', conversa: p.conversa }, 'Ver a conversa')

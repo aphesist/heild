@@ -1,6 +1,7 @@
 import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckCircleIcon, CheckIcon, CircleIcon, EnvelopeSimpleIcon, MagnifyingGlassIcon, PaletteIcon, SkipForwardIcon, SpinnerIcon, UploadSimpleIcon, UserPlusIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useEscritorioCfg, useSetoresCfg } from '@/ambiente/configuracoes'
+import { chaveEnvioS09 } from '@/ambiente/efeitos-s09'
 import { salvarContas, useContas, useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
@@ -469,10 +470,12 @@ function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   const { usuario } = useSessao()
   const semAcesso = loja.clientes.filter((_, i) => i % 3 !== 0)
   const disparar = () => {
+    const id = `s09-campanha-${Date.now()}`
+    loja.lembrar(chaveEnvioS09(id), null, { clientes: semAcesso.map((c) => c.id) })
     loja.mensagemTime('i-societario', {
       autor: { tipo: 'integrante', setor: 'societario' },
-      texto: `Preparei a campanha de acessos: ${plural(semAcesso.length, 'cliente recebe', 'clientes recebem')} o pedido de procuração no e-CAC (SOC-014) e os logins de prefeitura e Sefaz (SOC-011), pelo app e pelo WhatsApp. Eu acompanho e cobro quem não responder.`,
-      cartoes: [{ tipo: 'aprovacao', id: `s09-campanha-${Date.now()}`, resumo: `Enviar a campanha de acessos para ${plural(semAcesso.length, 'cliente', 'clientes')}`, argumentos: [{ rotulo: 'Canal', valor: 'app e WhatsApp' }, { rotulo: 'Lembrete', valor: 'em 3 e 7 dias' }], lote: semAcesso.length, expiraEm: 'expira em 2 dias' }],
+      texto: `Preparei a campanha de acessos: ${plural(semAcesso.length, 'cliente recebe', 'clientes recebem')} o pedido de procuração no e-CAC (SOC-014) e os logins de prefeitura e Sefaz (SOC-011). Eu acompanho e cobro quem não responder.`,
+      cartoes: [{ tipo: 'aprovacao', id, resumo: `Enviar a campanha de acessos para ${plural(semAcesso.length, 'cliente', 'clientes')}`, argumentos: [{ rotulo: 'Lembrete', valor: 'em 3 e 7 dias' }], lote: semAcesso.length, expiraEm: 'expira em 2 dias' }],
     })
     registrar(`${usuario.nome} pediu a campanha de acessos ao Societário`, 'implantacao.campanha')
     loja.toast('Cartão em lote no chat do Societário. Nada sai ao cliente sem o seu sim.', { modulo: 'inicio', aba: 'time', integrante: 'i-societario' }, 'Abrir o Societário')

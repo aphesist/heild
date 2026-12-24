@@ -4,13 +4,11 @@ import { Avatar } from '@/components/ui/avatar'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Badge, Contador } from '@/components/ui/badge'
 import { Tooltip } from '@/components/ui/tooltip'
-import { BotoesDecisao } from '@/components/compostos/botoes-decisao'
 import * as exemplo from '@/dados/exemplo'
 import type { Notificacao } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
-import { useEfeitosCartao } from './efeitos'
 import { abrirAprovacoes } from './cartoes-aprovacao'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
@@ -236,7 +234,6 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
   const nav = useNavegacao()
   const { usuario } = useSessao()
   const aparencia = useAparencia()
-  const efeitos = useEfeitosCartao()
   const notificacoes = useTabela('notificacao')
   const clientes = useTabela('cliente')
   const [descartados, setDescartados] = usePersistente<string[]>(`s01:sino:descartados:${usuario.id}`, [])
@@ -322,18 +319,17 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
         </div>
         {pendente && (
           <div className="px-3 pb-3 pl-12">
-            <BotoesDecisao
-              // Corrigir no padrão novo: a central de aprovações abre com este cartão, e o argumento se corrige no lugar.
-              onCorrigir={() => {
+            {/* O sino não mostra o cartão: a decisão é na central, com os dados e a mensagem ao cliente à vista. */}
+            <Button
+              size="sm"
+              onClick={() => {
                 setAberto(false)
                 repos.notificacoes.ler(n.id, usuario.id)
                 abrirAprovacoes({ cartao: pendente.cartao.id })
               }}
-              onDecidir={(d) => {
-                efeitos(pendente.cartao.id, d)
-                repos.notificacoes.ler(n.id, usuario.id)
-              }}
-            />
+            >
+              Ver e aprovar
+            </Button>
           </div>
         )}
       </li>

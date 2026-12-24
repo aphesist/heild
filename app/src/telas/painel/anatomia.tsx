@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArchiveIcon, CheckIcon, LockSimpleIcon, RobotIcon, TimerIcon } from '@phosphor-icons/react'
-import { useEfeitosCartao } from '@/ambiente/efeitos'
+import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -165,10 +165,9 @@ export function HistoricoPerfil({ clienteId, titulo, onFechar }: { clienteId?: s
   )
 }
 
-/** Cartões do integrante do setor ainda pendentes, no topo das ações (03, 5 E), decidindo ali mesmo. */
+/** Cartões do integrante do setor ainda pendentes, no topo das ações (03, 5 E); a decisão é na central, com o cartão inteiro à vista. */
 export function CartoesPendentes({ setor, clienteId }: { setor: SetorIntegrante; clienteId?: string }) {
   const cartoes = useTabela('cartao_aprovacao')
-  const efeitos = useEfeitosCartao()
   const { usuario } = useSessao()
   const pendentes = cartoes.filter((c) => c.status === 'pendente' && c.id.startsWith('s02-') && c.extras?.setor === setor && (!clienteId || !c.extras?.cliente_id || c.extras.cliente_id === clienteId))
   if (!pendentes.length) return null
@@ -184,18 +183,19 @@ export function CartoesPendentes({ setor, clienteId }: { setor: SetorIntegrante;
             <span className="text-muted-foreground block text-xs">preparado pelo {rotuloSetorCurto[setor]} · aguardando aprovação</span>
           </span>
           {decide(c) && (
-            <span className="flex gap-1">
-              <Button size="sm" className="h-7 rounded-full" onClick={() => efeitos(c.id, 'aprovar')}>
-                Aprovar
-              </Button>
-              <Button size="sm" variant="ghost" className="h-7 rounded-full" onClick={() => efeitos(c.id, 'recusar')}>
-                Recusar
-              </Button>
-            </span>
+            <Button size="sm" className="h-7 rounded-full" onClick={() => abrirAprovacoes({ cartao: c.id })}>
+              Ver e aprovar
+            </Button>
           )}
         </li>
       ))}
-      {pendentes.length > 3 && <li className="text-muted-foreground text-xs">e mais {pendentes.length - 3} no chat do integrante</li>}
+      {pendentes.length > 3 && (
+        <li>
+          <Button size="sm" variant="link" className="h-auto px-0 text-xs" onClick={() => abrirAprovacoes({ setor })}>
+            Ver todos ({pendentes.length})
+          </Button>
+        </li>
+      )}
     </ul>
   )
 }

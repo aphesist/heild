@@ -289,7 +289,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
     {
       rotulo: 'Mandar a cobrança firme (D+10)',
       motivo: atraso < 10 ? `a partir de D+10 (hoje ${rotuloDia(atraso)})` : c.regua_etapa === 'D+10' ? 'já enviada' : undefined,
-      onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }, { rotulo: 'Canal', valor: 'WhatsApp e e-mail' }, { rotulo: 'Para', valor: 'financeiro e sócio' }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
+      onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
     },
     {
       rotulo: 'Aviso formal (D+30)',

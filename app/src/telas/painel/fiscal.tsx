@@ -964,7 +964,7 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
                 ferramenta="fiscal.resumo.enviar"
                 setor="fiscal"
                 onClick={() => {
-                  postar({ setor: 'fiscal', acao: 'fiscal.resumo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'resumo', texto: `Preparei o resumo fiscal de ${COMPETENCIA} para ${cliente.nome}. Confere antes de eu mandar.`, resumo: `Enviar resumo do mês · ${cliente.nome}`, argumentos: [{ rotulo: 'Prévia', valor: texto.slice(0, 90) + (texto.length > 90 ? '…' : '') }], dados: { texto } })
+                  postar({ setor: 'fiscal', acao: 'fiscal.resumo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'resumo', texto: `Preparei o resumo fiscal de ${COMPETENCIA} para ${cliente.nome}. Confere antes de eu mandar.`, resumo: `Enviar resumo do mês · ${cliente.nome}`, dados: { texto } })
                   atualizar((x) => ({ ...x, resumo: 'aguardando' }))
                 }}
               >

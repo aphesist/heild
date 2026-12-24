@@ -17,6 +17,7 @@ import { carteiraAgregada } from '@/nucleo/semente/s07'
 import { servicos as apis } from '@/servicos'
 import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
+import { REAJUSTE_DA_CARTEIRA } from './envios'
 import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
 
 const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
@@ -988,7 +989,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
       largura="lg"
       onFechar={onFechar}
       titulo={`Campanha de reajuste: ${mesesExtenso[mes - 1]}`}
-      descricao={`${plural(daData.length || alvo.length, 'contrato', 'contratos')} de exemplo com data-base em ${mesesExtenso[mes - 1]} (+ 23 da carteira). O integrante Financeiro prepara; o envio e a aplicação são sempre cartão do Administrador.`}
+      descricao={`${plural(daData.length || alvo.length, 'contrato', 'contratos')} de exemplo com data-base em ${mesesExtenso[mes - 1]} (+ ${REAJUSTE_DA_CARTEIRA} da carteira). O integrante Financeiro prepara; o envio e a aplicação são sempre cartão do Administrador.`}
       acao={ultimo ? `Preparar o cartão (${plural(cartas.length, 'carta', 'cartas')})` : 'Continuar'}
       acaoDesabilitada={(passo === 0 && !pct) || (ultimo && !cartas.length)}
       onAcao={() => {
@@ -999,7 +1000,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
           resumo: `Enviar as cartas de reajuste de ${rotuloCompetencia(competencia)}`,
           argumentos: [
             { rotulo: 'Índice', valor: `${indice} ${pct?.v.toLocaleString('pt-BR')}%` },
-            { rotulo: 'Cartas', valor: `${cartas.length} de exemplo + 23 da carteira` },
+            { rotulo: 'Cartas', valor: `${cartas.length} de exemplo + ${REAJUSTE_DA_CARTEIRA} da carteira` },
             { rotulo: 'Acima do índice', valor: String(cartas.filter((x) => x.grupo === 'acima').length) },
             { rotulo: 'Canal', valor: canal },
           ],

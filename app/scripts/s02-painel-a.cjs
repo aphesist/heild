@@ -45,9 +45,14 @@ const { chromium } = require('playwright')
   }
   const aprovarNaAcoes = async (p, trecho) => {
     await rolar(p, 'Ações')
-    const linha = p.locator('li', { hasText: trecho }).filter({ has: p.getByRole('button', { name: 'Aprovar', exact: true }) }).first()
-    await linha.getByRole('button', { name: 'Aprovar', exact: true }).click()
+    // A linha leva à central, onde o cartão aparece inteiro; a decisão é lá.
+    const linha = p.locator('li', { hasText: trecho }).filter({ has: p.getByRole('button', { name: 'Ver e aprovar' }) }).first()
+    await linha.getByRole('button', { name: 'Ver e aprovar' }).click()
+    await espera(p, 600)
+    await p.locator('li[id^="aprovacao-"]', { hasText: trecho }).getByRole('button', { name: 'Aprovar', exact: true }).first().click()
     await espera(p, 800)
+    await p.getByRole('button', { name: 'Fechar' }).last().click().catch(() => p.keyboard.press('Escape'))
+    await espera(p, 400)
   }
 
   /* ---------- Administradora: Obrigações ---------- */

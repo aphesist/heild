@@ -1,5 +1,6 @@
 import { ArrowRightIcon, CalendarBlankIcon, CaretDownIcon, ChartBarIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClockCounterClockwiseIcon, GaugeIcon, HeadsetIcon, PaperPlaneTiltIcon, RocketLaunchIcon, ScalesIcon, SparkleIcon, TimerIcon, TreeStructureIcon, UsersThreeIcon, WarningIcon, type Icon } from '@phosphor-icons/react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
@@ -11,7 +12,6 @@ import { AvisoCompacto } from '@/components/compostos/aviso-compacto'
 import { Calendario, isoDeDiaMes, HOJE_DEMO, type FiltrosCalendario } from '@/components/compostos/calendario'
 import { statusAberto } from '@/components/compostos/rotulos'
 import { LinkWidget, Medidor } from '@/components/compostos/widgets'
-import { useConfirmar } from '@/components/kit/confirmar'
 import { EstadoVazio } from '@/components/kit/estados'
 import { Button } from '@/components/ui/button'
 import { GrupoOrbs } from '@/components/ui/orb'
@@ -26,7 +26,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { useImplantacao } from '@/dados/implantacao'
 import { ListaPendencias } from './pendencias'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { concorda, plural } from '@/lib/plural'
+import { plural } from '@/lib/plural'
 
 const ordemPrazo = (p?: string) => {
   const m = p?.match(/^(\d{2})\/(\d{2})/)
@@ -145,7 +145,6 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
     [tarefas, quem, usuario.nome],
   )
   const filtros: FiltrosCalendario = { ...(setorCal !== 'todos' ? { setores: [setorCal] } : {}), soAtrasadas }
-  const confirmar = useConfirmar()
   // O Calendario (S04, C5) confere quem pode mover e pede confirmação ao passar do prazo legal; aqui só grava.
   const reprogramar = (t: Tarefa, novo: string) => {
     const antes = t.prazo
@@ -275,12 +274,10 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
             size="sm"
             variant="link"
             className="text-muted-foreground h-auto px-0"
-            onClick={async () => {
-              if (!(await confirmar({ titulo: `Aprovar ${concorda(pendentesDecisao.length, 'a', 'as')} ${plural(pendentesDecisao.length, 'decisão', 'decisões')}?`, descricao: pendentesDecisao.map((a) => `• ${a.decisao!.texto}`).join('\n'), acao: 'Aprovar todas' }))) return
-              pendentesDecisao.forEach((a) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, 'aprovar'))
-            }}
+            // A central mostra cada cartão inteiro e aprova em lote por integrante.
+            onClick={() => abrirAprovacoes()}
           >
-            Decidir em lote ({pendentesDecisao.length})
+            Ver e aprovar ({pendentesDecisao.length})
           </Button>
         ) : undefined,
       conteudo: (t) =>
@@ -289,7 +286,7 @@ export function useCatalogoVivo({ linhaExemplo = [], clienteNome, clienteId, avi
         ) : cabe(t, { colunas: 4 }) ? (
           <div className="grid grid-cols-2 gap-2">
             {avisos.map((a) => (
-              <AvisoIntegrante key={a.id} aviso={a} idDecisao={a.cartaoChat ?? `aviso-${a.id}`} onDecidir={(d) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, d)} onAbrirChat={() => onAbrirIntegrante?.(a.setor)} className="bg-raised" />
+              <AvisoIntegrante key={a.id} aviso={a} idDecisao={a.cartaoChat ?? `aviso-${a.id}`} onVerCartao={a.cartaoChat ? () => abrirAprovacoes({ cartao: a.cartaoChat }) : undefined} onDecidir={(d) => efeitos(a.cartaoChat ?? `aviso-${a.id}`, d)} onAbrirChat={() => onAbrirIntegrante?.(a.setor)} className="bg-raised" />
             ))}
           </div>
         ) : (

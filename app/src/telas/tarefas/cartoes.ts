@@ -1,4 +1,4 @@
-import { useConversaDe } from '@/ambiente/fluxos'
+import { enviarDoCartao, semDestino } from '@/ambiente/envios'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import type { CartaoAprovacao, Id } from '@/nucleo/modelo/entidades'
@@ -36,9 +36,10 @@ export interface DadosCartaoS04 {
 export interface CtxEfeito {
   loja: ReturnType<typeof useLoja>
   usuario: { id: string; nome: string }
-  conversaDe: ReturnType<typeof useConversaDe>
   editado: boolean
   comentario?: string
+  /** Manda ao cliente o que o cartão mostrou. Devolve as conversas em que entrou. */
+  enviar: () => string[]
 }
 
 type Efeito = (c: CartaoAprovacao, ctx: CtxEfeito) => void
@@ -94,7 +95,7 @@ export interface Aprendizado {
 }
 
 /** Aplica o efeito depois da decisão (quem chama já decidiu o cartão). */
-export function aplicarEfeitoS04(id: string, decisao: string, ctx: Omit<CtxEfeito, 'editado'> & { editado?: boolean }) {
+export function aplicarEfeitoS04(id: string, decisao: string, ctx: Omit<CtxEfeito, 'editado' | 'enviar'> & { editado?: boolean }) {
   const c = repos.cartoes.obter(id)
   if (!c) return false
   const e = c.extras ?? {}
@@ -114,7 +115,7 @@ export function aplicarEfeitoS04(id: string, decisao: string, ctx: Omit<CtxEfeit
     return true
   }
   const f = efeitos.get(String(e.acao))
-  if (f) f(c, { ...ctx, editado: !!ctx.editado || decisao === 'editar_e_aprovar' })
+  if (f) f(c, { ...ctx, editado: !!ctx.editado || decisao === 'editar_e_aprovar', enviar: () => enviarDoCartao(ctx.loja, id) })
   else ctx.loja.toast('Aprovado. O integrante segue com o trabalho.')
   return true
 }
@@ -123,13 +124,13 @@ export function aplicarEfeitoS04(id: string, decisao: string, ctx: Omit<CtxEfeit
 export function useDecidirCartaoS04() {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const conversaDe = useConversaDe()
   return (id: string, decisao: 'aprovar' | 'editar_e_aprovar' | 'recusar', o: { comentario?: string; argumentos?: Record<string, string> } = {}) => {
+    if (semDestino(loja, id, decisao)) return
     try {
       const atual = repos.cartoes.obter(id)
       if (o.argumentos && atual) repos.cartoes.atualizar(id, { extras: { ...atual.extras, argumentos_editados: o.argumentos } }, { texto: '' })
       repos.cartoes.decidir(id, decisao === 'recusar' ? 'recusado' : decisao === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario: o.comentario })
-      aplicarEfeitoS04(id, decisao, { loja, usuario, conversaDe, comentario: o.comentario, editado: decisao === 'editar_e_aprovar' })
+      aplicarEfeitoS04(id, decisao, { loja, usuario, comentario: o.comentario, editado: decisao === 'editar_e_aprovar' })
     } catch (e) {
       loja.toast(e instanceof ErroRegra || e instanceof Error ? e.message : 'Não deu para decidir.')
     }

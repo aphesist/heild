@@ -21,6 +21,8 @@ export interface PassoFeito {
 
 export interface ConviteApp {
   nome: string
+  /** De quem não está na ficha do cliente: é por ele que o convite chega. */
+  whatsapp?: string
   papel: string
   alcada: number
   reforcada?: boolean

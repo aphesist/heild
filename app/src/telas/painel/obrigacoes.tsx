@@ -3,6 +3,8 @@ import { TextoLinha } from '@/components/compostos/texto-linha'
 import { AbaCtx } from '@/components/compostos/painel-aba'
 import { ArrowsClockwiseIcon, CalendarCheckIcon, CalendarPlusIcon, ChecksIcon, DownloadSimpleIcon, FunnelIcon, ListChecksIcon, MapTrifoldIcon, PaperPlaneTiltIcon, ReceiptIcon, SealQuestionIcon, SirenIcon, XIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
+import { comModelo, destinoDo } from '@/ambiente/envios'
+import { registrarEnvio } from '@/ambiente/envios-registro'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -1064,8 +1066,19 @@ const semanaCarteira: DefWidget = {
 
 /* ---------- Executores dos cartões desta aba ---------- */
 
-registrarExecutor('obrigacoes.cobrar_lote', (acao, { loja, quem }) => {
-  const itens = acao.itens as { id: string; cliente: string; setor: SetorIntegrante; falta: string }[]
+type ItemCobrado = { id: string; cliente: string; setor: SetorIntegrante; falta: string }
+/** Uma mensagem por cliente e setor, com tudo o que falta dele. */
+registrarEnvio('obrigacoes.cobrar_lote', (d) => {
+  const grupos = new Map<string, ItemCobrado[]>()
+  for (const i of d.itens as ItemCobrado[]) grupos.set(`${i.cliente}|${i.setor}`, [...(grupos.get(`${i.cliente}|${i.setor}`) ?? []), i])
+  return [...grupos.values()].map((g) => {
+    const p = destinoDo({ cliente: g[0].cliente, setor: g[0].setor })
+    return { ...p, ...comModelo('Oi, {{contato}}! Para seguirmos com as obrigações da empresa, ainda falta: {{falta}}. Pode mandar por aqui ou pelo app.', { contato: p.nome, falta: [...new Set(g.map((i) => i.falta))].join('; ') }) }
+  })
+})
+registrarExecutor('obrigacoes.cobrar_lote', (acao, { loja, quem, enviar }) => {
+  enviar()
+  const itens = (acao.itens as ItemCobrado[]).filter((i) => !destinoDo({ cliente: i.cliente, setor: i.setor }).falta)
   itens.forEach((i) => {
     const t = repos.tarefas.obter(i.id)
     if (t && t.status !== 'aguardando_cliente' && t.status !== 'concluida' && t.status !== 'cancelada') repos.tarefas.mudarStatus(i.id, 'aguardando_cliente')

@@ -17,7 +17,7 @@ import { useTabela } from '@/nucleo/react'
 import { servicos } from '@/servicos'
 import { cn } from '@/lib/utils'
 import { IconeSituacao, Linha, Numero, Tabela } from '../Tabela'
-import { contatoDocs, nomeCliente } from './acoes'
+import { nomeCliente } from './acoes'
 import { GavetaAbrirZip, GavetaConfigurarCaptura, GavetaDivergencia, GavetaRegistrarNfse, caminhos, modelos } from './gavetas'
 import { useForcarCaptura, usePodeNotas } from './hooks'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -102,7 +102,6 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
   const pode = usePodeNotas(clienteId)
   const cap = useForcarCaptura()
   const trabalhar = useAgenteS02()
-  const loja = useLoja()
   const { usuario } = useSessao()
   const [cadastrar, setCadastrar] = useState(false)
   const p = e.perfil
@@ -197,11 +196,9 @@ function ConfiguracaoCaptura({ clienteId, t }: { clienteId: string; t: TamanhoWi
         acao: {
           tipo: 'notas.orientar_autxml',
           clienteId,
-          texto: `Oi, ${contatoDocs(loja, clienteId).split(' ')[0]}! Para recebermos o XML das suas vendas direto da SEFAZ, inclua o CNPJ do escritório (12.345.678/0001-00) no campo "autXML" do seu emissor. No sistema de vocês fica em Configurações › NF-e › Autorizados a baixar. Qualquer dúvida, é só responder.`,
         },
         resumo: 'Enviar orientação de autXML ao cliente',
         argumentos: [
-          ['Canal', 'WhatsApp'],
           ['Atividade', 'NFE-002'],
         ],
       },

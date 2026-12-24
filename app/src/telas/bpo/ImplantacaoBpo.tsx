@@ -262,7 +262,7 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
   const trabalhando = useTrabalhandoS08a('preparar_convite', perfil.cliente_id)
   const contatos = e?.ficha?.contatos ?? []
   const [escolhidos, setEscolhidos] = useState<string[]>(() => contatos.filter((c) => (c.alcadaPagamento ?? 0) > 0).map((c) => c.nome))
-  const [novo, setNovo] = useState({ nome: '', papel: 'Sócio', alcada: '20000' })
+  const [novo, setNovo] = useState({ nome: '', whatsapp: '', papel: 'Sócio', alcada: '20000' })
   const [extras, setExtras] = useState<ConviteApp[]>([])
   const convites = x.convites ?? []
   const enviados = convites.filter((c) => c.situacao === 'enviado' || c.situacao === 'aceito')
@@ -341,18 +341,19 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
             </p>
           ))}
           {pode && (
-            <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_auto] items-end gap-2">
+            <div className="grid grid-cols-2 items-end gap-2">
               <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={novo.nome} onMudar={(v) => setNovo((s) => ({ ...s, nome: v }))} />}</Campo>
+              <Campo rotulo="WhatsApp">{(id) => <CampoTexto id={id} tipo="tel" valor={novo.whatsapp} onMudar={(v) => setNovo((s) => ({ ...s, whatsapp: v }))} />}</Campo>
               <Campo rotulo="Papel">{(id) => <CampoEscolha id={id} valor={novo.papel} onMudar={(v) => setNovo((s) => ({ ...s, papel: v }))} opcoes={['Sócio', 'Financeiro'].map((v) => ({ valor: v, rotulo: v }))} />}</Campo>
               <Campo rotulo="Alçada (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={novo.alcada} onMudar={(v) => setNovo((s) => ({ ...s, alcada: v }))} />}</Campo>
               <Button
                 size="sm"
                 variant="outline"
-                className="mb-0.5 rounded-full"
-                disabled={!novo.nome.trim()}
+                className="col-span-2 w-fit rounded-full"
+                disabled={!novo.nome.trim() || novo.whatsapp.replace(/\D/g, '').length < 10}
                 onClick={() => {
-                  setExtras((v) => [...v, { nome: novo.nome.trim(), papel: novo.papel, alcada: Number(novo.alcada) || 0, situacao: 'preparado' }])
-                  setNovo({ nome: '', papel: 'Financeiro', alcada: '3000' })
+                  setExtras((v) => [...v, { nome: novo.nome.trim(), whatsapp: novo.whatsapp.trim(), papel: novo.papel, alcada: Number(novo.alcada) || 0, situacao: 'preparado' }])
+                  setNovo({ nome: '', whatsapp: '', papel: 'Financeiro', alcada: '3000' })
                 }}
               >
                 Incluir

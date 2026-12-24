@@ -270,7 +270,8 @@ export function GavetaCorrigir({ cliente, onFechar }: { cliente: Cliente; onFech
 
 /* ---------- S02-A25: pedir procuração ou acesso; registrar fora da RFB ---------- */
 
-const orgaos = [
+/** O passo a passo de cada órgão, como o cliente recebe. */
+export const orgaos = [
   { orgao: 'e-CAC', servico: 'Procuração eletrônica (todos os serviços)', passos: 'Entrar no e-CAC com o gov.br do sócio › Senhas e procurações › Cadastrar procuração › CNPJ do escritório › todos os serviços › 5 anos.' },
   { orgao: 'DET', servico: 'Domicílio Eletrônico Trabalhista', passos: 'Entrar no DET com o gov.br › Procurações › Cadastrar › CNPJ do escritório.' },
   { orgao: 'Prefeitura', servico: 'Senha web · NFS-e', passos: 'Cadastrar o escritório como contador responsável no portal da prefeitura ou mandar a senha pelo app (vai direto ao cofre).' },

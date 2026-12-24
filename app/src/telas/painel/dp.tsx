@@ -21,6 +21,8 @@ import {
   XCircleIcon,
 } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { destinoDo } from '@/ambiente/envios'
+import { registrarEnvio } from '@/ambiente/envios-registro'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -318,7 +320,13 @@ function LinhaAdmissao({ id, a }: { id: string; a: EstadoDP['admissoes'][number]
     </li>
   )
 }
+registrarEnvio('dp.contrato', (d) => {
+  const a = lerDP(d.cliente).admissoes.find((x) => x.id === d.admissao)
+  const p = destinoDo({ clienteId: d.cliente, setor: 'dp' })
+  return { ...p, texto: `Oi, ${p.nome}! O contrato de experiência de ${a?.nome ?? 'admissão'}${a?.experiencia ? `, ${a.experiencia === '90' ? '90 dias' : '45 + 45 dias'},` : ''} está pronto para assinar, pela empresa e pelo empregado. É assinatura eletrônica, pelo link do documento.`, anexos: [{ nome: `Contrato de experiência · ${a?.nome ?? 'admissão'}.pdf`, tipo: 'para assinar' }] }
+})
 registrarEfeitoS04('dp.contrato', (c, ctx) => {
+  ctx.enviar()
   const d = c.extras?.dados as { cliente: string; admissao: string }
   gravarDP(d.cliente, (x) => ({ admissoes: x.admissoes.map((y) => (y.id === d.admissao ? { ...y, contrato: 'enviado' } : y)) }))
   ctx.loja.toast(`Contrato enviado para assinatura eletrônica${ctx.editado ? ' (com a sua edição)' : ''}. O DP acompanha até assinarem.`)
@@ -472,7 +480,7 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
       etapas: ['Juntando GFD, DARF e guias sindicais', `Conferindo ${plural(e.holerites.total, 'holerite', 'holerites')} com prova de entrega`, 'Escolhendo o contato do assunto “folha”'],
       fim: 'Pacote pronto. Enviar ao cliente é com aprovação: o cartão está com você.',
       depois: () => gravarDP(id, () => ({ pacote: 'cartao' })),
-      cartao: { acao: 'dp.pacote', resumo: `Enviar o pacote da folha 10/2026 a ${cliente}`, argumentos: { Para: 'contato do assunto folha', Guias: e.guias.map((g) => g.nome.split(' ')[0]).join(', '), Holerites: String(e.holerites.total), Canal: 'WhatsApp e app' }, clienteId: id, clienteNome: cliente, dados: { cliente: id } },
+      cartao: { acao: 'dp.pacote', resumo: `Enviar o pacote da folha 10/2026 a ${cliente}`, argumentos: { Guias: e.guias.map((g) => g.nome.split(' ')[0]).join(', '), Holerites: String(e.holerites.total) }, clienteId: id, clienteNome: cliente, dados: { cliente: id } },
     })
   const emitir = (b: EstadoDP['boletos'][number]) =>
     integrante({
@@ -531,11 +539,14 @@ function Guias({ id, t }: { id: string; t: TamanhoWidget }) {
     </div>
   )
 }
+registrarEnvio('dp.pacote', (d) => {
+  const p = destinoDo({ clienteId: d.cliente, setor: 'dp' })
+  return { ...p, texto: `Oi, ${p.nome}! Segue o pacote da folha de outubro: guias (GFD, DARF e sindical), holerites e o resumo. Qualquer dúvida, é só responder aqui.`, anexos: [{ nome: 'Pacote da folha 10-2026.zip', tipo: 'zip' }] }
+})
 registrarEfeitoS04('dp.pacote', (c, ctx) => {
   const d = c.extras?.dados as { cliente: string }
+  const [cv] = ctx.enviar()
   gravarDP(d.cliente, (x) => ({ pacote: 'enviado', guias: x.guias.map((g) => ({ ...g, enviada: true })) }))
-  const cv = ctx.conversaDe(nomeCliente(d.cliente), 'dp')
-  ctx.loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'integrante', autor: 'DP', setor: 'dp', canal: 'whatsapp', texto: 'Segue o pacote da folha de outubro: guias (GFD, DARF e sindical), holerites e o resumo. Qualquer dúvida, é só responder aqui.', entrega: 'enviada', anexos: [{ nome: 'Pacote da folha 10-2026.zip', tipo: 'pdf' }] })
   ctx.loja.toast('Pacote da folha enviado ao contato do assunto folha.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
 })
 
@@ -822,7 +833,13 @@ function Simulados({ id, t }: { id: string; t: TamanhoWidget }) {
     </div>
   )
 }
+registrarEnvio('dp.simulado', (d) => {
+  const x = lerDP(d.cliente).simulados.find((y) => y.id === d.simulado)
+  const p = destinoDo({ clienteId: d.cliente, setor: 'dp' })
+  return { ...p, texto: `Oi, ${p.nome}! O simulado de rescisão de ${x?.nome ?? 'empregado'} está pronto (${x?.tipo ?? 'rescisão'}, pagamento em ${x?.pagamento ?? 'data a definir'}). Total: ${x?.total ?? 'no documento'}. Vai seguir com a rescisão?`, anexos: [{ nome: `Simulado de rescisão · ${x?.nome ?? 'empregado'}.pdf`, tipo: 'pdf' }] }
+})
 registrarEfeitoS04('dp.simulado', (c, ctx) => {
+  ctx.enviar()
   const d = c.extras?.dados as { cliente: string; simulado: string }
   gravarDP(d.cliente, (x) => ({ simulados: x.simulados.map((y) => (y.id === d.simulado ? { ...y, status: 'enviado', cobrancas: 0 } : y)) }))
   ctx.loja.toast('Simulado enviado ao cliente. O DP cobra a resposta todo dia até o retorno.')
@@ -989,7 +1006,13 @@ function Termos({ id }: { id: string }) {
     </div>
   )
 }
+registrarEnvio('dp.termo', (d) => {
+  const x = lerDP(d.cliente).termos.find((y) => y.id === d.termo)
+  const p = destinoDo({ clienteId: d.cliente, setor: 'dp' })
+  return { ...p, texto: `Oi, ${p.nome}! O termo “${x?.tipo ?? 'de ciência'}” de ${x?.empregado ?? 'empregado'} está pronto para assinar. É assinatura eletrônica, pelo link do documento.`, anexos: [{ nome: `${x?.tipo ?? 'Termo'} · ${x?.empregado ?? 'empregado'}.pdf`, tipo: 'para assinar' }] }
+})
 registrarEfeitoS04('dp.termo', (c, ctx) => {
+  ctx.enviar()
   const d = c.extras?.dados as { cliente: string; termo: string }
   gravarDP(d.cliente, (x) => ({ termos: x.termos.map((y) => (y.id === d.termo ? { ...y, status: 'enviado', regua: 0 } : y)) }))
   ctx.loja.toast('Termo enviado para assinatura. O DP acompanha com a régua até assinar.')

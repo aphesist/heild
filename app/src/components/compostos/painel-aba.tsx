@@ -1,9 +1,10 @@
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { VazioWidget } from '@/components/widgets/widget'
 import { createContext, useContext, useState } from 'react'
-import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
+import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
+import { marcarEnviados } from '@/telas/painel/s03/envios'
 import { CartoesPendentes } from '@/telas/painel/anatomia'
 import { useSessao } from '@/ambiente/sessao'
 import { Campo, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
@@ -275,8 +276,15 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
 }
 
 /** O cartão de uma ação da aba: aprovado, executa para cada cliente do lote (um evento por cliente). */
-registrarExecutor('acao.aba', (acao, { loja, quem }) => {
+registrarExecutor('acao.aba', (acao, { loja, quem, enviar }) => {
   const clientes = (acao.clientes as string[]) ?? []
+  const conversas = enviar()
+  if (conversas.length) {
+    marcarEnviados(loja, String(acao.rotulo), clientes)
+    loja.registrar(quem, `Aprovou “${String(acao.rotulo)}” · ${plural(conversas.length, 'cliente', 'clientes')}`)
+    loja.toast(`“${String(acao.rotulo)}”: ${plural(conversas.length, 'mensagem enviada', 'mensagens enviadas')}.`, { modulo: 'crm', aba: 'conversas', ...(conversas.length === 1 ? { conversa: conversas[0] } : {}) }, conversas.length === 1 ? 'Ver a conversa' : 'Ver no CRM')
+    return
+  }
   clientes.forEach((c) => loja.registrar(quem, `Aprovou “${String(acao.rotulo)}” · ${c}`))
   loja.toast(clientes.length > 1 ? `“${String(acao.rotulo)}” aprovado para ${plural(clientes.length, 'cliente', 'clientes')}: o integrante executa um por um.` : `“${String(acao.rotulo)}” aprovado: o integrante executa.`)
 })
@@ -455,7 +463,6 @@ export type AcaoAba =
   | { tipo: 'tarefa'; codigo: string; titulo: string }
   | { tipo: 'preparar'; documento: string }
   | { tipo: 'transmitir'; documento: string; orgao: string; valor?: string }
-  | { tipo: 'aprovacao'; resumo: string }
   | { tipo: 'feito'; texto: string }
 
 /** Botão de um widget do Painel: age sobre o cliente e o setor da aba aberta. */
@@ -481,16 +488,6 @@ export function BotaoAba({ acao, ...props }: Omit<React.ComponentProps<typeof Bu
         return fluxos.preparar({ cliente, setor: ctx.setor, documento: acao.documento })
       case 'transmitir':
         return fluxos.transmitir({ cliente, setor: ctx.setor, documento: acao.documento, orgao: acao.orgao, valor: acao.valor })
-      case 'aprovacao': {
-        const integrante = integranteDoSetor(ctx.setor)
-        loja.mensagemTime(integrante, {
-          autor: { tipo: 'integrante', setor: ctx.setor },
-          texto: `Preparei para ${cliente}. Confere e aprova para eu executar.`,
-          cartoes: [{ tipo: 'aprovacao', id: `ap-${Date.now()}`, resumo: `${acao.resumo} · ${cliente}`, argumentos: [{ rotulo: 'Pedido por', valor: usuario.nome }], expiraEm: 'expira em 24 h' }],
-        })
-        loja.registrar(usuario.nome, `Pediu “${acao.resumo}” (${cliente})`)
-        return loja.toast(`O integrante preparou “${acao.resumo}” e pediu sua aprovação.`, { modulo: 'inicio', aba: 'time', integrante }, 'Aprovar no Time')
-      }
       case 'feito':
         loja.registrar(usuario.nome, acao.texto)
         return loja.toast(acao.texto)

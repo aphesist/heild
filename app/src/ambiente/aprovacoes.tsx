@@ -27,7 +27,7 @@ import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
-import { aoClienteDoCartao } from '@/telas/crm/numero-unico/motor'
+import { aoClienteDo, oQueFalta } from './envios'
 import { usePerguntas } from '@/telas/crm/numero-unico/usePerguntas'
 import { concorda, plural } from '@/lib/plural'
 
@@ -56,6 +56,12 @@ export interface ItemAprovacao {
   origem: 'banco' | 'chat'
   /** Já corrigido em algum lugar: aprovar vale como aprovado com edição. */
   corrigido: boolean
+}
+
+/** As mensagens do cartão; nada, quando ele não manda a cliente. */
+const enviosDe = (c: Pick<CartaoChat, 'id' | 'aoCliente'>) => {
+  const envios = aoClienteDo(c)
+  return envios.length ? envios : undefined
 }
 
 /** Os cartões que esperam a pessoa (e o estado do banco: carregando ou erro). */
@@ -111,7 +117,7 @@ export function useAprovacoesPendentes() {
           // Linha antiga, sem os argumentos de exibição: os do chat (se houver) ou os derivados da ação.
           argumentos: !temExibidos && chat?.argumentos?.length ? chat.argumentos : argumentosDaLinha(l, nomeCliente),
           expiraEm: expiraDaLinha(l) ?? chat?.expiraEm,
-          aoCliente: aoClienteDoCartao(l) ?? chat?.aoCliente,
+          aoCliente: enviosDe({ id: l.id, aoCliente: chat?.aoCliente }),
           lote: chat?.lote ?? (typeof l.extras?.lote === 'number' ? l.extras.lote : undefined),
         },
         setor,
@@ -126,7 +132,7 @@ export function useAprovacoesPendentes() {
       // Com linha no banco, quem manda é ela (decidido, expirado ou de outra pessoa).
       // O Assistente (Geral) é de cada pessoa: o cartão dele é sempre dela.
       if (noBanco.has(id) || loja.estado.decisoes[id] || (setor !== 'geral' && !pode([], setor))) continue
-      lista.push({ cartao, setor, clienteId: clienteDoTexto(cartao, clientes), origem: 'chat', corrigido: false, quando: '' })
+      lista.push({ cartao: { ...cartao, aoCliente: enviosDe(cartao) }, setor, clienteId: clienteDoTexto(cartao, clientes), origem: 'chat', corrigido: false, quando: '' })
     }
     return lista.map(({ quando: _q, ...item }) => item as ItemAprovacao)
     // As conversas e a base de perguntas entram na conta porque a mensagem ao cliente depende delas.
@@ -252,7 +258,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
           grupos.map((g) => {
             const t = aparencia({ setor: g.setor })
             // O que ainda espera outra coisa (confirmar o remetente) não entra no lote.
-            const lote = g.itens.filter((i) => !i.cartao.aoCliente?.falta)
+            const lote = g.itens.filter((i) => !oQueFalta([i.cartao.aoCliente ?? []].flat()))
             return (
               <section key={g.setor} aria-labelledby={`grupo-aprovacao-${g.setor}`} className="flex flex-col gap-2.5">
                 <header className="flex items-center gap-2">
@@ -273,7 +279,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
                       {(() => {
                         // O cliente só aparece embaixo quando o cartão não diz qual é.
                         const nome = i.clienteId && !filtro.cliente ? nomeCliente(i.clienteId) : undefined
-                        const jaDiz = nome && [i.cartao.resumo, ...(i.cartao.argumentos ?? []).map((a) => a.valor), i.cartao.aoCliente?.para ?? ''].some((t) => t.includes(nome))
+                        const jaDiz = nome && [i.cartao.resumo, ...(i.cartao.argumentos ?? []).map((a) => a.valor), ...[i.cartao.aoCliente ?? []].flat().map((e) => e.para)].some((t) => t.includes(nome))
                         return nome && !jaDiz ? <p className="text-muted-foreground mt-1 px-1 text-xs">{nome}</p> : null
                       })()}
                     </li>

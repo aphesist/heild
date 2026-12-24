@@ -1830,6 +1830,17 @@ Formato de cada registro:
 - **Arquivos compartilhados:** `components/kit/valor-editavel/seletores.tsx` (só `SeletorMultipla`; a WF-QA-A mexe em outra parte do arquivo).
 - **Situação:** proposta.
 
+#### 2026-12-24 · WF-CRM · Em todo módulo, o cartão mostra a mensagem que vai ao cliente, e só ela sai
+
+- **Decisão:** a regra do que chega ao cliente vale para os cartões de todos os módulos. Uma função por ação monta a mensagem; o cartão mostra o que ela devolve e aprovar envia o que ela devolve. Cobrança mostra meio, valor, vencimento e pagador. Em lote, a partir de quatro clientes com o mesmo modelo, a mensagem aparece uma vez, com os campos marcados, e os dados de cada um em lista. Quem não tem endereço não recebe: sozinho, o cartão só deixa abrir a ficha ou recusar; num lote, fica de fora e o cartão diz quem.
+- **Por quê:** cerca de cinquenta cartões aprovavam um envio sem mostrar o texto, e vários diziam "enviado" sem mandar nada.
+- **Telas e ações:** Painel (todas as abas), Financeiro, Arquivos, implantação, BPO, app do cliente e a demonstração. No sino, nos avisos do Início e nos pendentes do Painel, "Ver e aprovar" abre a central no cartão; nenhum deles aprova direto.
+- **Também mudou:** a notificação formal de débito vai por e-mail ou pelo app, nunca pelo WhatsApp. O dossiê de saída pede o e-mail do escritório sucessor, e o convite do BPO pede o WhatsApp de quem não está na ficha.
+- **Regra de build:** `scripts/regra-ao-cliente.cjs`. Ação de cartão nova entra na lista fechada (`scripts/lib/acoes-cartao.cjs`) como "manda" ou "não manda"; a que manda sem mostrar para o build.
+- **Impacto no plano:** o servidor deve devolver a mensagem pronta junto com o cartão e enviar essa mesma mensagem.
+- **Arquivos compartilhados:** `dados/tipos.ts`, `components/compostos/ao-cliente.tsx`, `cartoes-chat.tsx`, `aviso-integrante.tsx`, `painel-aba.tsx`, `ambiente/efeitos.tsx`, `ambiente/interface.tsx`, `ambiente/agente-s02.ts`.
+- **Situação:** proposta.
+
 #### 2026-12-24 · WF-CRM · O que chega ao cliente aparece inteiro antes do botão de aprovar
 
 - **Decisão:** todo cartão que manda algo a um cliente mostra, antes dos botões, para quem vai (nome, canal, número ou e-mail), o assunto, a mensagem inteira e cada anexo com nome, tipo e competência. O cartão cresce com o texto: não corta nem rola por dentro. Corrigir um valor muda a mensagem na hora. O que ainda não pode sair (remetente a confirmar, resposta fora da base) aparece sem o "Aprovar", e fica fora do "Aprovar os N".
@@ -1838,7 +1849,7 @@ Formato de cada registro:
 - **Também mudou:** o reenvio repete a mensagem original, em vez de só avisar que está reenviando; sem o número ou o e-mail na ficha, a tela diz o que falta e não oferece enviar (antes, dizia que tinha enviado). O número digitado no lead novo passa a ser guardado. Lead sem número: proposta, contrato e retomada não saem até completar o WhatsApp, que agora se edita na ficha do lead.
 - **Impacto no plano:** nenhum. Regra da coordenação, igual no servidor.
 - **Arquivos compartilhados:** `dados/tipos.ts` (campo opcional `aoCliente` no cartão), `components/compostos/cartoes-chat.tsx` (mostra o campo e o que falta), `components/compostos/ao-cliente.tsx` (novo) e `ambiente/aprovacoes.tsx` (preenche o campo e o lote).
-- **Outros módulos:** basta preencher `aoCliente` no cartão. A lista dos que ainda não preenchem está em `entregas/WF-CRM.md`.
+- **Outros módulos:** na decisão seguinte.
 
 #### 2026-12-23 · WF-QA-A · Avisos ficam acima do botão Chat, do campo e da janela flutuante
 

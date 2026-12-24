@@ -20,6 +20,8 @@ interface Props {
   idDecisao?: string
   /** "Corrigir": padrão, abre a central de aprovações focada no cartão (`idDecisao`). */
   onCorrigir?: () => void
+  /** Fora do chat, o aviso não mostra o cartão: um botão só, que leva aonde ele aparece inteiro. */
+  onVerCartao?: () => void
   className?: string
 }
 
@@ -28,7 +30,7 @@ interface Props {
  * (subplano 02, 3.2; Home, subplano 03, 4.1). Decidido some da Home; aqui
  * mostra o resultado para o laboratório.
  */
-export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDecisao, onCorrigir, className }: Props) {
+export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDecisao, onCorrigir, onVerCartao, className }: Props) {
   const { integrante } = useTema()
   const i = integrante(aviso.setor)
   const loja = useLoja()
@@ -66,6 +68,10 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
         {aviso.decisao ? (
           decidido ? (
             <ResultadoDecisao decisao={decidido} />
+          ) : onVerCartao ? (
+            <Button size="sm" onClick={onVerCartao}>
+              Ver e aprovar
+            </Button>
           ) : (
             <BotoesDecisao
               lote={aviso.decisao.lote}

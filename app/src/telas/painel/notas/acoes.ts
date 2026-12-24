@@ -1,44 +1,13 @@
-import { registrarExecutor, type ContextoExecucao } from '@/ambiente/agente-s02'
+import { registrarExecutor } from '@/ambiente/agente-s02'
+import { destinoDo } from '@/ambiente/envios'
+import { registrarEnvio } from '@/ambiente/envios-registro'
 import { integranteDoSetor } from '@/ambiente/fluxos'
-import type { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { agoraCurto, estadoNotas, mudarNotas, type EstadoNotas } from '@/dados/s02/notas'
 import { plural } from '@/lib/plural'
 
-type Loja = ReturnType<typeof useLoja>
-
 /** Nome do cliente pelo id (banco do escritório ativo). */
 export const nomeCliente = (clienteId: string) => banco.ler('cliente').find((c) => c.id === clienteId)?.nome ?? 'cliente fora da lista'
-
-/** Acha (ou abre) a conversa do cliente no setor (Notas responde pela conversa do Fiscal quando não há a dela). */
-export function conversaDoCliente(loja: Loja, clienteId: string, setor: 'notas' | 'fiscal' = 'notas'): string {
-  const nome = nomeCliente(clienteId)
-  const fixa = loja.fichaDe(clienteId)?.conversas[setor] ?? loja.fichaDe(clienteId)?.conversas.fiscal
-  if (fixa) return fixa
-  const existente = loja.conversas.find((x) => x.cliente === nome && (x.setor === setor || x.setor === 'fiscal'))
-  if (existente) return existente.id
-  const contato = loja.fichaDe(clienteId)?.contatos.find((c) => c.assuntos.includes('documentos_pendentes') || c.assuntos.includes('guias')) ?? loja.fichaDe(clienteId)?.contatos[0]
-  const id = `cvn-${clienteId}-${setor}`
-  loja.novaConversa({
-    id,
-    clienteId,
-    cliente: nome,
-    pessoa: { nome: contato?.nome ?? 'Contato', papel: contato?.papel ?? 'contato', contato: contato?.whatsapp ?? contato?.email ?? 'app' },
-    setor,
-    status: 'aguardando_cliente',
-    canal: contato?.whatsapp ? 'whatsapp' : contato?.app ? 'app' : 'email',
-    prazoMin: null,
-    prazoTexto: 'aguardando cliente',
-    etiquetas: [],
-    previa: '',
-    janelaAberta: false,
-    itens: [{ tipo: 'dia', texto: 'Hoje' }],
-  })
-  return id
-}
-
-/** Primeiro nome do contato que recebe documentos. */
-export const contatoDocs = (loja: Loja, clienteId: string) => loja.fichaDe(clienteId)?.contatos.find((c) => c.assuntos.includes('documentos_pendentes') || c.assuntos.includes('guias'))?.nome ?? loja.fichaDe(clienteId)?.contatos[0]?.nome ?? 'cliente'
 
 /** Resultado de uma rodada de captura (aplicado quando o integrante termina). */
 export function aplicarCaptura(clienteId: string, novos: number, origem: 'forçada' | 'rotina 03:00' | 'lote' | 'retroativa', por: string): EstadoNotas {
@@ -58,15 +27,15 @@ export function aplicarCaptura(clienteId: string, novos: number, origem: 'força
 
 /* ---------- Executores dos cartões do Notas (o que aprovar faz) ---------- */
 
-const msgCliente = (ctx: ContextoExecucao, clienteId: string, texto: string) => {
-  const cv = conversaDoCliente(ctx.loja, clienteId)
-  ctx.loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'integrante', autor: 'Notas', setor: 'notas', canal: 'whatsapp', texto, entrega: 'enviada' })
-  return cv
-}
+registrarEnvio('notas.orientar_autxml', (d) => {
+  const p = destinoDo({ clienteId: d.clienteId, setor: 'notas' })
+  return { ...p, texto: `Oi, ${p.nome}! Para recebermos o XML das suas vendas direto da SEFAZ, inclua o CNPJ do escritório (12.345.678/0001-00) no campo "autXML" do seu emissor. No sistema de vocês fica em Configurações › NF-e › Autorizados a baixar. Qualquer dúvida, é só responder.` }
+})
+registrarEnvio('notas.emitir_rascunho', (d) => ({ ...destinoDo({ clienteId: d.clienteId, setor: 'notas' }), texto: `Preparamos a nota para ${d.tomador} (${d.valor}). Confere os dados e responde "pode emitir" para seguirmos.` }))
 
 registrarExecutor('notas.orientar_autxml', (a, ctx) => {
   const id = String(a.clienteId)
-  const cv = msgCliente(ctx, id, String(a.texto))
+  const [cv] = ctx.enviar()
   mudarNotas(id, (e) => ({ ...e, perfil: { ...e.perfil, autxml: 'orientado' } }), `${ctx.quem} aprovou a orientação de autXML ao cliente (NFE-002)`)
   ctx.loja.toast('Orientação de autXML enviada ao cliente.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
 })
@@ -104,12 +73,12 @@ registrarExecutor('notas.encerrar_captura', (a, ctx) => {
 registrarExecutor('notas.emitir_rascunho', (a, ctx) => {
   // Aprovar o rascunho manda ao cliente pedir o "pode emitir" (GES-036); a emissão continua sendo da pessoa.
   const id = String(a.clienteId)
-  const cv = msgCliente(ctx, id, `Preparamos a nota para ${String(a.tomador)} (${String(a.valor)}). Confere os dados e responde "pode emitir" para seguirmos.`)
+  const [cv] = ctx.enviar()
   mudarNotas(id, (e) => ({ ...e, emissoes: e.emissoes.map((n) => (n.id === a.emissaoId ? { ...n, situacao: 'aguardando_cliente' } : n)) }), `Rascunho da nota para ${String(a.tomador)} enviado ao cliente para conferir (NFE-039), aprovado por ${ctx.quem}`)
   ctx.loja.toast('Rascunho enviado ao cliente. Quando ele disser "pode emitir", a emissão fica com você.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
   // Demonstração: o cliente responde em instantes.
   setTimeout(() => {
-    ctx.loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'cliente', autor: contatoDocs(ctx.loja, id), canal: 'whatsapp', texto: 'Conferi, pode emitir.' })
+    ctx.loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'cliente', autor: String(banco.obter('conversa', cv)?.extras?.pessoa_nome ?? nomeCliente(id)), canal: 'whatsapp', texto: 'Conferi, pode emitir.' })
     mudarNotas(id, (e) => ({ ...e, emissoes: e.emissoes.map((n) => (n.id === a.emissaoId ? { ...n, situacao: 'aprovada_cliente' } : n)) }), `Cliente respondeu "pode emitir" para a nota de ${String(a.tomador)} (prova guardada, GES-036)`)
     ctx.loja.mensagemTime(integranteDoSetor('notas'), { autor: { tipo: 'integrante', setor: 'notas' }, texto: `O cliente aprovou a nota para ${String(a.tomador)}. Guardei a mensagem como prova; a emissão está com você em Painel › Notas.` })
   }, 4000)

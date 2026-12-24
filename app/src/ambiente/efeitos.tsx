@@ -1,5 +1,5 @@
 import { useLoja } from './loja'
-import { integranteDoSetor, useConversaDe } from './fluxos'
+import { integranteDoSetor} from './fluxos'
 import { useSessao } from './sessao'
 import { useEfeitosS03 } from '@/telas/painel/s03/cartoes'
 import { decidirCartaoFin } from '@/telas/financeiro/cartoes'
@@ -9,6 +9,8 @@ import { repos } from '@/nucleo/repositorios'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { efeitoS09 } from './efeitos-s09'
+import { enviarDoCartao, semDestino } from './envios'
+import './envios-fixos'
 import { efeitoCartaoS10 } from '@/cliente/motor' // S10
 import { efeitoCartaoS08a } from '@/telas/bpo/integrantes-s08a' // S08a
 import { efeitoCartaoCrm, envioTravado } from '@/telas/crm/numero-unico/motor'
@@ -32,7 +34,6 @@ export interface OpcoesDecisao {
 export function useEfeitosCartao() {
   const loja = useLoja()
   const { usuario, permissoes } = useSessao()
-  const conversaDe = useConversaDe()
   const efeitosS03 = useEfeitosS03() // S03: cartões `s03-...` do Painel B
 
   return (cartao: string, decisao: string, op: OpcoesDecisao = {}) => {
@@ -60,6 +61,7 @@ export function useEfeitosCartao() {
   }
 
   function executar(cartao: string, decisao: string, comentario?: string) {
+    if (semDestino(loja, cartao, decisao)) return // o que vai a cliente sem endereço não passa, de onde quer que se aprove
     // S07: cartões do Financeiro (s07-* e o lote fik1) conferem a alçada e executam pelas entidades.
     if (decidirCartaoFin(cartao, decisao, { loja, usuario, permissoes })) return
     if (envioTravado(loja, cartao, decisao)) return // CRM: remetente do e-mail por confirmar
@@ -68,10 +70,10 @@ export function useEfeitosCartao() {
     // S02: cartões dos integrantes do Painel A executam a ação guardada no cartão e aprendem com a decisão.
     if (cartao.startsWith('s02-')) return efeitoCartaoS02(cartao, decisao, { loja, quem: usuario.nome, usuarioId: usuario.id, comentario })
     // S04: cartões da S04 (id s04-...) têm o efeito registrado pela tela que os criou.
-    if (cartao.startsWith('s04-') && aplicarEfeitoS04(cartao, decisao, { loja, usuario, conversaDe, comentario })) return
+    if (cartao.startsWith('s04-') && aplicarEfeitoS04(cartao, decisao, { loja, usuario, comentario })) return
     // S09: cartões do Raio-X, da implantação e do envio de documentos (chaves s09-*).
     if (efeitoS09(loja, usuario.nome, cartao, decisao)) return
-    if (cartao.startsWith('s10-')) return efeitoCartaoS10(loja, cartao, decisao, usuario.nome, conversaDe) // S10: cartões do app do cliente
+    if (cartao.startsWith('s10-')) return efeitoCartaoS10(loja, cartao, decisao, usuario.nome) // S10: cartões do app do cliente
     if (cartao.startsWith('s05b-')) return efeitoCartaoCrm(loja, cartao, decisao, usuario.nome) // CRM: envio ao cliente por categoria (04, A.11)
     if (efeitoCartaoS08a(loja, cartao, decisao, usuario.nome)) return // S08a: convite do app preparado na implantação do BPO
     const aprovou = decisao !== 'recusar'
@@ -91,17 +93,7 @@ export function useEfeitosCartao() {
       case 'k3': {
         // Geral → Fiscal: PGDAS-D do Café Central
         loja.atualizarTarefa('t0', { status: 'concluida', cartaoPendente: false })
-        const cv = conversaDe('Café Central ME', 'fiscal', 'João Batista')
-        loja.mensagemCrm(cv, {
-          tipo: 'mensagem',
-          de: 'integrante',
-          autor: 'Fiscal',
-          setor: 'fiscal',
-          canal: 'whatsapp',
-          texto: 'Oi, João! O PGDAS-D de outubro do Café Central foi transmitido. O DAS de R$ 1.390,00 vence em 20/11; segue a guia.',
-          entrega: 'enviada',
-          anexos: [{ nome: 'DAS 10-2026 Café Central.pdf', tipo: 'pdf' }],
-        })
+        const [cv] = enviarDoCartao(loja, cartao)
         loja.registrar(quem, `Aprovou${editado} a transmissão do PGDAS-D 10/2026 do Café Central ME (FIS-009)`)
         loja.toast('PGDAS-D do Café Central transmitido. A guia foi para o João Batista.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
         return
@@ -129,24 +121,9 @@ export function useEfeitosCartao() {
       }
       case 'sk2': {
         loja.atualizarTarefa('t18', { status: 'aguardando_cliente', diasAguardando: 0 })
-        const cv = conversaDe('Metalúrgica Andrade Ltda', 'societario', 'Helena Andrade')
-        loja.mensagemCrm(cv, {
-          tipo: 'mensagem',
-          de: 'integrante',
-          autor: 'Societário',
-          setor: 'societario',
-          canal: 'whatsapp',
-          texto: 'Oi, Helena! A JUCESP pediu a sua assinatura no instrumento da alteração contratual. Mandei o link de assinatura eletrônica para o seu e-mail; leva 2 minutos.',
-          entrega: 'enviada',
-        })
+        const [cv] = enviarDoCartao(loja, cartao)
         loja.registrar(quem, `Aprovou${editado} o envio para assinatura de Helena Andrade (SOC-031 · Metalúrgica Andrade Ltda)`)
         loja.toast('Pedido de assinatura enviado à Helena Andrade.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
-        return
-      }
-      case 'fik1': {
-        loja.registrar(quem, `Aprovou${editado} as cobranças de dezembro: 142 clientes, R$ 203.120 (FIN-005)`)
-        loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: 'Cobranças de dezembro aprovadas', detalhe: 'saem em 01/12 às 06:00, com NFS-e; a régua acompanha cada uma', destino: { modulo: 'financeiro', aba: 'cobranca' } })
-        loja.toast('Cobranças de dezembro aprovadas: saem em 01/12 às 06:00.', { modulo: 'financeiro', aba: 'cobranca' }, 'Ver na Cobrança')
         return
       }
       // S01: promoção e fim da observação do integrante (02, 3.3 e 11.1).
@@ -160,9 +137,13 @@ export function useEfeitosCartao() {
         loja.toast('Observação encerrada: ele faz sozinho o que é reversível; o resto continua com cartão.')
         return
       }
-      default:
+      default: {
+        // Os cartões prontos da demonstração (`envios-fixos.ts`) mandam o que mostraram; os outros só registram.
+        const [cv, ...mais] = enviarDoCartao(loja, cartao)
         loja.registrar(quem, `Aprovou${editado} o cartão ${cartao}`)
-        loja.toast('Aprovado. O integrante segue com o trabalho.')
+        if (cv) loja.toast('Aprovado e enviado ao cliente.', { modulo: 'crm', aba: 'conversas', ...(mais.length ? {} : { conversa: cv }) }, mais.length ? 'Ver no CRM' : 'Ver a conversa')
+        else loja.toast('Aprovado. O integrante segue com o trabalho.')
+      }
     }
   }
 }

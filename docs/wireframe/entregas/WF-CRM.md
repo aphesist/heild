@@ -47,36 +47,27 @@ O cartão que manda algo a um cliente mostra para quem vai (nome, canal, número
 - **Lead sem número:** proposta, contrato e retomada ficam travados, com o que falta; o WhatsApp se completa na própria ficha.
 - **Teste:** blocos `central`, `reenvio` e `lead` do `s05b`. **Ficha:** "Envios na central de aprovações" (`crm-central`), com 60, 600 e 3.000 caracteres.
 
-### Outros módulos: cartões que mandam algo ao cliente sem mostrar a mensagem
+## Quinto PR (os outros módulos)
 
-Para cada um, basta preencher `aoCliente` ao criar o cartão. Caminhos a partir de `app/src/`.
+Todo cartão que manda algo a cliente, em qualquer módulo, mostra a mensagem antes do botão, e aprovar envia exatamente o que ele mostrou.
 
-| Módulo | Onde | O que sai | O que falta |
-| --- | --- | --- | --- |
-| Fiscal | `telas/painel/fiscal.tsx:599` | guias | destinatário, mensagem; anexos só como valores |
-| Fiscal | `telas/painel/fiscal.tsx:610` | cobrança de guia (também `s03/gatilhos.tsx:71`) | destinatário e mensagem |
-| Fiscal | `telas/painel/fiscal.tsx:950` | resumo do mês | **texto cortado em 90 caracteres no próprio dado**; o inteiro está em `dados.texto` |
-| Contábil | `telas/painel/contabil.tsx:235` | cobrança de documentos | a mensagem existe em `dados.texto` e não aparece; destinatário |
-| Contábil | `telas/painel/contabil.tsx:475` | pergunta sobre lançamentos | o mesmo |
-| Contábil | `telas/painel/contabil.tsx:838` | relatório e declaração | destinatário e mensagem |
-| Consultoria | `telas/painel/consultoria.tsx:176`, `:450`, `:513` | parecer e estudos | destinatário e mensagem |
-| DP | `telas/painel/dp.tsx:253`, `:470`, `:760`, `:969` | contrato, pacote da folha, simulado e termo | destinatário (só "contato do assunto folha") e mensagem |
-| Notas | `telas/painel/notas/blocos.tsx:146` | orientação de autXML | a mensagem existe em `acao.texto` e não aparece; destinatário |
-| Societário | `telas/painel/societario.tsx:478`, `:948`, `:1071` | contrato para assinar, régua de certificados, pedido de acessos | destinatários e mensagem de cada um |
-| Obrigações | `telas/painel/obrigacoes.tsx:1037` | cobrança de pré-requisitos em lote | destinatários e mensagem de cada um |
-| Documentos | `telas/painel/documentos-aba.tsx:118` | documento | destinatário e mensagem |
-| Painel | `telas/painel/trilha/index.tsx:491` | dossiê ao sucessor | endereço do sucessor e mensagem |
-| Arquivos | `telas/arquivos/acoes-documento.tsx:336` | documento | endereço, mensagem e tipo do anexo |
-| Implantação | `telas/implantacao/ImplantacaoTela.tsx:475` | campanha de acessos | destinatários e mensagem |
-| BPO | `telas/bpo/ImplantacaoBpo.tsx:311`, `:376` | convite do app | endereço e mensagem |
-| Financeiro | `telas/financeiro/CobrancaTela.tsx:292`, `:297` | cobrança firme (D+10) e aviso formal (D+30) | destinatário por nome e mensagem; o texto do cartão manda "pré-visualizar", e não há prévia |
-| Financeiro | `telas/financeiro/ContratosTela.tsx:180`, `:672`, `:756`, `:995` | aditivo, proposta de avulso (dois lugares) e cartas de reajuste | destinatários e mensagem |
-| Financeiro | `telas/financeiro/CobrancaTela.tsx:69`, `:212`, `:338`, `:349`; `ContratosTela.tsx:830` | cobranças do mês, substituição, acordo e avulsa | a conferir com o módulo: a aprovação emite a cobrança, e o aviso ao cliente vem junto |
-| App do cliente | `cliente/motor.ts:47`, `:71`, `:93`, `:114` | simulado, declaração, termo, reenvio | endereço e mensagem |
-| App do cliente | `cliente/motor.ts:134` | resposta no app | a mensagem aparece; falta a empresa |
-| Demonstração | `dados/simulacao.ts:267`, `:418`, `:571`, `:622`; `dados/exemplo.ts:618`, `:794` | prévias da folha, guias, PGDAS-D com a guia, assinatura | mensagem (os textos estão em `ambiente/efeitos.tsx`) |
+- **Uma função por ação.** `registrarEnvio(acao, monta)` (`ambiente/envios-registro.ts`) monta a mensagem. O cartão mostra o que ela devolve e o efeito manda o que ela devolve (`enviar`, `enviarDoCartao` em `ambiente/envios.ts`). As de cada módulo ficam ao lado do efeito; as do Fiscal, Contábil e Consultoria em `telas/painel/s03/envios.ts`, as do Financeiro em `telas/financeiro/envios.ts` e as dos cartões da demonstração em `ambiente/envios-fixos.ts`.
+- **Para quem vai.** `destinoDo` usa a conversa do setor; sem ela, o contato do assunto na ficha. Sem endereço, o cartão diz o que falta e só deixa abrir a ficha ou recusar. Num lote, quem não tem endereço fica de fora, o cartão diz quem, e os outros recebem.
+- **Lote.** Até três clientes, a mensagem de cada um. A partir de quatro com o mesmo modelo, a mensagem uma vez, com os campos marcados, e os dados de cada um em lista.
+- **Cobrança.** Meio, valor, vencimento e pagador, com a mensagem que acompanha, no texto da régua do escritório.
+- **"Ver e aprovar"** no sino, nos avisos do Início (um a um e em lote) e nos pendentes do Painel: abre a central no cartão. Nenhum dos quatro aprova por conta própria.
+- **Regra de build.** `scripts/regra-ao-cliente.cjs`, com a lista fechada em `scripts/lib/acoes-cartao.cjs`: 89 ações de cartão, cada uma como "manda" ou "não manda". Ação nova fora da lista, ação que manda sem `registrarEnvio`, efeito que manda por fora do cartão e botão que aprova sem mostrar param o build.
+- **Prova.** `scripts/ao-cliente.cjs` põe na central um cartão de cada ação que manda, aprova e compara o que saiu com o que o cartão mostrava: pessoa, canal, texto, assunto e anexos.
+- **Ficha.** "Cartão que manda a vários clientes ou cobra" (`crm-cartao-modulos`).
 
-**Lugares que aprovam sem mostrar o cartão**, e portanto também sem a mensagem, seja qual for o módulo: o sino (`ambiente/interface.tsx:286`), a Visão geral, com o lote (`telas/inicio/widgets-inicio.tsx:269`) e cada aviso (`:281`), e os pendentes do Painel (`telas/painel/anatomia.tsx:185`). Os envios do CRM não passam por eles. Sugestão: quando o cartão manda algo a um cliente, trocar "Aprovar" por "Ver e aprovar", que abre a central nele.
+O que mudou para quem usa, além da prévia:
+
+- Cartões que diziam "enviado" e não mandavam nada agora mandam: os do Financeiro, as réguas do Societário, a cobrança em lote de Obrigações, o convite do BPO, a campanha de acessos, contratos, simulados e termos do DP, e "Enviar guias ao cliente" pela aba.
+- O cartão "Gerar as cobranças de dezembro" pedido pelo chat aprovava sem fazer nada; agora é o mesmo lote do Financeiro, e decidir um decide o outro.
+- A notificação formal de débito vai por e-mail ou, sem ele, pelo app. Nunca pelo WhatsApp.
+- O dossiê de saída pede o e-mail do escritório sucessor. O convite do BPO pede o WhatsApp de quem não está na ficha.
+
+Fora desta regra, porque é a própria pessoa que envia, sem cartão: "Transmitir" (`ambiente/fluxos.tsx`), que avisa o cliente se a caixa estiver marcada e não mostra o texto, e o envio direto do DAS (`telas/painel/fiscal.tsx`, `enviarDireto`).
 
 ## Onde está o código
 

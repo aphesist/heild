@@ -227,6 +227,7 @@ const { chromium } = require('playwright')
   ok(await ficha().getByRole('checkbox', { name: 'Termo de dados', exact: true }).isChecked(), 'passo 2: termo aceito pelo app')
   // 3. Convite: o integrante prepara, uma pessoa aprova o cartão
   await ficha().getByLabel('Nome').fill('Sócia da Oficina')
+  await ficha().getByLabel('WhatsApp').fill('+55 11 98888-0101')
   await ficha().getByRole('button', { name: 'Incluir' }).click()
   await ficha().getByRole('button', { name: /Pedir ao Contas a Pagar para preparar/ }).click()
   await espera(500)

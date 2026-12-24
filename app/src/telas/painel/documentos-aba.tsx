@@ -1,6 +1,8 @@
 import { useContext, useMemo, useState } from 'react'
 import { EyeIcon, EyeSlashIcon, FileTextIcon, SealQuestionIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
+import { destinoDo } from '@/ambiente/envios'
+import { registrarEnvio, type DadosAcao } from '@/ambiente/envios-registro'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -325,16 +327,22 @@ function GavetaOrigem({ d, onFechar }: { d: Linha; onFechar: () => void }) {
   )
 }
 
-/** S02-A07: aprovado o envio, fica no registro de entrega (o contato do assunto recebe). */
 /** Por onde o documento chega ao cliente; o cartão deixa trocar antes de aprovar. */
 const rotuloCanal = { app: 'App do cliente', whatsapp: 'WhatsApp', email: 'E-mail' }
 
-registrarExecutor('documento.enviar_cliente', (acao, { loja, quem }) => {
+const destinoDoDocumento = (d: DadosAcao) => destinoDo({ cliente: d.cliente, setor: d.setor ?? 'gestao_atendimento', canal: d.canal ?? 'app' })
+registrarEnvio('documento.enviar_cliente', (d) => {
+  const p = destinoDoDocumento(d)
+  return { ...p, texto: `Oi, ${p.nome}! Segue ${d.nome}. Qualquer dúvida, é só responder aqui.`, anexos: [{ nome: String(d.nome), tipo: 'pdf' }] }
+})
+/** S02-A07: aprovado o envio, fica no registro de entrega (o contato do assunto recebe). */
+registrarExecutor('documento.enviar_cliente', (acao, { loja, quem, enviar }) => {
+  const [cv] = enviar()
   const docId = String(acao.docId)
   const nome = String(acao.nome)
   const doc = loja.documentos.find((d) => d.id === docId)
   if (doc) loja.ajustarDocumento(docId, { entregas: [...(doc.entregas ?? []), { quem: String(acao.cliente ?? 'cliente'), acao: 'enviado', quando: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }] })
-  const canal = rotuloCanal[String(acao.canal ?? 'app') as keyof typeof rotuloCanal] ?? rotuloCanal.app
+  const canal = rotuloCanal[destinoDoDocumento(acao).canal]
   loja.registrar(quem, `Aprovou o envio de ${nome} a ${String(acao.cliente ?? 'cliente')} (${canal})`)
-  loja.toast(`${nome} enviado ao cliente (${canal}). O registro de entrega acompanha quando abrir.`)
+  loja.toast(`${nome} enviado ao cliente (${canal}). O registro de entrega acompanha quando abrir.`, cv ? { modulo: 'crm', aba: 'conversas', conversa: cv } : undefined, 'Ver a conversa')
 })

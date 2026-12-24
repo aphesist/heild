@@ -3,6 +3,8 @@ import { VazioWidget } from '@/components/widgets/widget'
 import { useContext, useMemo, useState } from 'react'
 import { ArrowsClockwiseIcon, BuildingsIcon, CertificateIcon, ClockCounterClockwiseIcon, CopyIcon, DeviceMobileIcon, GavelIcon, HandshakeIcon, IdentificationCardIcon, KeyIcon, PackageIcon, PlusIcon, StampIcon, TreeStructureIcon, WarningIcon } from '@phosphor-icons/react'
 import { registrarExecutor, useAgenteS02 } from '@/ambiente/agente-s02'
+import { comModelo, destinoDo } from '@/ambiente/envios'
+import { registrarEnvio } from '@/ambiente/envios-registro'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
@@ -51,7 +53,7 @@ import {
   type Repetido,
   correcoesDe,
 } from './societario/dados'
-import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
+import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, orgaos, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
 import { concorda, plural } from '@/lib/plural'
@@ -523,7 +525,12 @@ function Contrato({ t }: { t: TamanhoWidget }) {
   )
 }
 
-registrarExecutor('contrato.enviar_assinatura', (acao, { loja, quem }) => {
+registrarEnvio('contrato.enviar_assinatura', (d) => {
+  const p = destinoDo({ clienteId: d.clienteId, cliente: d.cliente, setor: 'societario' })
+  return { ...p, texto: `Oi, ${p.nome}! O contrato de prestação de serviços está pronto para a sua assinatura. É eletrônica, pelo link deste documento; leva 2 minutos.`, anexos: [{ nome: `Contrato · ${d.cliente}.pdf`, tipo: 'para assinar' }] }
+})
+registrarExecutor('contrato.enviar_assinatura', (acao, { loja, quem, enviar }) => {
+  enviar()
   const id = String(acao.contratoId)
   const nome = String(acao.cliente)
   colContratos.atualizar(id, { contrato: 'enviado para assinatura' }, { texto: `${quem} aprovou o envio do contrato de ${nome} para assinatura` })
@@ -956,8 +963,17 @@ function ReguaCertificados() {
   )
 }
 
-registrarExecutor('societario.regua_certificados', (acao, { loja, quem }) => {
-  const ids = acao.ids as string[]
+registrarEnvio('societario.regua_certificados', (d) =>
+  (d.ids as string[]).flatMap((id) => {
+    const c = colCredenciais.obter(id)
+    if (!c) return []
+    const p = destinoDo({ clienteId: c.cliente_id, setor: 'societario', canal: 'app' })
+    return { ...p, ...comModelo('Oi, {{contato}}! O certificado {{certificado}} de {{titular}} vence em {{vencimento}}. Para renovar, mande o arquivo novo pelo app: ele vai direto ao cofre.', { contato: p.nome, certificado: c.tipo, titular: c.titular, vencimento: ddmm(c.validade) }) }
+  }),
+)
+registrarExecutor('societario.regua_certificados', (acao, { loja, quem, enviar }) => {
+  enviar()
+  const ids = (acao.ids as string[]).filter((id) => !destinoDo({ clienteId: colCredenciais.obter(id)?.cliente_id, setor: 'societario', canal: 'app' }).falta)
   ids.forEach((id) => colCredenciais.atualizar(id, { situacao: 'pedido_ao_cliente' }, { texto: `${quem} aprovou a régua de renovação do certificado` }))
   loja.toast(`Régua ligada para ${plural(ids.length, 'certificado', 'certificados')}: cada cliente recebe o pedido no app.`)
 })
@@ -1079,8 +1095,18 @@ function LotePedirAcessos() {
   )
 }
 
-registrarExecutor('societario.pedir_acessos_lote', (acao, { loja, quem }) => {
-  const ids = acao.ids as string[]
+registrarEnvio('societario.pedir_acessos_lote', (d) =>
+  (d.ids as string[]).flatMap((id) => {
+    const a = colAcessos.obter(id)
+    if (!a) return []
+    const p = destinoDo({ clienteId: a.cliente_id, setor: 'societario', canal: 'app' })
+    const passos = orgaos.find((o) => o.orgao === a.orgao)?.passos ?? 'Entrar no portal do órgão e autorizar o CNPJ do escritório.'
+    return { ...p, ...comModelo('Oi, {{contato}}! Para seguirmos com a sua empresa, falta uma autorização: {{autorização}}. Passo a passo: {{passos}}', { contato: p.nome, autorização: `${a.orgao}, ${a.servico}`, passos }) }
+  }),
+)
+registrarExecutor('societario.pedir_acessos_lote', (acao, { loja, quem, enviar }) => {
+  enviar()
+  const ids = (acao.ids as string[]).filter((id) => !destinoDo({ clienteId: colAcessos.obter(id)?.cliente_id, setor: 'societario', canal: 'app' }).falta)
   ids.forEach((id) => {
     const a = colAcessos.obter(id)
     if (a) colAcessos.atualizar(id, { situacao: 'pedida', pedida_em: a.pedida_em ?? HOJE_DEMO, cobrancas: (a.cobrancas ?? 0) + 1 }, { texto: `${quem} aprovou o pedido de ${a.servico} (lote)` })

@@ -144,6 +144,14 @@ export interface AoCliente {
   anexos?: { nome: string; tipo: string; competencia?: string }[]
   /** O que impede aprovar agora ("confirmar o remetente"): o cartão explica e só deixa recusar. */
   falta?: string
+  /** O cliente cuja ficha resolve o que falta: o cartão oferece "Abrir a ficha". */
+  ficha?: string
+  /** O boleto ou o Pix que acompanha: o que o cliente vai pagar, quando e em nome de quem. */
+  cobranca?: { meio: string; valor: string; vencimento: string; pagador: string; documento?: string }
+  /** Num lote: a mensagem com os campos (`{{nome}}`) e o valor de cada um para este cliente. `texto` já vem preenchido. */
+  modelo?: { texto: string; campos: Record<string, string> }
+  /** Quem mais recebe, só nos totais ("e mais 23 da carteira"). */
+  mais?: string
 }
 
 export type Cartao =
@@ -154,8 +162,8 @@ export type Cartao =
       argumentos?: ArgumentoCartao[]
       expiraEm?: string
       lote?: number
-      /** A aprovação manda algo a um cliente. */
-      aoCliente?: AoCliente
+      /** O que a aprovação manda a cada cliente. Sem ele, sai da ação guardada no cartão (`ambiente/envios.ts`). */
+      aoCliente?: AoCliente | AoCliente[]
     }
   /** Passagem a outro integrante; com `de` e `em`, anima a passagem (orb de quem passa até o de quem recebe). */
   | { tipo: 'encaminhamento'; id: string; para: SetorIntegrante; pedido: string; resposta?: string; de?: SetorIntegrante; em?: number }

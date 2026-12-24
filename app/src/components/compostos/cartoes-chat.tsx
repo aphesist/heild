@@ -7,6 +7,7 @@ import { useDocumentos } from '@/ambiente/documentos'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { clientePorNome, integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { usePedirIntegrante } from '@/ambiente/pedir'
+import { aoClienteDo, oQueFalta } from '@/ambiente/envios'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { ValorEditavel, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
@@ -60,6 +61,7 @@ function alteracoesGuardadas(id: string): { rotulo: string; de: string; para: st
  */
 export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
   const loja = useLoja()
+  const fluxos = useFluxos()
   const { usuario } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
   const decidido = (loja.estado.decisoes[cartao.id] as Decisao | undefined) ?? local
@@ -96,6 +98,10 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     setDecidido(final)
     onDecidir?.(final, nota.trim() || undefined)
   }
+  // A mensagem ao cliente acompanha o que está no cartão agora (a correção já foi para o banco).
+  const envios = decidido ? [] : aoClienteDo(cartao)
+  const falta = oQueFalta(envios)
+  const ficha = falta ? envios.find((e) => e.ficha)?.ficha : undefined
   const idNota = `nota-${cartao.id}`
   return (
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
@@ -125,7 +131,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           Você corrigiu {alteracoes.map((x) => `${x.rotulo.toLowerCase()} (${x.de} → ${x.para})`).join(', ')}. Assinatura dos argumentos: <code className="font-mono">{original}</code> → <code className="font-mono">{atual}</code>.
         </p>
       )}
-      {cartao.aoCliente && !decidido && <OQueClienteRecebe envio={cartao.aoCliente} />}
+      {envios.length > 0 && !decidido && <OQueClienteRecebe envio={envios} />}
       {!decidido && comComentario && etapa !== 'botoes' && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={idNota} className="text-xs font-medium">
@@ -158,10 +164,15 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          {cartao.aoCliente?.falta ? (
-            // Aprovar não passaria: o cartão diz o que falta e só deixa recusar.
+          {falta ? (
+            // Aprovar não passaria: o cartão diz o que falta e só deixa completar a ficha ou recusar.
             <>
-              <span className="min-w-0 text-xs wrap-anywhere">Espera {cartao.aoCliente.falta}.</span>
+              <span className="min-w-0 text-xs wrap-anywhere">Espera {falta}.</span>
+              {ficha && (
+                <Button size="sm" variant="outline" onClick={() => fluxos.fichaCliente(ficha)}>
+                  Abrir a ficha
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => (comComentario ? setEtapa('recusando') : decidir('recusar'))}>
                 <XIcon /> Recusar
               </Button>
@@ -169,7 +180,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           ) : (
             <BotoesDecisao lote={cartao.lote} semEditar rotuloAprovar={alteracoes.length ? 'Aprovar com a correção' : undefined} onDecidir={(d) => (comComentario && d === 'recusar' ? setEtapa('recusando') : decidir(d))} />
           )}
-          {comComentario && etapa === 'botoes' && !cartao.aoCliente?.falta && (
+          {comComentario && etapa === 'botoes' && !falta && (
             <Button size="sm" variant="link" className="text-muted-foreground px-1" onClick={() => setEtapa('comentando')}>
               <ChatCircleTextIcon /> Comentar
             </Button>

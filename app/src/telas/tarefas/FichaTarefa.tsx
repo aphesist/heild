@@ -23,8 +23,11 @@ import {
   WrenchIcon,
 } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { aoClienteDo, oQueFalta } from '@/ambiente/envios'
+import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useConfirmarPrazo } from '@/components/compostos/prazo-legal'
 import { rotuloStatusLongo } from '@/components/compostos/rotulos'
@@ -787,6 +790,10 @@ export function CartaoNaTarefa({
   const corrigido = Object.keys(argumentos).some((k) => args[k] !== argumentos[k])
   const [texto, setTexto] = useState('')
   const decidido = status !== 'pendente'
+  const envios = decidido ? [] : aoClienteDo({ id })
+  const falta = oQueFalta(envios)
+  const ficha = falta ? envios.find((e) => e.ficha)?.ficha : undefined
+  const fluxos = useFluxos()
   return (
     <div data-cartao={id} className={cn('flex flex-col gap-2 rounded-md border p-3 text-sm', decidido ? 'bg-sunken/50' : 'bg-warning/8 border-warning/40')}>
       <span className="font-medium">{resumo}</span>
@@ -798,6 +805,7 @@ export function CartaoNaTarefa({
           </div>
         ))}
       </dl>
+      {envios.length > 0 && <OQueClienteRecebe envio={envios} />}
       <span className="text-muted-foreground text-xs">
         pedido por {pedidoPor}
         {expira && !decidido ? ` · ${expira}` : ''}
@@ -823,8 +831,17 @@ export function CartaoNaTarefa({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
-          {corrigido ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {falta ? (
+            <>
+              <span className="text-xs">Espera {falta}.</span>
+              {ficha && (
+                <Button size="sm" variant="outline" className="rounded-full" onClick={() => fluxos.fichaCliente(ficha)}>
+                  Abrir a ficha
+                </Button>
+              )}
+            </>
+          ) : corrigido ? (
             <Button size="sm" className="rounded-full" onClick={() => onDecidir('editar_e_aprovar', 'argumentos editados', args)}>
               Aprovar com a correção
             </Button>
