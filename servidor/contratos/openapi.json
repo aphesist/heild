@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "ffcc266e7449da2b",
+    "version": "fd80ddafc2d9ae5f",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -65247,7 +65247,7 @@
     "/v1/ferramentas/conversa.escrever_no_app": {
       "post": {
         "operationId": "conversa_escrever_no_app",
-        "summary": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.",
+        "summary": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa, ou a que a continua, se ela foi transferida (a resposta diz em qual ficou); com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.",
         "tags": [
           "plataforma"
         ],

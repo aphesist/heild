@@ -175,8 +175,9 @@ describe('o anexo do pedido segue o pedido', () => {
     expect(saiu.removidas.filter((x: L) => x.tabela === 'documento')).toHaveLength(1)
     // O aviso por e-mail só vai a quem vê o documento.
     await chamar(adm, 'documento.enviar_cliente', { documento_id: id, avisar_por_email: true })
-    const avisados = await esperar(async () => (await m.email.caixa()).filter((x) => x.texto.includes(`/documentos/${id}`)).map((x) => x.para).sort(), (l) => l.length >= 3)
-    expect(avisados.filter((x) => x.endsWith('.tarefa@exemplo.test') && !x.startsWith('ex.'))).toEqual(['outrosocio.tarefa@exemplo.test', 'socio.tarefa@exemplo.test', 'tudo.tarefa@exemplo.test'])
+    // O e-mail de quem já saiu da empresa (`ex.`) pode chegar antes: a espera conta os mesmos que a conferência.
+    const avisados = await esperar(async () => (await m.email.caixa()).filter((x) => x.texto.includes(`/documentos/${id}`)).map((x) => x.para).filter((x) => x.endsWith('.tarefa@exemplo.test') && !x.startsWith('ex.')).sort(), (l) => l.length >= 3)
+    expect(avisados).toEqual(['outrosocio.tarefa@exemplo.test', 'socio.tarefa@exemplo.test', 'tudo.tarefa@exemplo.test'])
     // O link que alguém fez quando via deixa de abrir quando a tarefa sai do setor dele.
     await banco()`update tarefa set setor_id = 'fiscal' where escritorio_id = ${ESC} and id = 'tk-segue'`
     const { url } = certo(await chamar(logins.guias, 'documento.compartilhar', { documento_ids: [id], destinatario_nome: 'Banco Fictício' }))
@@ -404,5 +405,57 @@ describe('a conversa do pedido', () => {
     expect(outra).not.toBe(primeira)
     expect((await conversa(primeira))!.status).toBe('resolvida')
     expect(await escrever('socio', { setor: 'contabil' })).toBe(outra)
+  })
+
+  it('a mensagem pelo id da transferida vai à que a continua, por mais longe que ela esteja, e o histórico segue inteiro', async () => {
+    const escrever = async (n: 'socio' | 'guias', e: L) => certo(await chamar(logins[n], 'conversa.escrever_no_app', { corpo: 'Pelo id antigo', ...e })) as L
+    const conversa = async (id: string) => (await banco()`select setor_id, status, motivo_resolucao from conversa where escritorio_id = ${ESC} and id = ${id}`)[0]
+    const daMensagem = async (id: string) => (await banco()`select conversa_id from mensagem where escritorio_id = ${ESC} and id = ${id}`)[0]!.conversa_id
+    const primeira = (await escrever('socio', { setor: 'societario', corpo: 'A primeira' })).conversa_id as string
+    const transferir = async (id: string, setor: string) => {
+      certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [id], setor }))
+      return (await banco()`select id from conversa where escritorio_id = ${ESC} and conversa_anterior_id = ${id}`)[0]!.id as string
+    }
+    const segunda = await transferir(primeira, 'contabil')
+    const terceira = await transferir(segunda, 'fiscal')
+    const r = await escrever('socio', { conversa_id: primeira })
+    expect(r.conversa_id).toBe(terceira)
+    expect(await daMensagem(r.mensagem_id)).toBe(terceira)
+    // As de antes não se mexem: é disso que o histórico depende.
+    for (const [id, setor_id] of [[primeira, 'societario'], [segunda, 'contabil']] as const) expect(await conversa(id)).toEqual({ setor_id, status: 'resolvida', motivo_resolucao: 'transferida' })
+    const vista = await ler(adm, 'conversa.obter', { conversa_id: terceira })
+    expect([...vista.conversas].sort()).toEqual([primeira, segunda, terceira].sort())
+    expect(vista.mensagens.map((x: L) => x.corpo)).toEqual(expect.arrayContaining(['A primeira', 'Pelo id antigo']))
+    // Quem só atende o setor novo continua a receber as de antes na lista.
+    const fiscal = await entrar(m.app, { escritorio_id: ESC, usuario_id: (await banco()`select u.id from usuario u join vinculo_setor v on v.usuario_id = u.id and v.escritorio_id = u.escritorio_id where u.escritorio_id = ${ESC} and u.situacao = 'ativo' and v.setor_id = 'fiscal' and v.vigente_ate is null order by u.id limit 1`)[0]!.id })
+    expect((await tudo(fiscal)).tabelas.conversa.map((x: L) => x.id)).toEqual(expect.arrayContaining([primeira, segunda, terceira]))
+    // A do pedido também.
+    await novaTarefa('tk-transferida', 'societario', { conversa_id: primeira })
+    expect((await escrever('socio', { pedido_id: 'tk-transferida' })).conversa_id).toBe(terceira)
+    expect((await tarefa('tk-transferida')).conversa_id).toBe(primeira)
+    expect((await conversa(primeira))!.motivo_resolucao).toBe('transferida')
+  })
+
+  it('transferida a um setor que a pessoa não alcança: a mensagem fica com o de antes, em outra conversa', async () => {
+    const escrever = async (e: L) => certo(await chamar(logins.guias, 'conversa.escrever_no_app', { corpo: 'Sobre a guia', ...e })).conversa_id as string
+    const primeira = await escrever({ setor: 'fiscal' })
+    certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [primeira], setor: 'dp' }))
+    const outra = await escrever({ conversa_id: primeira })
+    const l = (await banco()`select id, setor_id, motivo_resolucao, (select count(*)::int from mensagem x where x.escritorio_id = c.escritorio_id and x.conversa_id = c.id and x.direcao = 'entrada') as mensagens from conversa c where escritorio_id = ${ESC} and (id = any(${[primeira, outra]}) or conversa_anterior_id = ${primeira})`) as unknown as L[]
+    expect(l).toHaveLength(3)
+    expect(l.find((x) => x.id === primeira)).toMatchObject({ motivo_resolucao: 'transferida', mensagens: 1 })
+    expect(l.find((x) => x.id === outra)).toMatchObject({ setor_id: 'fiscal', motivo_resolucao: null, mensagens: 1 })
+    expect(l.find((x) => x.setor_id === 'dp')).toMatchObject({ mensagens: 0 })
+    expect(await escrever({ conversa_id: primeira })).toBe(outra)
+  })
+
+  it('a conversa que a equipe passou a outra pessoa é dela: quem a abriu ganha outra', async () => {
+    const escrever = async () => certo(await chamar(logins.outroSocio, 'conversa.escrever_no_app', { corpo: 'Oi', setor: 'societario' })).conversa_id as string
+    const primeira = await escrever()
+    const [socio] = await banco()`select pessoa_id from login_cliente where escritorio_id = ${ESC} and email = 'socio.tarefa@exemplo.test'`
+    await banco()`update conversa set pessoa_id = ${socio!.pessoa_id} where escritorio_id = ${ESC} and id = ${primeira}`
+    const outra = await escrever()
+    expect(outra).not.toBe(primeira)
+    expect(await escrever()).toBe(outra)
   })
 })

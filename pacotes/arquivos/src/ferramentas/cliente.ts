@@ -1,7 +1,7 @@
 import { bancoAtual, ErroPermissao, IdEsquema as Id, novoIdPadrao, pedirJob, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, clienteVePedido, clienteVeSetor, definirEscrita, ehSocio, erro, gravar, naoEncontrei, obter, pedidoDoSocio, SETORES_DO_CLIENTE, temArea, tipoDoPedido, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, clienteVePedido, clienteVeSetor, conversaSeguinte, definirEscrita, ehSocio, erro, gravar, naoEncontrei, obter, pedidoDoSocio, SETORES_DO_CLIENTE, temArea, tipoDoPedido, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import { AreaEsquema, areasDoPapel, nomeSeguro, PAPEIS_CLIENTE, protocolo, resumo, SERVICOS, type Area } from '../regras.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
 import { EnvioEsquema, registrarEnvio } from './documentos.ts'
@@ -443,14 +443,29 @@ definirEscrita({
 
 /**
  * A conversa que o app abre tem o id tirado de a quem ela pertence: a mensagem seguinte cai na mesma, sem procurar na
- * tabela inteira. Se a equipe a levou para onde ela não serve mais, vale a próxima.
+ * tabela inteira. Se a equipe a levou para onde ela não serve mais, vale a próxima. `qual` diz a que serve no lugar dela.
  */
-function conversaDoApp(dono: string[], serve: (x: Linha) => boolean, primeira = 1): { id: string; antes?: Linha } {
+function conversaDoApp(dono: string[], qual: (x: Linha) => Linha | undefined, primeira = 1): { id: string; antes?: Linha } {
   for (let n = primeira; ; n++) {
     const id = `cv${resumo([...dono, n].join('\u0000'))}`
-    const antes = obter('conversa', id)
-    if (!antes || serve(antes)) return { id, antes }
+    const achada = obter('conversa', id)
+    const antes = achada && qual(achada)
+    if (!achada || antes) return { id: antes?.id ?? id, antes }
   }
+}
+
+/**
+ * A conversa de agora: a transferida ficou só para leitura, e quem atende está na que a continua. Escrever na antiga a
+ * reabriria no setor de antes, e o histórico deixaria de seguir com a nova, que depende de ela estar como transferida.
+ */
+function aDeAgora(x: Linha | undefined): Linha | undefined {
+  let c = x
+  for (let n = 0; c && n < 20 && c.motivo_resolucao === 'transferida'; n++) {
+    const proxima = conversaSeguinte(c.id)
+    if (!proxima) return c
+    c = proxima
+  }
+  return c
 }
 
 /** O que a tela da equipe mostra na lista e conta na bolinha do CRM. Sem isto, a conversa que já tem responsável recebe a mensagem calada. */
@@ -462,7 +477,7 @@ function porLer(cv: Linha, corpo: string) {
 definirEscrita({
   // `conversa.responder` é a resposta do escritório (BE-E6): nome próprio, para as duas conviverem.
   nome: 'conversa.escrever_no_app',
-  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.',
+  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa, ou a que a continua, se ela foi transferida (a resposta diz em qual ficou); com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.',
   entrada: z.object({
     conversa_id: Id.optional(), pedido_id: Id.optional(), setor: z.enum(SETORES_DO_CLIENTE).optional().describe('Escreve a esse setor pelo app. É o caminho de quem está lendo uma conversa de WhatsApp ou de e-mail: mande o setor dela.'),
     corpo: Texto(4000), envios: z.array(EnvioEsquema).max(10).default([]),
@@ -485,14 +500,16 @@ definirEscrita({
     const alcanca = (x: Linha | undefined) => (x?.canal_id ? undefined : visivel(x))
     if (e.conversa_id && visivel(obter('conversa', e.conversa_id))?.canal_id) throw erro('REGRA_DE_NEGOCIO', 'Essa conversa é de WhatsApp ou de e-mail. Responda por lá, ou escreva pelo app com o setor dela no lugar de conversa_id.')
     const achada = e.conversa_id ?? pedido?.conversa_id
-    const dele = alcanca(achada ? obter('conversa', achada) : undefined)
-    if (e.conversa_id && !dele) throw naoEncontrei('essa conversa')
+    const pedida = alcanca(achada ? obter('conversa', achada) : undefined)
+    if (e.conversa_id && !pedida) throw naoEncontrei('essa conversa')
+    const dele = alcanca(aDeAgora(pedida))
     const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
-    const destino = e.setor ?? 'gestao_atendimento'
+    // Transferida a um setor que esta pessoa não alcança: a mensagem fica com o setor de antes, em outra conversa, e a transferida não muda.
+    const destino = e.setor ?? (e.conversa_id ? pedida?.setor_id : undefined) ?? 'gestao_atendimento'
     const noApp = dele ? undefined
-      : pedido ? (pedido.conversa_id ? conversaDoApp(['pedido', pedido.id], (x) => !!alcanca(x), 2) : undefined)
-      // A que a equipe transferiu ficou só para leitura no setor de antes: escrever a ele abre outra.
-      : pessoa_id ? conversaDoApp(['app', a.cliente_id, pessoa_id, destino], (x) => !!alcanca(x) && x.setor_id === destino && !x.arquivado_em && x.motivo_resolucao !== 'transferida') : undefined
+      : pedido ? (pedido.conversa_id ? conversaDoApp(['pedido', pedido.id], (x) => alcanca(aDeAgora(x)), 2) : undefined)
+      // A que a equipe transferiu ficou só para leitura no setor de antes: escrever a ele abre outra. E a que ela passou a outra pessoa é dela.
+      : pessoa_id ? conversaDoApp(['app', a.cliente_id, pessoa_id, destino], (x) => (alcanca(x) && x.setor_id === destino && x.pessoa_id === pessoa_id && !x.arquivado_em && x.motivo_resolucao !== 'transferida' ? x : undefined)) : undefined
     const antes = dele ?? noApp?.antes
     const setor_id = antes?.setor_id ?? pedido?.setor_id ?? destino
     c.autorizar({ setor_id, cliente_id: a.cliente_id })

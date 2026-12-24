@@ -124,6 +124,15 @@ export const tarefaAVista = (a: AtorCliente, tarefa: Record<string, any> | null 
 /** Os setores que ele não alcança, para o recorte em SQL. */
 export const setoresForaDoCliente = (a: AtorCliente) => Object.keys(AREAS_DO_SETOR).filter((s) => !clienteVeSetor(a, s))
 
+/** A conversa que continua uma transferida. No servidor, por índice; o banco que só existe na memória procura na tabela. */
+export function conversaSeguinte(id: string): Linha | undefined {
+  const b = bancoAtual() as unknown as { conversaSeguinte?: (id: string) => string | null }
+  if (b.conversaSeguinte) {
+    const proxima = b.conversaSeguinte(id)
+    return proxima ? obter('conversa', proxima) : undefined
+  }
+  return (bancoAtual().ler('conversa' as never) as unknown as Linha[]).filter((x) => x.conversa_anterior_id === id).sort((x, y) => String(y.criado_em).localeCompare(String(x.criado_em)))[0]
+}
 export const obter = (tabela: string, id: string): Linha | undefined => bancoAtual().obter(tabela as NomeTabela, id) as Linha | undefined
 /** A tarefa a que o documento está ligado. */
 export const tarefaDe = (d: Record<string, any>) => (d.tarefa_id ? obter('tarefa', d.tarefa_id) : null)

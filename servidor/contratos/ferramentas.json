@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ffcc266e7449da2b",
+  "catalogo_hash": "fd80ddafc2d9ae5f",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4680,7 +4680,7 @@
     {
       "name": "conversa_escrever_no_app",
       "nome": "conversa.escrever_no_app",
-      "description": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.",
+      "description": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa, ou a que a continua, se ela foi transferida (a resposta diz em qual ficou); com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, a da pessoa no app com o setor dito, ou com o Atendimento, que abre se ainda não há.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
