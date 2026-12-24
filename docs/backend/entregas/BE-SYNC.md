@@ -692,7 +692,7 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 
 - **Todo pedido do app passa por `irAoServidor`,** em `app/src/nucleo/banco/api.ts`. Ela recebe a sessão em que a chamada nasceu, anotada antes de qualquer espera, e a confere antes de pegar a credencial e de novo antes de mandar. Se mudou, nada sai (`SessaoAcabou`), com ou sem a pessoa dita, pela fila ou não.
 - **Antes de o escritório abrir,** ela confere também se a pessoa saiu por outra aba.
-- **O build para se aparecer outra saída.** `saidasParaARede`, em `regra-continuacao.mjs`, só aceita um `fetch` em `app/src`, e recusa `sendBeacon`, `EventSource`, `WebSocket` e `XMLHttpRequest`. Na última contagem há um, o de `irAoServidor`.
+- **O build para se aparecer outra saída.** Em `app/src`, fora de `nucleo/banco/api.ts`, os nomes `fetch`, `XMLHttpRequest`, `sendBeacon`, `EventSource` e `WebSocket` não aparecem, nem como identificador ou propriedade, nem como texto entre aspas (`saidasParaARede`, em `regra-continuacao.mjs`). Em `api.ts`, só há uma chamada de `fetch`, a de `irAoServidor`.
 
 | Quem pede ao servidor | Função em `api.ts` | O que pode esperar antes de sair |
 | --- | --- | --- |
@@ -715,17 +715,20 @@ O adaptador do Supabase (`supabase.ts`), que não é usado no modo `api`, fala c
 **A escrita na loja, do mesmo jeito.** Duas defesas, além do autor que cada escrita leva:
 
 - **A loja pertence à sessão de quem a recebeu.** Depois da troca, chamar uma função dela não faz nada.
-- **A espera da tela morre com a sessão** (proposta; a coordenação decide com o resultado da releitura). Na compilação, o Vite embrulha cada `await`, `then`, `catch` e `finally` das telas (264 na última contagem). Se a sessão mudou enquanto esperava, o código depois da espera não roda. Não muda como se escreve tela, e quem precisa seguir depois do "Sair" diz por quê na linha ("não é da sessão: …").
+- **A espera da tela morre com a sessão** (decidido na releitura do `7c25155a`: fica). Na compilação, o Vite embrulha cada `await`, `then`, `catch` e `finally` das telas (263 em 93 arquivos, na última contagem), também depois de `?.`. Sem troca de sessão, a ordem e o `catch` não mudam. Se ela mudou enquanto esperava, o código depois da espera não roda, nem o `finally`: os 38 que existem são estado de componente, que remonta. Não muda como se escreve tela, e quem precisa seguir depois do "Sair" diz por quê na linha ("não é da sessão: …").
+- **Cada uma tem teste que cai sem ela:** `loja-da-sessao.test.ts` desenha o provedor da loja, e `regra-continuacao.test.ts` usa a proteção registrada no `vite.config.ts`.
 
-**O que a regra e o embrulho pegam, e o que não pegam**
+**O que a regra e o embrulho pegam, e o que não pegam.** A releitura experimentou 45 formas de adiar uma escrita.
 
-| Forma de adiar | Regra do build | Embrulho na compilação |
-| --- | --- | --- |
-| `setTimeout`, `setInterval`, `new Promise`, `import()` soltos | Para o build | Sim, na espera |
-| `await`, `then`, `catch` e `finally` de qualquer promessa da tela (arquivo, `crypto`, função própria) | Não vê | Morre com a sessão |
-| `requestAnimationFrame`, `addEventListener`, `onmessage`, observadores, apelido de `setTimeout` | Não vê | Não pega |
+| Forma de adiar | Quantas | Regra do build | Embrulho na compilação |
+| --- | --- | --- | --- |
+| `setTimeout`, `setInterval`, `new Promise`, `import()` soltos | 9 | Para o build | Sim, na espera |
+| `await`, `then`, `catch` e `finally` de qualquer promessa da tela (arquivo, `crypto`, função própria) | 9 | Não vê | Morre com a sessão |
+| Retorno do navegador: `requestAnimationFrame`, `addEventListener`, `onmessage`, observadores; apelido de `setTimeout` | 27 | Não vê | Não pega |
 
-Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída única), a loja não escreve, e a escrita feita direto no repositório leva a autora e fica guardada para ela. Uma alternativa mata a classe inteira: recarregar a página ao encerrar a sessão. Não fiz: sem rede a página não recarrega, e a tela de entrada tem de aparecer mesmo sem rede. A coordenação confirmou, e fica como reforço possível para quando houver rede.
+**O limite, declarado.** Nas 27 últimas, nada sai com a credencial de quem saiu (saída única), e a loja não escreve. **A escrita feita direto no repositório, sim, pode sair em nome da pessoa errada:** uma função da sessão da Fernanda que acorda sem `await`, depois da troca, e chama `repos.tarefas.atualizar` grava o texto dela como a Ana, com a credencial da Ana. A autora é lida na hora da escrita, e não na hora em que a função nasceu. Não há caminho para isso na tela hoje: a releitura examinou os 54 retornos do navegador que existem nas telas, e só um chama o servidor, para ler. Trilha que cria tela nova e grava num retorno do navegador passa pela loja, ou guarda `sessaoDaTela()` ao nascer e a confere antes de gravar.
+
+**O plano que fecha as 27 formas e a escrita direta** é recarregar a página ao encerrar a sessão, quando houver rede. Vem no PR seguinte. Com o armazenamento cheio, a fila só existe na memória e se perderia: nesse caso, grava antes ou não recarrega. Sem rede, continua como está: a tela de entrada precisa aparecer.
 
 **A aba que ainda não tem tela.** Quem saía por outra aba deixava logada a que estava em erro ou ainda abrindo: ela não ouvia o aviso. João saía numa aba, a Ana tocava em "Tentar de novo" na outra, e o escritório abria como João. Agora a aba confere ao montar, ao começar cada leitura e antes de cada pedido enquanto o escritório não abriu. Vale também para "Tentar de novo".
 
@@ -755,7 +758,9 @@ Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída
 - **Por enviar ou já enviado.** A entrada separa o que nunca saiu do que foi mandado e ficou sem resposta: "pode já ter sido gravada; ao entrar, a Heild confere".
 - **Recusa do que foi feito no app do cliente:** quem estava com ele aberto a lê no sistema. Antes ninguém lia.
 - **Escrita trazida de outra aba** aparece na tela antes de ir. Um envio comum podia recolhê-la e mandá-la sem mostrar. O caso 24 do `fila-da-tela` monta essa ordem.
-- **Decisão de cartão não vai depois, por nenhum caminho.** Vale para o cartão do servidor, para o que só a tela tem e para o lote de pagamento. Dias depois, o cartão pode ser outro. Se a sessão acaba, a rede cai, a página fecha ou a decisão espera em outra aba, ela sai da fila e vira aviso: "a sua decisão sobre o cartão … não foi enviada. Veja o cartão e decida de novo." Se já tinha sido mandada e a resposta não veio, o aviso diz isso. O que a tela fez por causa da decisão, no mesmo toque, sai junto. A decisão feita no app do cliente aberto pelo sistema segue a mesma regra. Antes, a decisão feita na tela ficava guardada e ia dias depois. Sem rede, o cartão continua aparecendo como decidido até a conexão voltar; aí ele pede a decisão de novo, sem recarregar.
+- **Decisão de cartão não vai depois, por nenhum caminho.** Vale para o cartão do servidor, para o que só a tela tem e para o lote de pagamento. Dias depois, o cartão pode ser outro. Se a sessão acaba, a rede cai, a página fecha ou a decisão espera em outra aba, ela sai da fila e vira aviso: "a sua decisão sobre o cartão … não foi enviada. Veja o cartão e decida de novo." Se já tinha sido mandada e a resposta não veio, o aviso diz isso. A decisão feita no app do cliente aberto pelo sistema segue a mesma regra. Antes, a decisão feita na tela ficava guardada e ia dias depois. Sem rede, o cartão continua aparecendo como decidido até a conexão voltar; aí ele pede a decisão de novo, sem recarregar.
+- **O efeito segue a sua decisão.** O que a tela faz por causa dela só vale se ela valer: a escrita do mesmo toque, a que ela adiou ("Cliente aceitou no app", a assinatura do aditivo), a que espera um serviço (a parcela da cobrança, a transmissão, o envio ao core) e a do trabalho simulado que ela pôs para andar. Em "Aprovar os N", cada efeito segue o seu cartão; antes, todos seguiam o primeiro. O efeito de uma decisão já confirmada é uma escrita comum, e pode ir depois.
+- **A correção de um cartão também não vai depois.** Sem rede, a pessoa lê "a sua correção não foi enviada", e o cartão volta na hora ao que valia: decidir em seguida não aprova um valor que o servidor não tem. Se a correção é recusada, a decisão do mesmo cartão que vinha atrás também não vai. Quem escreve efeito novo que espera um serviço usa `efeitoDaDecisao`, em `nucleo/continuar.ts`.
 - **Pedido e resposta ao Assistente** que esperavam a fila quando a sessão acabou também não vão depois. A pessoa lê quais não foram (o começo do pedido) e refaz. Se já tinham ido, ela lê que podem ter sido gravados.
 - **Navegador sem `navigator.locks`:** uma aba pode adotar a fila de outra que ainda está aberta. As duas mandam a mesma chave, e o servidor grava uma vez só.
 - **Extensão do navegador e agente local** não passam por esta fila. Cada um tem fila e credencial próprias, do dispositivo, que não mudam com a conta aberta no app: a extensão fica com quem a vinculou, e o agente assina cada pedido como o dispositivo do escritório.
@@ -771,7 +776,7 @@ Na última linha, o que resta é: nada sai com a credencial de quem saiu (saída
   1. **Parada local, sem rede.** Ao sair, trocar de conta ou perder a conta, o app avisa a extensão no próprio navegador, pelo canal que o vínculo já usa. Ela para de registrar na hora e guarda o que tinha até a dona voltar e confirmar.
   2. **Desligar no servidor.** O vínculo entrega um código que só serve para desligar aquele dispositivo. Ele pode ficar guardado depois do "Sair", porque não lê nem grava nada.
 - **Encerrar a sessão no servidor.** O "Sair" esquece o token no navegador. Na demonstração não há rota que o anule no servidor, e ele vale até 12 horas para quem o tiver copiado antes. Com o login de verdade, o "Sair" tem de encerrar a sessão no Supabase Auth.
-- **A escrita guardada não tem proteção contra adulteração.** Quem abre as ferramentas de desenvolvedor do navegador consegue mudar a dona de uma escrita guardada, e ela sairia com a credencial de quem entrar depois. O servidor só vê a credencial. Um selo por conta fecha isso, e é barato: o servidor entrega no login uma chave da conta, que fica só na memória da página; cada escrita guardada leva a assinatura feita com ela (HMAC, pela Web Crypto), e a fila não manda o que não confere. Fica para um PR seguinte, como a coordenação confirmou. Não protege de quem já controla a página com a pessoa dentro. Pendência do dono, junto de encerrar a sessão no servidor ao sair.
+- **A escrita guardada não tem proteção contra adulteração.** Quem abre as ferramentas de desenvolvedor do navegador consegue mudar a dona de uma escrita guardada, e ela sairia com a credencial de quem entrar depois. O servidor só vê a credencial. Um selo por conta fecha isso, e é barato: o servidor entrega no login uma chave da conta, que fica só na memória da página; cada escrita guardada leva a assinatura feita com ela (HMAC, pela Web Crypto), e a fila não manda o que não confere. O selo cobre o item inteiro: dona, escritório, hora e comando. Fica para depois, e só com o login de verdade: na demonstração qualquer um obtém o token de qualquer conta, e a chave iria junto. Não protege de quem já controla a página com a pessoa dentro. Pendência do dono, junto de encerrar a sessão no servidor ao sair.
 - **Armazenamento do navegador cheio.** Só nesse caso, a escrita pendente fica na memória da página até ela fechar, mesmo com outra conta na tela. Não aparece nem sai. A pessoa já leu que o armazenamento encheu.
 - **Escrita pendente em claro.** A escrita pendente fica no armazenamento do navegador, legível por quem tem acesso à máquina. Recomendação: em computador compartilhado, sair antes de deixar a máquina e, se a tela de entrada disser que há algo por enviar, voltar a entrar ou apagar.
 
@@ -793,7 +798,7 @@ IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
 **A conta seguinte viu algo da anterior?** Resposta: não vi acontecer na tela, mas os dados estavam na memória dela (a do navegador). Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
-O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e as solta com a outra pessoa já na tela, em todas as partes; nenhuma volta por tempo fixo. Cobre também o que a tela deixou para depois, a volta ao Assistente, recarregar saindo, "Sair agora", as abas (inclusive a que está em erro e a que está abrindo), sair sem rede, a tela de erro, o vínculo da extensão preso na fila e a decisão de cartão sem rede. E confere:
+O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e as solta com a outra pessoa já na tela, em todas as partes; nenhuma volta por tempo fixo. Cobre também o que a tela deixou para depois, a volta ao Assistente, recarregar saindo, "Sair agora", as abas (inclusive a que está em erro e a que está abrindo), sair sem rede, a tela de erro, o vínculo da extensão preso na fila, a decisão de cartão sem rede, a correção sem rede e o lote de três com um recusado em cada posição. E confere:
 
 - cada mudança da memória do app: nenhuma linha que a pessoa da vez não leia, inclusive as que chegam depois da troca;
 - a memória inteira da página, depois da coleta de lixo: nem o texto privado que a anterior leu, nem o que escreveu, nem o token dela;
@@ -928,5 +933,6 @@ Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 
   - Testes: `prazo-no-meio.test.ts` (novo), `cadastro-do-integrante`, `sincronizar`, `semear` e `testes/ecd.test.ts`; `app/scripts/fila-da-tela.cjs` (novo) e `suite-tela.cjs`.
 - **Na troca de pessoa (só testes; nenhum código do servidor nem dos pacotes mudou):**
   - `servidor/test/sessao-tela.test.ts` (novo): a resposta que chega depois da troca, por porta de entrada, com um `fetch` que ignora o cancelamento; e a correção num cartão do CRM.
-  - `servidor/test/regra-continuacao.test.ts` (novo): a regra do build que barra espera fora da sessão.
+  - `servidor/test/regra-continuacao.test.ts` (novo): a regra do build que barra espera fora da sessão, a proteção registrada no `vite.config.ts` e a saída única.
+  - `servidor/test/loja-da-sessao.test.ts` (novo): a loja que não escreve depois da troca.
   - `servidor/test/extensao-tela.test.ts`: declara quem está na tela.
