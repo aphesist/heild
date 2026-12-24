@@ -15,7 +15,7 @@ Fase F2 da `ARQUITETURA.md` e o "índice sem cópia" do `ARMAZENAMENTO.md` (seç
 | Captura de downloads da extensão | `documento.preparar_envio` e `documento.registrar` aceitam o token de dispositivo, com o recorte da pessoa dona dele | `servidor/src/dispositivo.ts` |
 | Recorte de acesso | O que a pessoa do cliente lê e grava, por empresa, área e visibilidade, em todas as portas | `CAMPOS_DO_CLIENTE` em `app/src/nucleo/permissoes/leitura.ts`; `servidor/src/executor/recorte.ts` (áreas do login e documento) e `cliente.ts` (o que ele grava) |
 
-São 54 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
+São 55 ferramentas novas (`servidor/contratos/ferramentas.json`) e três rotas sem sessão: `POST /v1/app-cliente/convite/ver`, `POST /v1/app-cliente/convite/aceitar` e `POST /v1/links/abrir`.
 
 ## 2. Falhas que já existiam e foram fechadas
 
@@ -660,7 +660,11 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Acesso do cliente | `conta_cliente.convidar`, `.listar`, `.reenviar_convite`, `.revogar` |
 | Tela do convite (`/convite#<token>`) | `POST /v1/app-cliente/convite/ver` e `/aceitar`. Depois, entrar pelo Supabase com o e-mail e a senha; na demonstração, o `token` vem na resposta |
 | Pendências | `pendencia.listar`, `.enviar`, `.nao_tenho`, `.ja_fiz`; a equipe confere com `pendencia.conferir` |
-| Pedidos e conversa | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito`, `servico_avulso.autorizar`, `conversa.responder` |
+| Pedidos | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito` |
+| Acesso de outra pessoa, pedido pelo cliente | `pedido.abrir` com `acesso_novo` (`nome`, `email`, `papel`) ou `acesso_retirar` (`nome`, `motivo`). Só o sócio pede, e só ele vê o pedido: o colega pode ser o assunto. O título não diz de quem é, o acesso só muda quando a equipe usa `conta_cliente.*`, e esse pedido não tem conversa |
+| Serviço avulso | `servico_avulso.autorizar {valor_centavos}` e `servico_avulso.recusar {motivo?}`: financeiro ou sócio. Recusado, encerra-se; o escritório propõe de novo |
+| Conversa | `conversa.escrever_no_app {corpo, envios}` com **um** destino: `conversa_id` (continua essa), `pedido_id` (a do pedido) ou `setor` (abre uma nova nele). Sem destino, abre no Atendimento. Guarde o `conversa_id` da resposta: sem ele, a mensagem seguinte abre outra |
+| Conversa do pedido | `pedido.abrir` não abre conversa. A primeira mensagem com `pedido_id` a abre no setor do pedido e grava `conversa_id` na tarefa, que chega no `sincronizar`; as seguintes vão para ela |
 | Guia paga | `guia.informar_pagamento` |
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. De integrante vêm `tipo_sugerido`, `pasta_sugerida` e `cliente_sugerido`, com `sugerido_por`: aceitar é `documento.classificar` ou `.mover` por uma pessoa |
@@ -684,7 +688,7 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 | `documentos.atualizar` (visto, baixado, recebi) | `documento.obter_link`, `documento.baixar_mes`, `documento.registrar_entrega` |
 | `documentos.atualizar` ("já paguei") | `guia.informar_pagamento` |
 | `documentos.atualizar` (mandar para si) | `documento.enviar_para_mim`, só por e-mail. Para o próprio WhatsApp não há ferramenta |
-| `conversa.criar` e `conversa.responder`, com a conversa no mesmo pedido | `conversa.responder`. O status da conversa anda como efeito da mensagem (BE-E6) |
+| `conversa.criar` e `conversa.responder`, com a conversa no mesmo pedido | `conversa.escrever_no_app`. O status da conversa anda como efeito da mensagem (BE-E6) |
 | `tarefa.criar`, `tarefa.cancelar` | `pedido.abrir`, `pedido.cancelar` |
 | `tarefa.atualizar`, `tarefa.concluir` | `pendencia.enviar`, `pendencia.nao_tenho`, `pendencia.ja_fiz` |
 | `evento` (linha do tempo) | Nada: cada ferramenta escreve o evento dela, com quem agiu. O cliente não escreve evento, e isso não vai abrir |
@@ -695,13 +699,17 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 
 - os avisos do app, os lidos, as preferências e as sessões (`s10:avisos`, `s10:lidos`, `s10:pref`, `s10:sessoes`): enquanto não houver, ficam só no aparelho;
 - senha, biometria e segundo fator (`s10:acesso`) são do Supabase Auth, e o aceite do termo é `conta_cliente.aceitar_termo`;
-- convidar alguém da própria empresa (`s10:convites`): quem convida é o escritório, por `conta_cliente.convidar`;
+- convidar ou retirar alguém da própria empresa (`s10:convites`): o sócio pede (`acesso_novo`, `acesso_retirar`), e quem muda o acesso é o escritório, por `conta_cliente.*`;
 - mudar o cadastro da empresa e autorizar o uso do certificado (`cliente.atualizar`, `s10:empresa`): a mudança de cadastro vira pedido, por `pedido.abrir`;
 - contestar cobrança (`fin.faturas.*`): precisa de ferramenta do Financeiro (#64);
 - assinar documento (`s10:assin`), falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
 - do BPO, contestar volume, autorizar o ERP e responder à fila: o BPO está desligado em produção.
 
-**A tela também quebra ao ler.** O cliente recebe a conversa sem `extras`, onde a tela guarda o nome de quem fala. `useCentral` (`app/src/cliente/avisos.tsx`) lê `c.pessoa.nome`, e o app fica em branco. Reproduzi com o token do cliente nas escritas: a resposta da primeira mensagem já derruba a página. É ajuste da tela (BE-SYNC), e sem ele o login próprio não abre.
+**O nome da conversa.** `conversa.responder` é a resposta do escritório, da BE-E6 (#67). A ferramenta do cliente, que tinha o mesmo nome, passou a `conversa.escrever_no_app` (proposta à coordenação).
+
+**A conversa é da empresa, não da pessoa.** O servidor manda a quem tem a área de conversa todas as da empresa nos setores que o login vê, e a tela só esconde as dos colegas. Se a conversa deve ser de cada um, com o sócio vendo tudo, o recorte precisa mudar no servidor. É decisão do dono.
+
+**A tela também quebra ao ler.** O cliente recebe a conversa sem `extras`, onde a tela guarda o nome de quem fala. `useCentral` (`app/src/cliente/avisos.tsx`) lê `c.pessoa.nome`, e o app fica em branco. Reproduzi com o token do cliente nas escritas: a resposta da primeira mensagem já derruba a página. É ajuste da tela, e sem ele o login próprio não abre: a BE-SYNC o fez no #88.
 
 ## 8. Como ligar em produção
 

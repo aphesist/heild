@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { Base, Recursos } from './ambiente.ts'
 import { idDaPendencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
 import { FILAS_ARQUIVOS as F } from './filas.ts'
-import { atorCliente, clienteVeDocumento, clienteVeSetor, dispositivoDe, quemFez, temArea, type AtorCliente } from './nucleo.ts'
+import { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, dispositivoDe, ehSocio, PEDIDOS_DO_SOCIO, quemFez, temArea, type AtorCliente } from './nucleo.ts'
 import { chaveDoObjeto, exigirChaveDoEscritorio } from './objetos/contrato.ts'
 import { abreNaAba, AREA_POR_TIPO, type Area, competenciaDaTela, competenciaIso, nomeSeguro, resumo, tipoAceito, TAMANHO_MAXIMO, TipoDocumentoEsquema, type TipoDocumento } from './regras.ts'
 import { anexoSemProva, avisoSemProva, porAutomacao, RECUSA_SEM_PROVA, semProva, type Suspeita } from './remetente.ts'
@@ -511,12 +511,12 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       if (!cliente_id) throw new ErroHeild('CAMPO_OBRIGATORIO', 'Diga de qual cliente.', 'cliente_id')
       if (!a) exigir(ctx, 'pendencia.listar', { cliente_id })
       const { tarefas, respostas } = await em(ctx, async (tx) => {
-        const ts = await tx`select id, titulo, setor_id, status, prazo_interno, prazo_legal, competencia, aguardando_detalhe from tarefa where cliente_id = ${cliente_id} and arquivado_em is null and aguardando_detalhe is not null and aguardando_detalhe->>'orgao' is null and status not in ('concluida', 'cancelada') ${e.abertas ? tx`and status = 'aguardando_cliente'` : tx``} order by coalesce(prazo_interno, prazo_legal) nulls last, id limit 200`
+        const ts = await tx`select id, titulo, setor_id, status, prazo_interno, prazo_legal, competencia, aguardando_detalhe, extras from tarefa where cliente_id = ${cliente_id} and arquivado_em is null and aguardando_detalhe is not null and aguardando_detalhe->>'orgao' is null and status not in ('concluida', 'cancelada') ${e.abertas ? tx`and status = 'aguardando_cliente'` : tx``} order by coalesce(prazo_interno, prazo_legal) nulls last, id limit 200`
         return { tarefas: ts, respostas: ts.length ? await tx`select * from pendencia_resposta where tarefa_id = any(${ts.map((t) => String(t.id))})` : [] }
       })
       const por = new Map(respostas.map((r) => [String(r.id), r]))
       const itens = tarefas
-        .filter((t) => !a || clienteVeSetor(a, t.setor_id))
+        .filter((t) => !a || clienteVePedido(a, t))
         .flatMap((t) =>
           ((t.aguardando_detalhe?.itens ?? []) as string[]).map((item) => {
             const r = por.get(idDaPendencia(t.id, item))
@@ -544,6 +544,7 @@ export function ferramentasDeArquivos(b: Base, espera_ms: number): DefinicaoFerr
       const setores = a ? [...new Set(Object.values(TIPOS_PEDIDO).map((t) => t.setor))].filter((s) => clienteVeSetor(a, s)) : null
       const { ls, docs } = await em(ctx, async (tx) => {
         const l = await tx`select *, to_char(criado_em at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as quando from tarefa where cliente_id = ${cliente_id} and origem = 'pedido_cliente' and arquivado_em is null ${setores ? tx`and setor_id = any(${setores})` : tx``}
+          ${a && !ehSocio(a) ? tx`and coalesce(extras -> 'pedido' ->> 'tipo', '') <> all(${[...PEDIDOS_DO_SOCIO]})` : tx``}
           ${depois ? tx`and (criado_em, id) < (${depois[0]}::text::timestamptz, ${depois[1]})` : tx``} order by criado_em desc, id desc limit ${e.limite + 1}`
         return { ls: l as unknown as L[], docs: l.length ? ((await tx`select * from documento where tarefa_id = any(${l.map((t) => String(t.id))}) and arquivado_em is null order by criado_em limit 1000`) as unknown as L[]) : [] }
       })

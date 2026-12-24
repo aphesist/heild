@@ -1,5 +1,5 @@
 import { canonizar, nomeNaTrilha, podeLerDocumento, podeLerLinha, setorDoDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, suspeitaDePessoal, temArea, type Area } from '@heild/arquivos'
+import { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, mudouOAcesso, nomesDasEscritas, porAutomacao, recusaDaTroca, semASuspeita, suspeitaDePessoal, temArea, type Area } from '@heild/arquivos'
 import type { BancoServidor } from './banco-servidor.ts'
 import { conferirBpo, conferirPortaDoBpo } from './bpo.ts'
 import { ErroApi } from './erro.ts'
@@ -24,6 +24,7 @@ export function podeLer(e: EscopoLeitura, t: NomeTabela, l: Linha): boolean {
   if (!a) return true
   if (t === 'documento') return clienteVeDocumento(a, l)
   if (!a.areas) return true
+  if (t === 'tarefa' && l.origem === 'pedido_cliente') return clienteVePedido(a, l)
   if (t === 'conversa' && !temArea(a, 'chat')) return false
   const area = AREA_DA_TABELA[t] ?? (t.startsWith('bpo_') ? 'bpo' : null)
   if (area && !temArea(a, area)) return false
@@ -43,7 +44,7 @@ export function conferirPorta(p: Pedido): void {
   conferirPortaDoBpo(p)
   const a = atorCliente(p.sessao.ctx)
   if (!a || daE2(p)) return
-  if (a.login_id) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'No app do cliente, use as ferramentas dele: pedido.abrir, pendencia.enviar, conversa.responder, documento.registrar, pagamento_lote.aprovar.' })
+  if (a.login_id) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando', mensagem: 'No app do cliente, use as ferramentas dele: pedido.abrir, pendencia.enviar, conversa.escrever_no_app, documento.registrar, pagamento_lote.aprovar.' })
   if (/^cartoes\.|^aprovacao\./.test(p.rotulo)) throw new ErroApi('FORA_DO_APP_CLIENTE', { campo: 'comando', mensagem: 'Isso não está disponível no app do cliente.' })
 }
 

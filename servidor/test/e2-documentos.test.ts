@@ -265,13 +265,85 @@ describe('visibilidade e app do cliente', () => {
     expect((await ferramenta(m.app, socio.token, 'pedido.listar', {}, { chave: null })).corpo.dados.pedidos.map((x: { id: string }) => x.id)).toContain(p.corpo.dados.pedido_id)
     expect((await ferramenta(m.app, socio.token, 'pedido.cancelar', { pedido_id: p.corpo.dados.pedido_id, motivo: 'Não precisa mais' })).status).toBe(200)
     const e = await enviar(m, socio.token, 'nota.xml')
-    const c = await ferramenta(m.app, socio.token, 'conversa.responder', { corpo: 'Segue a nota', envios: [{ envio_id: e.envio_id }] })
+    const c = await ferramenta(m.app, socio.token, 'conversa.escrever_no_app', { corpo: 'Segue a nota', envios: [{ envio_id: e.envio_id }] })
     expect(c.status).toBe(200)
     expect(await pronto(c.corpo.dados.documentos[0])).toMatchObject({ mensagem_id: c.corpo.dados.mensagem_id, tipo: 'nfse' })
     const [g] = await banco()`select id from documento where escritorio_id = ${ESC} and cliente_id = 'c2' and tipo = 'guia' and backend_id like 'arq:%' and arquivado_em is null and visivel_ao_cliente limit 1`
     const pg = await ferramenta(m.app, socio.token, 'guia.informar_pagamento', { documento_id: g.id, pago_em: '2026-11-19', valor_centavos: 123456 })
     expect(pg.status).toBe(200)
     expect((await doc(String(g.id))).extras.pagamento_informado).toMatchObject({ valor_centavos: 123456, por: 'Sofia Fictícia' })
+  })
+
+  it('escreve sobre o pedido: a primeira mensagem abre a conversa no setor dele e a liga à tarefa', async () => {
+    const pedir = (t: string, tipo: string, campos: object) => ferramenta(m.app, t, 'pedido.abrir', { tipo, campos })
+    const dizer = (t: string, e: object) => ferramenta(m.app, t, 'conversa.escrever_no_app', { corpo: 'Tudo certo?', ...e })
+    const pedido_id = (await pedir(socio.token, 'certidao', { qual: 'CND estadual' })).corpo.dados.pedido_id
+    const tarefa = async (id: string) => (await banco()`select * from tarefa where escritorio_id = ${ESC} and id = ${id}`)[0]!
+    expect((await tarefa(pedido_id)).conversa_id).toBeNull()
+    const a = await dizer(socio.token, { pedido_id })
+    expect(a.status, JSON.stringify(a.corpo)).toBe(200)
+    const { conversa_id } = a.corpo.dados
+    expect((await tarefa(pedido_id)).conversa_id).toBe(conversa_id)
+    expect((await banco()`select setor_id, tarefa_id, status from conversa where escritorio_id = ${ESC} and id = ${conversa_id}`)[0]).toMatchObject({ setor_id: 'fiscal', tarefa_id: pedido_id, status: 'nova' })
+    // A segunda vai para a mesma, e vale também com o pedido cancelado.
+    expect((await dizer(socio.token, { pedido_id })).corpo.dados.conversa_id).toBe(conversa_id)
+    expect((await ferramenta(m.app, socio.token, 'pedido.cancelar', { pedido_id, motivo: 'Não precisa mais' })).status).toBe(200)
+    expect((await dizer(socio.token, { pedido_id })).corpo.dados.conversa_id).toBe(conversa_id)
+    // Cancelado antes da primeira mensagem: ainda dá para escrever sobre ele.
+    const outro = (await pedir(socio.token, 'certidao', { qual: 'CND municipal' })).corpo.dados.pedido_id
+    await ferramenta(m.app, socio.token, 'pedido.cancelar', { pedido_id: outro, motivo: 'Não precisa mais' })
+    const o = await dizer(socio.token, { pedido_id: outro })
+    expect(o.status, JSON.stringify(o.corpo)).toBe(200)
+    expect((await tarefa(outro)).conversa_id).toBe(o.corpo.dados.conversa_id)
+    // Quem não vê o setor não acha o pedido nem abre conversa lá; dois destinos ao mesmo tempo é engano.
+    expect((await dizer(rh.token, { pedido_id })).corpo.codigo).toBe('NAO_ENCONTRADO')
+    expect((await dizer(rh.token, { setor: 'fiscal' })).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
+    expect((await dizer(socio.token, { pedido_id, setor: 'fiscal' })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+    expect((await dizer(socio.token, { setor: 'qualidade' })).corpo.codigo).toBe('ENTRADA_INVALIDA')
+    const d = await dizer(rh.token, { setor: 'dp' })
+    expect((await banco()`select setor_id from conversa where escritorio_id = ${ESC} and id = ${d.corpo.dados.conversa_id}`)[0]!.setor_id).toBe('dp')
+  })
+
+  it('só o sócio pede acesso novo ou a retirada de um, e o colega não fica sabendo', async () => {
+    const pedir = (t: string, tipo: string, campos: object) => ferramenta(m.app, t, 'pedido.abrir', { tipo, campos })
+    const campos = { nome: 'Rita Fictícia', motivo: 'Saiu da empresa' }
+    expect((await pedir(rh.token, 'acesso_retirar', campos)).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
+    expect((await pedir(socio.token, 'acesso_novo', { nome: 'Novo Fictício' })).corpo.codigo).toBe('CAMPO_OBRIGATORIO')
+    const r = await pedir(socio.token, 'acesso_retirar', campos)
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const pedido_id = r.corpo.dados.pedido_id as string
+    // A equipe recebe a tarefa com quem e por quê; o acesso em si não mudou.
+    expect((await banco()`select titulo, descricao, setor_id, atividade_id from tarefa where escritorio_id = ${ESC} and id = ${pedido_id}`)[0]).toMatchObject({ titulo: 'Retirar acesso ao app', descricao: expect.stringContaining('Rita Fictícia'), setor_id: 'gestao_atendimento', atividade_id: 'GES-041' })
+    const listar = async (t: string) => (await ferramenta(m.app, t, 'pedido.listar', {}, { chave: null })).corpo.dados.pedidos.map((x: { id: string }) => x.id)
+    const tudo = async (t: string) => (await m.app.inject({ method: 'GET', url: '/v1/sincronizar', headers: { authorization: `Bearer ${t}` } })).body
+    expect(await listar(socio.token)).toContain(pedido_id)
+    expect(await tudo(socio.token)).toContain(pedido_id)
+    expect(await listar(rh.token)).not.toContain(pedido_id)
+    expect(await tudo(rh.token)).not.toContain(pedido_id)
+    expect(await tudo(rh.token)).not.toContain('Retirar acesso')
+    expect((await ferramenta(m.app, rh.token, 'pedido.cancelar', { pedido_id, motivo: 'não quero' })).corpo.codigo).toBe('NAO_ENCONTRADO')
+    // Se a equipe devolve uma pendência nele, o colega também não a vê.
+    await banco()`update tarefa set status = 'aguardando_cliente', aguardando_detalhe = '{"itens":["Data da saída"]}' where escritorio_id = ${ESC} and id = ${pedido_id}`
+    const pend = async (t: string) => (await ferramenta(m.app, t, 'pendencia.listar', {}, { chave: null })).corpo.dados.itens.map((x: { tarefa_id: string }) => x.tarefa_id)
+    expect(await pend(socio.token)).toContain(pedido_id)
+    expect(await pend(rh.token)).not.toContain(pedido_id)
+    expect(await tudo(rh.token)).not.toContain(pedido_id)
+    expect((await ferramenta(m.app, rh.token, 'pendencia.nao_tenho', { tarefa_id: pedido_id, item: 'Data da saída', justificativa: 'Não sei dizer' })).corpo.codigo).toBe('NAO_ENCONTRADO')
+    // A conversa é da empresa inteira: sobre isso não há.
+    expect((await ferramenta(m.app, socio.token, 'conversa.escrever_no_app', { pedido_id, corpo: 'E aí?' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    expect((await ferramenta(m.app, rh.token, 'conversa.escrever_no_app', { pedido_id, corpo: 'E aí?' })).corpo.codigo).toBe('NAO_ENCONTRADO')
+  })
+
+  it('recusa o serviço avulso, uma vez, e só quem decide pela empresa', async () => {
+    const id = 'sa-recusa'
+    await banco()`insert into servico_avulso (escritorio_id, id, cliente_id, descricao, valor, origem, situacao) values (${ESC}, ${id}, 'c2', 'Declaração avulsa', 350, 'manual', 'proposto')`
+    const recusar = (t: string, e: object = {}) => ferramenta(m.app, t, 'servico_avulso.recusar', { servico_avulso_id: id, ...e })
+    expect((await recusar(rh.token)).corpo.codigo).toBe('NAO_ENCONTRADO')
+    const r = await recusar(socio.token, { motivo: 'Está caro' })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect((await banco()`select situacao, motivo, extras from servico_avulso where escritorio_id = ${ESC} and id = ${id}`)[0]).toMatchObject({ situacao: 'cancelado', motivo: 'Está caro', extras: { recusa: { por: 'Sofia Fictícia', login_id: expect.any(String) } } })
+    expect((await recusar(socio.token)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    expect((await ferramenta(m.app, socio.token, 'servico_avulso.autorizar', { servico_avulso_id: id, valor_centavos: 35000 })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
   })
 
   it('baixa o mês num zip com manifesto', async () => {

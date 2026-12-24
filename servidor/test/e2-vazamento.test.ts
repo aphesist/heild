@@ -43,7 +43,7 @@ beforeAll(async () => {
   const [t] = await banco()`select id from tarefa where escritorio_id = 'esc-andrade' and cliente_id = 'c2' and arquivado_em is null order by id limit 1`
   alvo.tarefa = t.id
   await banco()`update tarefa set status = 'aguardando_cliente', setor_id = 'contabil', aguardando_detalhe = ${banco().json({ itens: ['Extrato'] })} where escritorio_id = 'esc-andrade' and id = ${t.id}`
-  alvo.conversa = (await ferramenta(m.app, login.c2.token, 'conversa.responder', { corpo: 'Oi' })).corpo.dados.conversa_id
+  alvo.conversa = (await ferramenta(m.app, login.c2.token, 'conversa.escrever_no_app', { corpo: 'Oi' })).corpo.dados.conversa_id
   expect(alvo.link && alvo.envio && alvo.conversa && alvo.raiz).toBeTruthy()
 })
 afterAll(() => m?.parar())
@@ -57,7 +57,7 @@ const comIdAlheio = (): [string, Record<string, unknown>][] => [
   ['guia.informar_pagamento', { documento_id: doc, pago_em: '2026-11-20', valor_centavos: 100 }], ['documento.registrar', { envio_id: alvo.envio }], ['raiox.obter', { raiz_id: alvo.raiz }], ['raiox.rodar', { raiz_id: alvo.raiz }], ['raiox.decidir', { raiz_id: alvo.raiz, pasta: 'x', cliente_id: null }],
   ['conta_cliente.revogar', { login_id: login.c2.login_id, motivo: 'teste de acesso' }], ['conta_cliente.reenviar_convite', { login_id: login.c2.login_id, cliente_id: 'c2' }], ['conta_cliente.convidar', { cliente_id: 'c2', nome: 'Intruso', email: 'intruso@exemplo.test', papel: 'socio' }],
   ['pendencia.enviar', { tarefa_id: alvo.tarefa, item: 'Extrato', informacao: 'x' }], ['pendencia.nao_tenho', { tarefa_id: alvo.tarefa, item: 'Extrato', justificativa: 'não tenho mesmo' }], ['pendencia.conferir', { tarefa_id: alvo.tarefa, item: 'Extrato', decisao: 'aceitar' }], ['pedido.cancelar', { pedido_id: alvo.tarefa, motivo: 'teste de acesso' }],
-  ['conversa.responder', { conversa_id: alvo.conversa, corpo: 'invasão' }], ['sessao.trocar_empresa', { cliente_id: 'c2' }], ['documento.preparar_envio', { cliente_id: 'c2', nome_arquivo: 'a.pdf', tipo_conteudo: 'application/pdf', tamanho_bytes: 10 }],
+  ['conversa.escrever_no_app', { conversa_id: alvo.conversa, corpo: 'invasão' }], ['conversa.escrever_no_app', { pedido_id: alvo.tarefa, corpo: 'invasão' }], ['servico_avulso.recusar', { servico_avulso_id: 'sa-alteracao' }], ['sessao.trocar_empresa', { cliente_id: 'c2' }], ['documento.preparar_envio', { cliente_id: 'c2', nome_arquivo: 'a.pdf', tipo_conteudo: 'application/pdf', tamanho_bytes: 10 }],
 ]
 const estado = async () =>
   (await banco()`select (select md5(string_agg(d::text, '' order by id)) from documento d where escritorio_id = 'esc-andrade' and cliente_id = 'c2') as d, (select count(*)::int from registro_entrega where escritorio_id = 'esc-andrade') as e,
@@ -361,7 +361,7 @@ describe('o texto interno da tarefa não chega ao cliente', () => {
       // `extras` é onde a tela do escritório guarda ficha, contatos e rascunho: não vai.
       expect(f.tabelas.cliente![0]!.extras).toBeNull()
       expect(f.tabelas.conversa!.find((v) => v.id === alvo.conversa)!.extras).toBeNull()
-      const r = await ferramenta(m.app, login.c2!.token, 'conversa.responder', { corpo: 'Tudo certo?', conversa_id: alvo.conversa })
+      const r = await ferramenta(m.app, login.c2!.token, 'conversa.escrever_no_app', { corpo: 'Tudo certo?', conversa_id: alvo.conversa })
       expect(r.status, JSON.stringify(r.corpo)).toBe(200)
       expect(JSON.stringify(r.corpo)).not.toContain(SEGREDO)
       const [v] = await sql`select resumo, extras from conversa where escritorio_id = ${ESC} and id = ${alvo.conversa}`

@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "388cdd2a40af8c01",
+  "catalogo_hash": "c18f38d7ff170279",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -3555,9 +3555,9 @@
       "x-heild-origem": "catalogo"
     },
     {
-      "name": "conversa_responder",
-      "nome": "conversa.responder",
-      "description": "A pessoa do cliente escreve ao escritório pelo app. Sem conversa_id, abre uma conversa nova no Atendimento.",
+      "name": "conversa_escrever_no_app",
+      "nome": "conversa.escrever_no_app",
+      "description": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele); sem os dois, abre uma nova no setor dito ou no Atendimento.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3567,6 +3567,27 @@
             "minLength": 1,
             "maxLength": 120,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "pedido_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "setor": {
+            "description": "Só para a conversa nova.",
+            "type": "string",
+            "enum": [
+              "gestao_atendimento",
+              "fiscal",
+              "notas",
+              "contabil",
+              "dp",
+              "societario",
+              "consultor",
+              "bpo_financeiro",
+              "financeiro_escritorio"
+            ]
           },
           "corpo": {
             "type": "string",
@@ -3637,15 +3658,16 @@
         "openWorldHint": false
       },
       "x-heild-nivel": "executar",
-      "x-heild-setor": "alvo",
-      "x-heild-modulo": "crm",
-      "x-heild-aprovacao": "se_integrante",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "por_chave",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
-        "FORA_DO_APP_CLIENTE"
+        "FORA_DO_APP_CLIENTE",
+        "REGRA_DE_NEGOCIO"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -9918,6 +9940,8 @@
               "declaracao_faturamento",
               "duvida",
               "segunda_via",
+              "acesso_novo",
+              "acesso_retirar",
               "outro"
             ]
           },
@@ -10081,6 +10105,8 @@
               "declaracao_faturamento",
               "duvida",
               "segunda_via",
+              "acesso_novo",
+              "acesso_retirar",
               "outro"
             ]
           },
@@ -11208,6 +11234,50 @@
         "NAO_ENCONTRADO",
         "REGRA_DE_NEGOCIO",
         "VERSAO_DESATUALIZADA"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "servico_avulso_recusar",
+      "nome": "servico_avulso.recusar",
+      "description": "A pessoa do cliente recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "servico_avulso_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "servico_avulso_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "REGRA_DE_NEGOCIO"
       ],
       "x-heild-origem": "catalogo"
     },

@@ -1,7 +1,7 @@
 import { bancoAtual, ErroPermissao, IdEsquema as Id, novoIdPadrao, pedirJob, type Transacao } from '@heild/dominio'
 import { z } from 'zod'
 import { FILAS_ARQUIVOS } from '../filas.ts'
-import { agora, clienteVeSetor, definirEscrita, erro, gravar, naoEncontrei, obter, temArea, type ChamadaEscrita, type Linha } from '../nucleo.ts'
+import { agora, clienteVePedido, clienteVeSetor, definirEscrita, ehSocio, erro, gravar, naoEncontrei, obter, pedidoDoSocio, SETORES_DO_CLIENTE, temArea, tipoDoPedido, type ChamadaEscrita, type Linha } from '../nucleo.ts'
 import { AreaEsquema, areasDoPapel, nomeSeguro, PAPEIS_CLIENTE, protocolo, resumo, SERVICOS, type Area } from '../regras.ts'
 import { hashDoToken, tokenDe } from '../segredo.ts'
 import { EnvioEsquema, registrarEnvio } from './documentos.ts'
@@ -172,7 +172,7 @@ const RESPONDIDA = new Set(['recebida', 'ja_fiz', 'nao_tenho', 'validada'])
 
 function pendencia(c: ChamadaEscrita, tarefa_id: string, item: string) {
   const t = obter('tarefa', tarefa_id)
-  if (!t || (c.cliente && (t.cliente_id !== c.cliente.cliente_id || !clienteVeSetor(c.cliente, t.setor_id)))) throw naoEncontrei('essa pendência')
+  if (!t || (c.cliente && (t.cliente_id !== c.cliente.cliente_id || !clienteVePedido(c.cliente, t)))) throw naoEncontrei('essa pendência')
   c.autorizar({ setor_id: t.setor_id, cliente_id: t.cliente_id ?? null })
   const itens: string[] = t.aguardando_detalhe?.itens ?? []
   const nome = itens.find((i) => i.trim().toLowerCase() === item.trim().toLowerCase())
@@ -295,6 +295,9 @@ export const TIPOS_PEDIDO = {
   declaracao_faturamento: { titulo: 'Declaração de faturamento', atividade: 'C2-14', setor: 'contabil', area: 'guias', dias: 2, obrigatorios: ['finalidade', 'periodo'] },
   duvida: { titulo: 'Dúvida', atividade: 'CON-001', setor: 'consultor', area: null, dias: 2, obrigatorios: ['pergunta'] },
   segunda_via: { titulo: '2ª via ou contestação', atividade: 'FIN-010', setor: 'financeiro_escritorio', area: 'financeiro', dias: 1, obrigatorios: ['fatura', 'oque'] },
+  // Quem convida e quem revoga é a equipe (`conta_cliente.*`): aqui o sócio só pede.
+  acesso_novo: { titulo: 'Acesso novo ao app', atividade: 'GES-041', setor: 'gestao_atendimento', area: null, dias: 1, obrigatorios: ['nome', 'email', 'papel'] },
+  acesso_retirar: { titulo: 'Retirar acesso ao app', atividade: 'GES-041', setor: 'gestao_atendimento', area: null, dias: 1, obrigatorios: ['nome', 'motivo'] },
   outro: { titulo: 'Outro', atividade: 'GES-025', setor: 'gestao_atendimento', area: null, dias: 2, obrigatorios: ['detalhe'] },
 } satisfies Record<string, TipoPedido>
 export type ChavePedido = keyof typeof TIPOS_PEDIDO
@@ -308,11 +311,13 @@ const Pedido = z.object({
 function abrirPedido(tx: Transacao, c: ChamadaEscrita, e: z.output<typeof Pedido>, o: { cliente_id: string; conversa_id?: string | null; implicito?: boolean }) {
   const tp = TIPOS_PEDIDO[e.tipo] as TipoPedido
   if (c.cliente && tp.area && !temArea(c.cliente, tp.area)) throw erro('FORA_DO_APP_CLIENTE', 'Seu acesso não abre esse tipo de pedido.')
+  if (c.cliente && pedidoDoSocio(e.tipo) && !ehSocio(c.cliente)) throw erro('FORA_DO_APP_CLIENTE', 'Quem pede acesso para outra pessoa, ou a retirada dele, é o sócio da empresa.')
   const falta = tp.obrigatorios.filter((k) => !e.campos[k])
   if (falta.length) throw erro('CAMPO_OBRIGATORIO', `Informe: ${falta.join(', ')}.`)
   const quando = agora()
   const id = novoIdPadrao('tk')
-  const alvo = e.campos.nome ?? e.campos.empregado ?? e.campos.qual ?? e.campos.tomador ?? e.campos.guia ?? e.campos.fatura ?? e.campos.oque
+  // O título aparece em mais lugares que o pedido: o de acesso não diz de quem.
+  const alvo = pedidoDoSocio(e.tipo) ? null : (e.campos.nome ?? e.campos.empregado ?? e.campos.qual ?? e.campos.tomador ?? e.campos.guia ?? e.campos.fatura ?? e.campos.oque)
   const t = {
     id, escritorio_id: bancoAtual().escritorioId ?? '', criado_em: quando, atualizado_em: quando, cliente_id: o.cliente_id, setor_id: tp.setor, atividade_id: tp.atividade,
     titulo: `${tp.titulo}${alvo ? ` · ${nomeSeguro(alvo, 80)}` : ''}`, descricao: Object.entries(e.campos).map(([k, v]) => `${k}: ${v}`).join('\n'), origem: 'pedido_cliente', origem_ref: null,
@@ -321,7 +326,7 @@ function abrirPedido(tx: Transacao, c: ChamadaEscrita, e: z.output<typeof Pedido
   } as Linha
   gravar(tx, 'tarefa', t)
   const ds = e.envios.map((x) => registrarEnvio(tx, c, { ...x, tarefa_id: id }))
-  c.evento(tx, { texto: `abriu o pedido "${t.titulo}"`, ref: id, cliente_id: o.cliente_id, setor_id: tp.setor, resumo: { tipo: e.tipo, atividade: tp.atividade, documentos: ds.map((d) => d.id) } })
+  c.evento(tx, { texto: `abriu o pedido "${t.titulo}"`, ref: id, cliente_id: o.cliente_id, setor_id: tp.setor, resumo: { tipo: e.tipo, atividade: tp.atividade, documentos: ds.map((d) => d.id) }, interno: pedidoDoSocio(e.tipo) })
   return { pedido_id: id, titulo: t.titulo, previsao: t.prazo_interno, documentos: ds.map((d) => d.id) }
 }
 
@@ -370,17 +375,25 @@ definirEscrita({
   erros: ['NAO_ENCONTRADO', 'TAREFA_FINAL', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const t = obter('tarefa', e.pedido_id)
-    if (!t || t.origem !== 'pedido_cliente' || (c.cliente && (t.cliente_id !== c.cliente.cliente_id || !clienteVeSetor(c.cliente, t.setor_id)))) throw naoEncontrei('esse pedido')
+    if (!t || t.origem !== 'pedido_cliente' || (c.cliente && (t.cliente_id !== c.cliente.cliente_id || !clienteVePedido(c.cliente, t)))) throw naoEncontrei('esse pedido')
     c.autorizar({ setor_id: t.setor_id, cliente_id: t.cliente_id })
     if (t.status === 'cancelada' || t.status === 'concluida') throw erro('TAREFA_FINAL', 'Esse pedido já foi encerrado.')
     if (t.status !== 'a_fazer') throw erro('REGRA_DE_NEGOCIO', 'O escritório já começou esse pedido. Fale com a equipe pela conversa.')
     return bancoAtual().transacao((tx) => {
       gravar(tx, 'tarefa', { ...t, status: 'cancelada', status_desde: agora(), cancelada_motivo: e.motivo, atualizado_em: agora() })
-      c.evento(tx, { texto: `cancelou o pedido "${t.titulo}": ${e.motivo}`, ref: t.id, cliente_id: t.cliente_id, setor_id: t.setor_id, resumo: { motivo: e.motivo } })
+      c.evento(tx, { texto: `cancelou o pedido "${t.titulo}": ${e.motivo}`, ref: t.id, cliente_id: t.cliente_id, setor_id: t.setor_id, resumo: { motivo: e.motivo }, interno: pedidoDoSocio(tipoDoPedido(t)) })
       return { pedido_id: t.id, status: 'cancelada' }
     })
   },
 })
+
+/** O serviço que ainda espera a resposta de quem decide pela empresa: financeiro ou sócio. */
+function avulsoProposto(c: ChamadaEscrita, id: string): Linha {
+  const s = obter('servico_avulso', id)
+  if (!s || s.cliente_id !== c.cliente!.cliente_id || !temArea(c.cliente!, 'financeiro')) throw naoEncontrei('esse serviço')
+  if (s.situacao !== 'proposto') throw erro('REGRA_DE_NEGOCIO', s.situacao === 'cancelado' ? 'Essa proposta já foi encerrada.' : 'Esse serviço já foi autorizado.')
+  return s
+}
 
 definirEscrita({
   nome: 'servico_avulso.autorizar',
@@ -390,10 +403,7 @@ definirEscrita({
   so: 'cliente',
   erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO', 'VERSAO_DESATUALIZADA'],
   executar: (e, c) => {
-    const s = obter('servico_avulso', e.servico_avulso_id)
-    // Só quem decide pela empresa: financeiro ou sócio.
-    if (!s || s.cliente_id !== c.cliente!.cliente_id || !temArea(c.cliente!, 'financeiro')) throw naoEncontrei('esse serviço')
-    if (s.situacao !== 'proposto') throw erro('REGRA_DE_NEGOCIO', s.situacao === 'cancelado' ? 'Essa proposta foi cancelada.' : 'Esse serviço já foi autorizado.')
+    const s = avulsoProposto(c, e.servico_avulso_id)
     if (Math.round(Number(s.valor) * 100) !== e.valor_centavos) throw erro('VERSAO_DESATUALIZADA', 'O valor mudou desde que a tela abriu. Confira de novo.')
     const quando = agora()
     const recibo = protocolo(quando, [s.id, String(e.valor_centavos), c.quem])
@@ -405,29 +415,61 @@ definirEscrita({
   },
 })
 
+definirEscrita({
+  nome: 'servico_avulso.recusar',
+  descricao: 'A pessoa do cliente recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.',
+  entrada: z.object({ servico_avulso_id: Id, motivo: z.string().trim().min(3).max(280).optional() }),
+  meta: { modulo: 'financeiro' },
+  so: 'cliente',
+  erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
+  executar: (e, c) => {
+    const s = avulsoProposto(c, e.servico_avulso_id)
+    const quando = agora()
+    return bancoAtual().transacao((tx) => {
+      gravar(tx, 'servico_avulso', { ...s, situacao: 'cancelado', motivo: e.motivo ?? 'Recusado pelo cliente', extras: { ...s.extras, recusa: { por: c.cliente!.nome, login_id: c.cliente!.login_id ?? null, em: quando } }, atualizado_em: quando })
+      c.evento(tx, { texto: `recusou o serviço avulso "${s.descricao}"${e.motivo ? `: ${e.motivo}` : ''}`, ref: s.id, cliente_id: s.cliente_id, setor_id: 'financeiro_escritorio', resumo: { motivo: e.motivo ?? null } })
+      return { servico_avulso_id: s.id, situacao: 'cancelado' }
+    })
+  },
+})
+
 /* ---------- Conversa ---------- */
 
 definirEscrita({
-  nome: 'conversa.responder',
-  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Sem conversa_id, abre uma conversa nova no Atendimento.',
-  entrada: z.object({ conversa_id: Id.optional(), corpo: Texto(4000), envios: z.array(EnvioEsquema).max(10).default([]) }),
+  // `conversa.responder` é a resposta do escritório (BE-E6): nome próprio, para as duas conviverem.
+  nome: 'conversa.escrever_no_app',
+  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele); sem os dois, abre uma nova no setor dito ou no Atendimento.',
+  entrada: z.object({
+    conversa_id: Id.optional(), pedido_id: Id.optional(), setor: z.enum(SETORES_DO_CLIENTE).optional().describe('Só para a conversa nova.'),
+    corpo: Texto(4000), envios: z.array(EnvioEsquema).max(10).default([]),
+  }).refine((e) => [e.conversa_id, e.pedido_id, e.setor].filter(Boolean).length <= 1, 'Diga só um: conversa_id, pedido_id ou setor.'),
+  meta: { modulo: 'crm', setor: 'alvo' },
   so: 'cliente',
-  erros: ['NAO_ENCONTRADO', 'FORA_DO_APP_CLIENTE'],
+  erros: ['NAO_ENCONTRADO', 'FORA_DO_APP_CLIENTE', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const a = c.cliente!
     if (!temArea(a, 'chat')) throw erro('FORA_DO_APP_CLIENTE', 'Seu acesso não inclui a conversa.')
     const quando = agora()
     const base = { escritorio_id: bancoAtual().escritorioId ?? '', criado_em: quando, atualizado_em: quando }
-    const antes = e.conversa_id ? obter('conversa', e.conversa_id) : undefined
-    if (e.conversa_id && (!antes || antes.cliente_id !== a.cliente_id || !clienteVeSetor(a, antes.setor_id))) throw naoEncontrei('essa conversa')
-    c.autorizar({ setor_id: antes?.setor_id ?? 'gestao_atendimento', cliente_id: a.cliente_id })
+    const pedido = e.pedido_id ? obter('tarefa', e.pedido_id) : undefined
+    if (e.pedido_id && (!pedido || pedido.origem !== 'pedido_cliente' || pedido.cliente_id !== a.cliente_id || !clienteVePedido(a, pedido))) throw naoEncontrei('esse pedido')
+    // A conversa é da empresa: os colegas a leriam.
+    if (pedido && pedidoDoSocio(tipoDoPedido(pedido))) throw erro('REGRA_DE_NEGOCIO', 'Pedido sobre o acesso de outra pessoa não tem conversa, porque os colegas a veriam. O escritório responde no próprio pedido.')
+    if (e.setor && !clienteVeSetor(a, e.setor)) throw erro('FORA_DO_APP_CLIENTE', 'Seu acesso não fala com esse setor.')
+    const achada = e.conversa_id ?? pedido?.conversa_id
+    const cvAchada = achada ? obter('conversa', achada) : undefined
+    const antes = cvAchada && cvAchada.cliente_id === a.cliente_id && clienteVeSetor(a, cvAchada.setor_id) ? cvAchada : undefined
+    if (e.conversa_id && !antes) throw naoEncontrei('essa conversa')
+    const setor_id = antes?.setor_id ?? pedido?.setor_id ?? e.setor ?? 'gestao_atendimento'
+    c.autorizar({ setor_id, cliente_id: a.cliente_id })
     return bancoAtual().transacao((tx) => {
       const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
-      const cv = antes ?? { ...base, id: novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id: 'gestao_atendimento', etiquetas: [], extras: { pessoa_nome: a.nome } }
+      const cv = antes ?? { ...base, id: novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
       const id = novoIdPadrao('m')
       gravar(tx, 'conversa', { ...cv, status: !antes || antes.status === 'resolvida' ? 'nova' : antes.status === 'aguardando_cliente' ? 'em_atendimento' : antes.status, canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando })
       const ds = e.envios.map((x) => registrarEnvio(tx, c, { ...x, mensagem_id: id }))
       gravar(tx, 'mensagem', { ...base, id, conversa_id: cv.id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_id: pessoa_id, corpo: e.corpo, origem_externa: true, enviada_em: quando, extras: { autor_nome: a.nome, ...(ds.length ? { anexos: ds.map((d) => ({ documento_id: d.id, nome: d.nome_arquivo })) } : {}) } })
+      if (pedido && pedido.conversa_id !== cv.id) gravar(tx, 'tarefa', { ...pedido, conversa_id: cv.id, atualizado_em: quando })
       // O mesmo evento do repositório de mensagens: é ele que acorda a triagem.
       c.evento(tx, { nome: 'mensagem.criar', texto: 'escreveu pelo app', ref: id, cliente_id: a.cliente_id, setor_id: cv.setor_id, resumo: { conversa_id: cv.id, documentos: ds.map((d) => d.id) }, interno: true })
       return { conversa_id: cv.id, mensagem_id: id, documentos: ds.map((d) => d.id) }

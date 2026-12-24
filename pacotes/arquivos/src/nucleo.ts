@@ -100,10 +100,19 @@ const AREAS_DO_SETOR: Record<string, Area[]> = {
   fiscal: ['guias'], notas: ['guias'], contabil: ['guias', 'documentos'], dp: ['folha'], societario: ['societario'], consultor: ['societario'],
   bpo_financeiro: ['bpo'], bpo: ['bpo'], financeiro_escritorio: ['financeiro'],
 }
+/** Os setores com que a pessoa do cliente pode abrir conversa. */
+export const SETORES_DO_CLIENTE = ['gestao_atendimento', 'fiscal', 'notas', 'contabil', 'dp', 'societario', 'consultor', 'bpo_financeiro', 'financeiro_escritorio'] as const
 export const clienteVeSetor = (a: AtorCliente, setor: string | null | undefined) => {
   const l = AREAS_DO_SETOR[setor ?? '']
   return !l || temArea(a, ...l)
 }
+
+/** Pedido sobre o acesso de outra pessoa: só o sócio o faz e só ele o vê, porque o colega pode ser o assunto. */
+export const PEDIDOS_DO_SOCIO = ['acesso_novo', 'acesso_retirar'] as const
+export const pedidoDoSocio = (tipo: unknown) => (PEDIDOS_DO_SOCIO as readonly unknown[]).includes(tipo)
+export const ehSocio = (a: AtorCliente) => !a.papeis || a.papeis.includes('socio')
+export const tipoDoPedido = (t: Record<string, any>): unknown => t.extras?.pedido?.tipo
+export const clienteVePedido = (a: AtorCliente, t: Record<string, any>) => clienteVeSetor(a, t.setor_id) && (!pedidoDoSocio(tipoDoPedido(t)) || ehSocio(a))
 
 export const obter = (tabela: string, id: string): Linha | undefined => bancoAtual().obter(tabela as NomeTabela, id) as Linha | undefined
 export const gravar = (tx: Transacao, tabela: string, linha: Record<string, unknown>) => tx.gravar(tabela as NomeTabela, linha as never)

@@ -157,7 +157,7 @@ describe('envio', () => {
     const socia = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Dora Fictícia', email: 'dora.rev@exemplo.test', papel: 'socio' })
     const e = await enviar(m, socia.token, 'nota.xml')
     const antes = (await banco()`select count(*)::int as n from documento where escritorio_id = ${ESC}`)[0]!.n
-    const r = await ferramenta(m.app, socia.token, 'conversa.responder', { corpo: 'Seguem', envios: [{ envio_id: e.envio_id }, { envio_id: e.envio_id }] })
+    const r = await ferramenta(m.app, socia.token, 'conversa.escrever_no_app', { corpo: 'Seguem', envios: [{ envio_id: e.envio_id }, { envio_id: e.envio_id }] })
     expect([r.status, r.corpo.codigo]).toEqual([409, 'ID_EM_USO'])
     expect((await banco()`select count(*)::int as n from documento where escritorio_id = ${ESC}`)[0]!.n).toBe(antes)
   })
@@ -232,7 +232,7 @@ describe('app do cliente: área, BPO e portas', () => {
 
   it('a área do login vale também para escrever', async () => {
     const t = l.rh!.token
-    for (const [nome, e] of [['pedido.abrir', { tipo: 'certidao', campos: { qual: 'CND' } }], ['conversa.responder', { corpo: 'Oi' }], ['pagamento_lote.recusar', { lote_id: 'lt3', motivo: 'não quero' }], ['pedido.cancelar', { pedido_id: 'x', motivo: 'não quero' }]] as const) {
+    for (const [nome, e] of [['pedido.abrir', { tipo: 'certidao', campos: { qual: 'CND' } }], ['conversa.escrever_no_app', { corpo: 'Oi' }], ['pagamento_lote.recusar', { lote_id: 'lt3', motivo: 'não quero' }], ['pedido.cancelar', { pedido_id: 'x', motivo: 'não quero' }]] as const) {
       const r = await ferramenta(m.app, t, nome, e)
       expect(r.corpo.codigo, nome).toBe('FORA_DO_APP_CLIENTE')
     }
