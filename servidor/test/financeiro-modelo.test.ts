@@ -688,7 +688,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
         continue
       }
       if (r.parte_de || r.talvez_igual_a) continue
-      if (r.emissao_id === emissaoDaPrimeira && r.id_externo) expect(centavos(r.valor), `M10: ${r.id} não tem o valor que o provedor diz`).toBe(provedor)
+      // No que nasceu do aviso, o que a gestão disse que não era dinheiro novo já saiu do valor. A baixa ligada vale o que o provedor diz, sem desconto.
+      if (r.emissao_id === emissaoDaPrimeira && r.id_externo) expect(centavos(r.valor) + (escrito.has(r.id) ? 0 : centavos(r.nao_entrou)), `M10: ${r.id} não tem o valor que o provedor diz`).toBe(provedor)
       else if (escrito.has(r.id)) expect([escrito.get(r.id), presa.get(r.id)], `M10: ${r.id} não tem o valor que a pessoa escreveu`).toContain(centavos(r.valor))
     }
     for (const x of await cobrancas()) if (x.situacao === 'paga') informada.delete(x.id)
