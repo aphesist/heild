@@ -44,20 +44,6 @@ const por = async (r: { corpo: any }, bytes: Uint8Array) => {
 const registrar = (envio_id: string, e: Record<string, unknown> = {}, integrante?: string) => ferramenta(m.app, adm, 'documento.registrar', { envio_id, ...e }, { integrante })
 
 beforeAll(async () => {
-  // O gatilho da BE-E6 (20261222130000_e6_crm.sql), com o mesmo comportamento. Com ela no `backend`, este trecho sai.
-  await banco().unsafe(`
-    create or replace function public.documento_de_remetente_provado() returns trigger language plpgsql security definer set search_path = '' as $$
-    declare soltou boolean := tg_op = 'UPDATE' and new.mensagem_id is distinct from old.mensagem_id;
-    begin
-      if tg_op = 'UPDATE' and not soltou and new.cliente_id is not distinct from old.cliente_id then return new; end if;
-      if exists (select 1 from public.mensagem m where m.escritorio_id = new.escritorio_id
-        and ((new.cliente_id is not null and m.id = new.mensagem_id) or (soltou and m.id = old.mensagem_id))
-        and m.extras ? 'remetente_nao_confirmado' and not m.extras ? 'remetente_confirmado') then
-        raise exception 'o remetente do e-mail não foi confirmado' using errcode = 'restrict_violation';
-      end if;
-      return new;
-    end $$;
-    create or replace trigger remetente_provado before insert or update of cliente_id, mensagem_id on public.documento for each row execute function public.documento_de_remetente_provado();`)
   m = await montarMundo()
   base = { ...m.recursos, sql: m.worker.sql, boss: m.worker.boss, eventos: m.worker.eventos } as Base
   adm = await entrar(m.app, { escritorio_id: ESC, papel: 'administrador' })

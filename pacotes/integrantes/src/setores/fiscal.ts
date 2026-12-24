@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { definirContrato } from '@heild/processos'
+import { definirContrato, type Tx } from '@heild/processos'
 import { competenciasDoTexto, datasDoTexto, procedimentoDeEscolha, type Escolha, type Lido, type OpcoesEscolha } from '../escolha.ts'
 import { resolverCom } from '../metas.ts'
 
@@ -29,6 +29,72 @@ const PALAVRAS: Record<(typeof TRIBUTOS)[number], RegExp> = {
 }
 /** Código de receita do DARF → tributo (a regra decide sem modelo). */
 const CODIGO_RECEITA: Record<string, (typeof TRIBUTOS)[number]> = { '2089': 'IRPJ', '2372': 'CSLL', '8109': 'PIS', '2172': 'COFINS' }
+
+/**
+ * O que o documento da guia diz sem ninguém escolher: o tributo pelo código de receita, a competência e o
+ * valor, se ele é o da apuração. É só isto que sai sozinho, e o CRM lê de novo antes de enviar. Sem código
+ * de receita, tributo e competência seriam escolha do modelo de IA: nulo, e a mensagem pede o cartão.
+ */
+export function dadosDaGuia(metadados: unknown): { tributo: string; competencia: string; valor: string } | null {
+  const m = (metadados ?? {}) as { codigo_receita?: string; competencia?: string; valor_centavos?: number; apuracao?: Record<string, Record<string, number>> }
+  const tributo = m.codigo_receita ? CODIGO_RECEITA[m.codigo_receita] : undefined
+  if (!tributo || !Competencia.safeParse(m.competencia).success || typeof m.valor_centavos !== 'number') return null
+  if (m.apuracao?.[tributo]?.[m.competencia!] !== m.valor_centavos) return null
+  return { tributo, competencia: m.competencia!.split('-').reverse().join('/'), valor: reais(m.valor_centavos) }
+}
+
+type MetadadosDaGuia = { codigo_receita?: string; competencia?: string; valor_centavos?: number; apuracao?: Record<string, Record<string, number>> }
+const comoEstava = (m: MetadadosDaGuia, visivel: boolean) => ({ codigo_receita: String(m.codigo_receita ?? ''), competencia: String(m.competencia ?? ''), visivel })
+export interface GuiaLida {
+  valores: { tributo: string; competencia: string; valor: string }
+  guia: { codigo_receita: string; competencia: string; visivel: boolean }
+}
+/** O tributo e a competência que um documento de guia diz, em SQL: pelo código de receita, pela conferência já feita ou pela apuração que bate com o valor. */
+const mesmaGuia = (tx: Tx, p: { tributo: string; competencia: string }) => {
+  const codigos = Object.entries(CODIGO_RECEITA).filter(([, t]) => t === p.tributo).map(([c]) => c)
+  return tx`(case
+    when n.metadados->>'codigo_receita' = any(${Object.keys(CODIGO_RECEITA)}) then n.metadados->>'codigo_receita' = any(${codigos}) and n.metadados->>'competencia' = ${p.competencia}
+    when n.metadados ? 'guia_conferida' then n.metadados->'guia_conferida'->>'tributo' = ${p.tributo} and n.metadados->'guia_conferida'->>'competencia' = ${p.competencia}
+    else n.metadados->'valor_centavos' = n.metadados->'apuracao'->${p.tributo}->${p.competencia} end)`
+}
+/**
+ * Há outra guia, mais nova, do mesmo cliente, tributo e competência? A retificadora pode chegar solta,
+ * sem dizer qual substitui. Nulo se não há; senão, a frase para a equipe, com o nome dela e, se o valor é o
+ * mesmo, a saída: arquivar a repetida. `competencia` é `aaaa-mm`.
+ */
+export async function guiaMaisNova(tx: Tx, p: { documento_id: string; cliente_id: string; tributo: string; competencia: string }): Promise<string | null> {
+  const [n] = await tx`
+    select n.nome_arquivo, n.metadados->'valor_centavos' = d.metadados->'valor_centavos' as igual from documento n join documento d on d.id = ${p.documento_id} and d.escritorio_id = n.escritorio_id
+    where n.cliente_id = ${p.cliente_id} and n.tipo = 'guia' and n.arquivado_em is null and n.id <> d.id and n.criado_em > d.criado_em and ${mesmaGuia(tx, p)} order by n.criado_em desc, n.id limit 1`
+  if (!n) return null
+  return `Há uma guia mais nova de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}: “${n.nome_arquivo}”${n.igual ? ', do mesmo valor. Se for repetida, basta arquivá-la e seguir com esta; se não for, esta não vale mais.' : '.'}`
+}
+
+/**
+ * A guia que uma pessoa aprova, lida agora: ainda é deste cliente, é a versão que vale e o valor é o da
+ * apuração do tributo e da competência ditos. Senão, a frase que diz por que não. Serve também à guia sem
+ * código de receita. `competencia` é `aaaa-mm`.
+ */
+export async function lerGuia(tx: Tx, p: { documento_id: string; cliente_id: string; tributo: string; competencia: string }): Promise<GuiaLida | string> {
+  const [d] = await tx`
+    select d.metadados, d.visivel_ao_cliente, cl.arquivado_em is not null as cliente_arquivado, exists (select 1 from documento n where n.versao_de = d.id and n.arquivado_em is null) as trocada
+    from documento d join cliente cl on cl.id = d.cliente_id where d.id = ${p.documento_id} and d.cliente_id = ${p.cliente_id} and d.arquivado_em is null and d.tipo = 'guia'`
+  if (!d) return 'A guia foi arquivada ou não é mais deste cliente.'
+  if (d.cliente_arquivado) return 'O cliente foi arquivado.'
+  if (d.trocada) return 'Há uma versão mais nova desta guia.'
+  const nova = await guiaMaisNova(tx, p)
+  if (nova) return nova
+  const m = (d.metadados ?? {}) as MetadadosDaGuia
+  if (typeof m.valor_centavos !== 'number' || m.apuracao?.[p.tributo]?.[p.competencia] !== m.valor_centavos) return `O valor da guia não é o da apuração de ${p.tributo} em ${p.competencia.split('-').reverse().join('/')}.`
+  return { valores: { tributo: p.tributo, competencia: p.competencia.split('-').reverse().join('/'), valor: reais(m.valor_centavos) }, guia: comoEstava(m, d.visivel_ao_cliente === true) }
+}
+/** Por que a guia lida agora não é mais a que foi aprovada, ou nulo. Só esconder conta: ficar visível depois não atrapalha. */
+export function guiaMudou(antes: GuiaLida, agora: GuiaLida | string): string | null {
+  if (typeof agora === 'string') return agora
+  if (agora.valores.valor !== antes.valores.valor) return `O valor da guia mudou de ${antes.valores.valor} para ${agora.valores.valor}.`
+  if (agora.guia.codigo_receita !== antes.guia.codigo_receita || agora.guia.competencia !== antes.guia.competencia) return 'O código de receita ou a competência da guia mudou.'
+  return antes.guia.visivel && !agora.guia.visivel ? 'A guia foi escondida do cliente.' : null
+}
 
 export const contratoGuia = definirContrato({
   id: 'fis.guia.identificar',
@@ -71,7 +137,7 @@ const opcoesGuia = {
       candidatas: { tributo: tributos, competencia: competencias },
       regra,
       trecho: d.texto,
-      contexto: { valor_centavos: typeof m.valor_centavos === 'number' ? m.valor_centavos : null, apuracao: m.apuracao ?? {} },
+      contexto: { valor_centavos: typeof m.valor_centavos === 'number' ? m.valor_centavos : null, apuracao: m.apuracao ?? {}, dados: d.liberado ? dadosDaGuia(m) : null, guia: comoEstava(m, d.visivel) },
     }
   },
   recebe: (l) => ({ trecho: l.trecho, tributos: l.candidatas.tributo as string[], competencias: l.candidatas.competencia as string[] }),
@@ -80,6 +146,13 @@ const opcoesGuia = {
     ferramenta: 'fiscal.guia.enviar',
     exigida: 'sempre',
     resumo: (e, l) => `Enviar ao cliente a guia de ${e.tributo} da competência ${e.competencia}, de ${reais(Number(l.contexto.valor_centavos ?? 0))} (confere com a apuração).`,
+    // Tudo o que o cartão mostra é lido de novo ao aprovar: o cliente, a versão, o valor e a apuração.
+    ainda_vale: async (tx, e, l, entrada) => {
+      if (!l.contexto.guia) return 'Este cartão é anterior à conferência na hora de aprovar.'
+      const antes = { valores: { tributo: String(e.tributo), competencia: String(e.competencia), valor: reais(Number(l.contexto.valor_centavos ?? 0)) }, guia: l.contexto.guia as GuiaLida['guia'] }
+      return guiaMudou(antes, await lerGuia(tx, { ...entrada, tributo: String(e.tributo), competencia: String(e.competencia) }))
+    },
+    refazer: 'confira a guia de novo',
     cartoes: (e, l) => [{ tipo: 'tabela', titulo: 'Guia conferida', colunas: ['Tributo', 'Competência', 'Valor'], linhas: [[String(e.tributo), String(e.competencia), reais(Number(l.contexto.valor_centavos ?? 0))]] }],
   },
   orcamento: { centavos: 8, tokens: 8_000 },
@@ -105,6 +178,7 @@ export const fisGuiaConferirV2 = procedimentoDeEscolha(opcoesGuiaV2)
 /**
  * v3: o envio da guia ao cliente segue o modo da categoria `guia_emitida` escolhido pelo escritório
  * (cartão por padrão, envio automático ou desligado), com a mensagem padronizada escrita pelo sistema.
+ * No automático, só a guia que o cliente já pode ver e cujo tributo e competência saíram do código de receita.
  */
 export const fisGuiaConferirV3 = procedimentoDeEscolha({
   ...opcoesGuiaV2,
@@ -113,6 +187,12 @@ export const fisGuiaConferirV3 = procedimentoDeEscolha({
     ...opcoesGuia.aprovacao,
     exigida: 'por_categoria',
     categoria: 'guia_emitida',
+    cartao_se: (_e, l) => !l.contexto.dados,
+    registro: async (tx, e, l, entrada, automatico) => {
+      if (automatico) return l.contexto.dados ? { fonte: 'guia', valores: l.contexto.dados as Record<string, string> } : null
+      const g = await lerGuia(tx, { ...entrada, tributo: String(e.tributo), competencia: String(e.competencia) })
+      return typeof g === 'string' ? null : { fonte: 'guia_aprovada', valores: g.valores, guia: g.guia }
+    },
     mensagem_ao_cliente: (e, l) => `Sua guia de ${e.tributo} da competência ${String(e.competencia).split('-').reverse().join('/')} está pronta: ${reais(Number(l.contexto.valor_centavos ?? 0))}.`,
   },
 })

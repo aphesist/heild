@@ -230,4 +230,41 @@ describe('a conversa do pedido', () => {
     expect(await escrever('guias')).toBe(terceira)
     expect((await tarefa('tk-conversa')).conversa_id).toBe(cv)
   })
+
+  it('o status é efeito da mensagem, pela regra do CRM: encerra a espera por ela, reabre a encerrada e não mexe na que espera o escritório', async () => {
+    const [f] = await banco()`select u.id from usuario u join vinculo_setor v on v.usuario_id = u.id and v.escritorio_id = u.escritorio_id where u.escritorio_id = ${ESC} and u.situacao = 'ativo' and v.setor_id = 'fiscal' and v.vigente_ate is null order by u.id limit 1`
+    const cliente_id = (await tarefa('tk-conversa')).cliente_id
+    const casos = [
+      ['aguardando_cliente', f!.id, 'em_atendimento'], ['aguardando_cliente', null, 'nova'], ['resolvida', f!.id, 'em_atendimento'],
+      ['resolvida', null, 'nova'], ['aguardando_interno', f!.id, 'aguardando_interno'], ['em_atendimento', f!.id, 'em_atendimento'],
+    ] as const
+    for (const [n, [status, responsavel_id, depois]] of casos.entries()) {
+      const id = `cv-regra-${n}`
+      await banco()`insert into conversa (escritorio_id, id, setor_id, status, responsavel_id, cliente_id, canal_resposta_atual, resolvida_em, aguardando_ate, ultima_mensagem_em) values (${ESC}, ${id}, 'fiscal', ${status}, ${responsavel_id}, ${cliente_id}, 'chat_app', ${status === 'resolvida' ? new Date() : null}, ${status === 'aguardando_cliente' ? new Date(Date.now() + 86_400_000) : null}, now() - interval '1 day')`
+      const r = await chamar(logins.socio, 'conversa.escrever_no_app', { conversa_id: id, corpo: 'Já respondi' })
+      expect(certo(r).conversa_id).toBe(id)
+      const [c] = await banco()`select status, responsavel_id, resolvida_em, aguardando_ate from conversa where escritorio_id = ${ESC} and id = ${id}`
+      expect(c, `${status} com ${responsavel_id}`).toEqual({ status: depois, responsavel_id, resolvida_em: null, aguardando_ate: null })
+      // A resposta já traz a conversa como ficou, só com o que o cliente recebe.
+      const [linha] = r.corpo.linhas.conversa
+      expect(linha.status).toBe(depois)
+      expect(linha).not.toHaveProperty('responsavel_id')
+      expect(r.corpo.linhas.conversa).toHaveLength(1)
+    }
+  })
+
+  it('a conversa de WhatsApp ou e-mail não recebe mensagem do app: a do pedido ganha outra, e o vínculo fica', async () => {
+    const cliente_id = (await tarefa('tk-conversa')).cliente_id
+    await banco()`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setor_entrada_id, setores_atendidos) values (${ESC}, 'canal-tarefa', 'whatsapp_web', 'Principal', '554133330099', 'sessao-tarefa', 'conectado', 'fiscal', '{fiscal}')`
+    await banco()`insert into conversa (escritorio_id, id, canal_id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'cv-zap', 'canal-tarefa', 'fiscal', 'aguardando_cliente', ${cliente_id}, 'whatsapp', now())`
+    await novaTarefa('tk-zap', 'fiscal', { conversa_id: 'cv-zap' })
+    expect((await chamar(logins.socio, 'conversa.escrever_no_app', { conversa_id: 'cv-zap', corpo: 'Oi' })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+    // A de outro cliente segue sem existir para ele, seja de que canal for.
+    await banco()`insert into conversa (escritorio_id, id, canal_id, setor_id, status, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'cv-zap-alheia', 'canal-tarefa', 'fiscal', 'nova', 'whatsapp', now())`
+    expect((await chamar(logins.socio, 'conversa.escrever_no_app', { conversa_id: 'cv-zap-alheia', corpo: 'Oi' })).corpo.codigo).toBe('NAO_ENCONTRADO')
+    const nova = certo(await chamar(logins.socio, 'conversa.escrever_no_app', { pedido_id: 'tk-zap', corpo: 'Oi' })).conversa_id
+    expect(nova).not.toBe('cv-zap')
+    expect((await tarefa('tk-zap')).conversa_id).toBe('cv-zap')
+    expect((await banco()`select status, canal_resposta_atual from conversa where escritorio_id = ${ESC} and id = 'cv-zap'`)[0]).toEqual({ status: 'aguardando_cliente', canal_resposta_atual: 'whatsapp' })
+  })
 })

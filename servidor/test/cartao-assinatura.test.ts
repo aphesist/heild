@@ -4,7 +4,7 @@ import { canonizar, sha256Hex } from '@heild/dominio'
 import { colunasDaDecisao, seloConfere, type DecisaoDoCartao } from '@heild/processos'
 import { config, exigirSegredos } from '../src/config.ts'
 import { naDecisaoDoCartao } from '../src/executor/cartao.ts'
-import { assinarCartao } from '../src/executor/assinatura.ts'
+import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
@@ -205,15 +205,16 @@ describe('cartão forjado', () => {
     }
   })
 
-  it('fora da demonstração, a API não sobe sem um segredo próprio e longo', () => {
-    const segredoCartao = 'a'.repeat(32)
-    const chaveDoCartao = generateKeyPairSync('ed25519').privateKey
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao: 'curto', chaveDoCartao })).toThrow('HEILD_SEGREDO_CARTAO')
+  it('fora da demonstração, a API não sobe sem os segredos próprios e longos, um diferente do outro', () => {
+    const certo = { demonstracao: false, foraDoLocal: false, segredoCartao: 'a'.repeat(32), segredoCartaoSistema: 'b'.repeat(32), chaveDoCartao: generateKeyPairSync('ed25519').privateKey }
+    expect(() => exigirSegredos({ ...certo, segredoCartao: config.segredoCartao })).toThrow('Defina HEILD_SEGREDO_CARTAO com')
+    expect(() => exigirSegredos({ ...certo, segredoCartao: 'curto' })).toThrow('Defina HEILD_SEGREDO_CARTAO com')
+    // O do sistema fica no worker: igual ao outro, o worker assinaria em nome de qualquer um.
+    for (const s of [config.segredoCartaoSistema, 'curto', certo.segredoCartao]) expect(() => exigirSegredos({ ...certo, segredoCartaoSistema: s }), s).toThrow('HEILD_SEGREDO_CARTAO_SISTEMA')
     // Sem a chave que assina a decisão, o worker e o cofre recusariam todo cartão: melhor saber na partida.
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
-    expect(() => exigirSegredos({ demonstracao: false, foraDoLocal: false, segredoCartao, chaveDoCartao })).not.toThrow()
-    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, chaveDoCartao: null })).not.toThrow()
+    expect(() => exigirSegredos({ ...certo, chaveDoCartao: null })).toThrow('HEILD_CARTAO_CHAVE_PRIVADA')
+    expect(() => exigirSegredos(certo)).not.toThrow()
+    expect(() => exigirSegredos({ demonstracao: true, foraDoLocal: false, segredoCartao: config.segredoCartao, segredoCartaoSistema: config.segredoCartaoSistema, chaveDoCartao: null })).not.toThrow()
     // A partida chama a conferência.
     config.demonstracao = false
     try {
@@ -221,5 +222,50 @@ describe('cartão forjado', () => {
     } finally {
       config.demonstracao = true
     }
+  })
+
+  it('a chave do sistema, que vai ao worker, só vale para cartão do sistema e só das operações da lista', async () => {
+    const cartao = (mais: Record<string, unknown>) => ({ ...forjado('x'), expira_em: null, pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null, ...mais })
+    const doCrm = (ferramenta: string, mais = {}) => ({ ferramenta, argumentos: { crm: ferramenta, entrada: { conversa_id: 'cv1', texto: 'Oi' }, em_nome_de: 'i1', ...mais } })
+    // Quem só tem a chave do sistema assina com ela o que quiser.
+    const comAChaveDoSistema = (c: Record<string, unknown>): Record<string, unknown> => {
+      const antes = config.segredoCartao
+      config.segredoCartao = config.segredoCartaoSistema
+      try {
+        return { ...c, argumentos_hash: assinarCartao(E, c) }
+      } finally {
+        config.segredoCartao = antes
+      }
+    }
+    for (const mais of [{ pedido_por_tipo: 'integrante', pedido_por_id: 'i1' }, { pedido_por_tipo: 'usuario', pedido_por_id: 'u1' }]) {
+      expect(assinaturaConfere(E, comAChaveDoSistema(cartao({ ...doCrm('conversa.responder'), ...mais }))), JSON.stringify(mais)).toBe(false)
+    }
+    for (const f of ['conversa.responder', 'mensagem.enviar_modelo']) {
+      const bom = cartao(doCrm(f))
+      const assinado = { ...bom, argumentos_hash: assinarCartao(E, bom) }
+      expect(assinaturaConfere(E, assinado), f).toBe(true)
+      expect(assinaturaConfere('outro', assinado), f).toBe(false)
+      // Trocar depois de assinar o que foi pedido, quem pediu ou por quem não passa, nem para a outra chave.
+      for (const mais of [doCrm(f, { em_nome_de: 'i2' }), { pedido_por_tipo: 'usuario' }, { pedido_por_id: 'u1' }, { usuario_dono_id: 'u1' }]) expect(assinaturaConfere(E, { ...assinado, ...mais }), JSON.stringify([f, mais])).toBe(false)
+    }
+    // Fora da lista, nem se assina nem se confere, ainda que o hash esteja certo para a chave.
+    const comando = (operacao: string) => ({ comando: { tipo: 'operacao', operacao, argumentos: [{}], ids: [] } })
+    for (const fora of [
+      doCrm('email.enviar'), doCrm('conversa.ligar_cliente'), { argumentos: comando('tarefas.atualizar') }, { argumentos: comando('conversa.responder') },
+      // O que se lê na coluna e o que está guardado têm de ser o mesmo, e só um: o CRM ou o executor.
+      { ...doCrm('conversa.responder'), ferramenta: 'email.enviar' }, doCrm('conversa.responder', comando('tarefas.atualizar')),
+    ]) {
+      const c = cartao(fora)
+      expect(() => assinarCartao(E, c), JSON.stringify(fora)).toThrow('não pede cartão')
+      expect(assinaturaConfere(E, { ...c, argumentos_hash: comAChaveDoSistema({ ...c, pedido_por_tipo: 'usuario' }).argumentos_hash }), JSON.stringify(fora)).toBe(false)
+    }
+    // E pela porta da API: o cartão de pessoa assinado com a chave do worker não roda.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { expira_em: _, ...plantado } = comAChaveDoSistema({ ...forjado('pela-chave-do-sistema'), expira_em: null })
+    await plantar(plantado)
+    recusado(await decidir('pela-chave-do-sistema'), 'REGRA_DE_NEGOCIO', 'pela chave do sistema')
+    expect(await tituloDeAgora()).toBe(titulo)
+    await encerrar('pela-chave-do-sistema')
+    log.mockRestore()
   })
 })

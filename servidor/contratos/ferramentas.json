@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "ec77e894ca925410",
+  "catalogo_hash": "ad25efd3397fd996",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -812,6 +812,78 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "atendimento_configurar_horario",
+      "nome": "atendimento.configurar_horario",
+      "description": "Liga ou desliga o horário de atendimento do escritório (desligado por padrão). Ligado, fora dele o cliente recebe a resposta automática: o texto próprio do escritório, que aceita {nome}, {horario} e {escritorio}, ou o padrão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ligado": {
+            "type": "boolean"
+          },
+          "dias": {
+            "minItems": 1,
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            }
+          },
+          "inicio": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "fim": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "mensagem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 600
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "ligado"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "atendimento_conversa_triar_e_repassar",
       "nome": "atendimento.conversa.triar_e_repassar",
       "description": "Conversa com o cliente do número compartilhado até entender o assunto e repassa ao setor e ao integrante certos, com resumo; fora do horário, só a resposta automática.",
@@ -897,7 +969,7 @@
       "x-heild-modulo": "plataforma",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "por_chave",
-      "x-heild-versao": 3,
+      "x-heild-versao": 4,
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
       "x-heild-origem": "catalogo"
@@ -1063,6 +1135,246 @@
         "COMPETENCIA_FECHADA"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "base_perguntas_aprovar",
+      "nome": "base_perguntas.aprovar",
+      "description": "Aprova o texto de uma pergunta frequente: o integrante passa a responder com ele. Só pessoa que gere o setor, ou o Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "versao": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_guardar_variante",
+      "nome": "base_perguntas.guardar_variante",
+      "description": "Guarda outra redação de uma pergunta frequente, para a próxima mensagem escrita assim ter a mesma resposta sem cartão. Diga o texto, ou o documento da mensagem que o cliente mandou (o do cartão). De quem gere o setor, ou do Administrador, já sai aprovada; dos outros, espera a aprovação de quem gere, com esta mesma ferramenta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_listar",
+      "nome": "base_perguntas.listar",
+      "description": "As perguntas frequentes do escritório, com a situação de cada uma (rascunho ou aprovada, por quem e quando), e os exemplos que ele pode adotar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_salvar",
+      "nome": "base_perguntas.salvar",
+      "description": "Escreve ou corrige uma pergunta frequente. Fica em rascunho até quem gere o setor aprovar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pergunta": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 200
+          },
+          "resposta": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1500
+          }
+        },
+        "required": [
+          "pergunta",
+          "resposta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_tirar",
+      "nome": "base_perguntas.tirar",
+      "description": "Tira uma pergunta frequente da base.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "base_perguntas_tirar_variante",
+      "nome": "base_perguntas.tirar_variante",
+      "description": "Tira uma das outras redações de uma pergunta frequente. Quem escrever assim volta a esperar o cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "bcb_serie",
@@ -1692,6 +2004,471 @@
       "x-heild-nivel": "ler",
       "x-heild-setor": "geral",
       "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_conectar",
+      "nome": "canal.conectar",
+      "description": "Liga o canal. No WhatsApp não oficial, abre a sessão para ler o QR (exige o aceite do risco); nos outros, prova que a credencial é desse número ou caixa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_configurar",
+      "nome": "canal.configurar",
+      "description": "Muda o modo do número (próprio do setor ou compartilhado), os setores atendidos, o setor de entrada, a triagem, quem passa pelo menu e o horário de atendimento.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "modo": {
+            "type": "string",
+            "enum": [
+              "setor",
+              "compartilhado"
+            ]
+          },
+          "setores_atendidos": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "contabil",
+                "fiscal",
+                "dp",
+                "societario",
+                "gestao_atendimento"
+              ]
+            }
+          },
+          "setor_entrada_id": {
+            "type": "string",
+            "enum": [
+              "contabil",
+              "fiscal",
+              "dp",
+              "societario",
+              "gestao_atendimento"
+            ]
+          },
+          "triagem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "integrante",
+                  "menu",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quem_passa_pelo_menu": {
+            "type": "string",
+            "enum": [
+              "todos",
+              "desconhecidos",
+              "por_contexto"
+            ]
+          },
+          "principal": {
+            "type": "boolean"
+          },
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "horario_ligado": {
+            "type": "boolean"
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_criar",
+      "nome": "canal.criar",
+      "description": "Cadastra um número de WhatsApp ou uma caixa de e-mail, ainda desligado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "modo": {
+            "type": "string",
+            "enum": [
+              "setor",
+              "compartilhado"
+            ]
+          },
+          "setores_atendidos": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "contabil",
+                "fiscal",
+                "dp",
+                "societario",
+                "gestao_atendimento"
+              ]
+            }
+          },
+          "setor_entrada_id": {
+            "type": "string",
+            "enum": [
+              "contabil",
+              "fiscal",
+              "dp",
+              "societario",
+              "gestao_atendimento"
+            ]
+          },
+          "triagem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "integrante",
+                  "menu",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quem_passa_pelo_menu": {
+            "type": "string",
+            "enum": [
+              "todos",
+              "desconhecidos",
+              "por_contexto"
+            ]
+          },
+          "principal": {
+            "type": "boolean"
+          },
+          "conector": {
+            "type": "string",
+            "enum": [
+              "whatsapp_web",
+              "whatsapp_cloud",
+              "gmail",
+              "graph",
+              "email_local"
+            ]
+          },
+          "endereco": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 200
+          },
+          "phone_number_id": {
+            "type": "string",
+            "pattern": "^\\d{5,30}$"
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "nome",
+          "conector",
+          "endereco"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_desconectar",
+      "nome": "canal.desconectar",
+      "description": "Desliga o canal: encerra a sessão no WhatsApp e apaga as chaves dela no gateway. O histórico das conversas fica.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_listar",
+      "nome": "canal.listar",
+      "description": "Números de WhatsApp e caixas de e-mail do escritório: modo, setores atendidos, triagem em vigor e situação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_pausar",
+      "nome": "canal.pausar",
+      "description": "Pausa ou retoma os envios de um canal sem apagar a sessão. As mensagens esperam na fila.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pausado": {
+            "type": "boolean"
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id",
+          "pausado"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_qr",
+      "nome": "canal.qr",
+      "description": "O QR do momento para ler com o celular do escritório. Vale poucos segundos; a tela pede de novo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "canal_saude",
+      "nome": "canal.saude",
+      "description": "Situação de cada número e caixa: sessão, restrição, aquecimento, aceite do risco, fila de saída e falhas recentes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
@@ -3555,9 +4332,355 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "conversa_adicionar_contato",
+      "nome": "conversa.adicionar_contato",
+      "description": "Cadastra quem mandou uma mensagem desta conversa como contato do cliente dela. As próximas mensagens da pessoa deixam de chegar como de alguém de fora.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "mensagem_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_agendar_lembrete",
+      "nome": "conversa.agendar_lembrete",
+      "description": "Agenda um lembrete da conversa para quem a atende na hora marcada. Não muda a situação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "quando": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 300
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "quando",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_assumir",
+      "nome": "conversa.assumir",
+      "description": "Assume a conversa: a pessoa passa a ser a responsável e o fluxo automático para. De outra pessoa, só quem gere o setor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_confirmar_documento",
+      "nome": "conversa.confirmar_documento",
+      "description": "Diz de qual cliente é um documento que está com o dono por confirmar nesta conversa: o da conversa, o anterior ou outro por quem a pessoa fala. Um documento por vez.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "documento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "documento_id",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_confirmar_remetente",
+      "nome": "conversa.confirmar_remetente",
+      "description": "Diz que uma pessoa da equipe conferiu, por outro canal, quem mandou os e-mails marcados com remetente não confirmado. Vale só para as mensagens indicadas: as próximas chegam marcadas de novo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mensagem_ids": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "mensagem_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_contar",
+      "nome": "conversa.contar",
+      "description": "Contagem das conversas abertas por setor e situação, mais quantas há em outros setores, sem conteúdo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_criar",
+      "nome": "conversa.criar",
+      "description": "Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa. O assunto do e-mail, só uma pessoa escreve aqui: do integrante, ele vem do modelo ou vai no cartão de email.enviar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "identidade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "assunto": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "setor",
+          "identidade_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "conversa_escrever_no_app",
       "nome": "conversa.escrever_no_app",
-      "description": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.",
+      "description": "A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3670,6 +4793,971 @@
         "REGRA_DE_NEGOCIO"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conversa_etiquetar",
+      "nome": "conversa.etiquetar",
+      "description": "Põe ou tira etiquetas da conversa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "por": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[\\p{L}\\p{N}_ -]{2,40}$"
+            }
+          },
+          "tirar": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_ligar_cliente",
+      "nome": "conversa.ligar_cliente",
+      "description": "Diz de qual cliente é a conversa (pessoa com várias empresas, ou contato sem cadastro) e guarda que a pessoa fala por ele, salvo se o último e-mail está com o remetente por confirmar. O anexo de e-mail com remetente não confirmado fica de fora até conversa.confirmar_remetente. O integrante só liga a que está sem cliente, e quando a pessoa fala por um cliente só; se há dúvida entre clientes, fica a sugestão (`sugerido`) e uma pessoa liga. Os documentos que já chegaram esperam uma pessoa (conversa.confirmar_documento). Se a conversa era de outro cliente, a resposta diz se a pessoa segue como contato dele (`segue_contato_do_anterior`), e os documentos que chegaram por ela ficam sem cliente até alguém dizer de quem é cada um (conversa.confirmar_documento).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_listar",
+      "nome": "conversa.listar",
+      "description": "Conversas dos setores que a pessoa vê, da mais recente para a mais antiga, com filtros e cursor. A visão compacta não traz corpo de mensagem.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "status": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "nova",
+                "em_atendimento",
+                "aguardando_cliente",
+                "aguardando_interno",
+                "resolvida"
+              ]
+            }
+          },
+          "responsavel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "eu",
+                  "ninguem"
+                ]
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            ]
+          },
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "lead_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pessoa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "etiqueta": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "no_fluxo": {
+            "default": false,
+            "type": "boolean"
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_marcar_aguardando",
+      "nome": "conversa.marcar_aguardando",
+      "description": "Marca que a conversa espera o cliente (até uma data, se houver) ou uma tarefa interna. Volta sozinha quando o cliente responde, a data chega ou a tarefa termina.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "quem": {
+            "type": "string",
+            "enum": [
+              "cliente",
+              "interno"
+            ]
+          },
+          "ate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "quem"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_nota_interna",
+      "nome": "conversa.nota_interna",
+      "description": "Anota na conversa, só para a equipe. Nunca sai pelo canal. Pode mencionar pessoas.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "mencoes": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_obter",
+      "nome": "conversa.obter",
+      "description": "Uma conversa com contato, cliente, resumo e as mensagens mais recentes (cursor para as anteriores). Inclui o histórico das conversas que foram transferidas até ela.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "visao": {
+            "default": "compacta",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_rascunhar_resposta",
+      "nome": "conversa.rascunhar_resposta",
+      "description": "Deixa um rascunho de resposta na conversa para uma pessoa revisar e enviar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_registrar_autorizacao",
+      "nome": "conversa.registrar_autorizacao",
+      "description": "Guarda a mensagem em que o cliente autorizou um ato (\"pode transmitir\") como prova na tarefa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "ato": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "mensagem_id",
+          "tarefa_id",
+          "ato"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_repassar",
+      "nome": "conversa.repassar",
+      "description": "Repassa uma ou várias conversas a outra pessoa do mesmo setor. O cliente não é avisado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_ids": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "nota": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_ids",
+          "usuario_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_resolver",
+      "nome": "conversa.resolver",
+      "description": "Encerra a conversa. Se o cliente escrever de novo em poucos dias, ela reabre.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_responder",
+      "nome": "conversa.responder",
+      "description": "Envia uma mensagem ao cliente pela conversa, identificada com quem fala. Do integrante, vira cartão para uma pessoa aprovar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "documento_ids": {
+            "default": [],
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "responde_a": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_rotear",
+      "nome": "conversa.rotear",
+      "description": "Põe uma conversa ainda sem atendente na caixa do setor certo, no mesmo número. Interna: o cliente não é avisado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "resumo": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "confianca": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "setor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_tirar_contato",
+      "nome": "conversa.tirar_contato",
+      "description": "Tira uma pessoa da lista de contatos do cliente desta conversa, ou de outro cliente (`cliente_id`), como o anterior de uma conversa religada. As conversas dela com esse cliente, também as resolvidas, voltam a pedir confirmação, e o que ela mandar não entra mais como sendo dele. Os documentos que já entraram no cliente por ela voltam numa lista, para conferir.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pessoa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_transferir",
+      "nome": "conversa.transferir",
+      "description": "Transfere uma ou várias conversas a outro setor, com o histórico. No número compartilhado o cliente continua no mesmo número.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_ids": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "usuario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "manter_numero": {
+            "type": "boolean"
+          },
+          "avisar_cliente": {
+            "default": false,
+            "type": "boolean"
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_ids",
+          "setor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_virar_tarefa",
+      "nome": "conversa.virar_tarefa",
+      "description": "Cria uma tarefa a partir da conversa, ou liga a conversa a uma tarefa que já existe. Tarefa e conversa ficam ligadas.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "titulo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 160
+          },
+          "descricao": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "atividade_id": {
+            "default": "GES-025",
+            "type": "string",
+            "pattern": "^[A-Z]{2,4}-\\d{3}$"
+          },
+          "prazo": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "prioridade": {
+            "default": "normal",
+            "type": "string",
+            "enum": [
+              "baixa",
+              "normal",
+              "alta",
+              "urgente"
+            ]
+          },
+          "responsavel_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "checklist": {
+            "default": [],
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200
+            }
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "convite_atualizar",
@@ -6232,6 +8320,111 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "email_enviar",
+      "nome": "email.enviar",
+      "description": "Escreve um e-mail novo a um contato, pela caixa do setor. Para responder um e-mail recebido, use conversa.responder. Do integrante, vira cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "identidade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "assunto": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "documento_ids": {
+            "default": [],
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "setor",
+          "identidade_id",
+          "assunto",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "email_triar",
+      "nome": "email.triar",
+      "description": "Lê um e-mail que chegou à caixa do escritório e cria a tarefa no setor certo, com cliente e anexos ligados; na dúvida, pede a uma pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "mensagem_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "envio_cliente_configurar",
       "nome": "envio_cliente.configurar",
       "description": "Muda o modo de uma categoria de mensagem padronizada ao cliente (só o Administrador). O que não é padronizado continua sempre com cartão.",
@@ -6247,7 +8440,11 @@
               "documento_faltando",
               "prazo_chegando",
               "tarefa_concluida",
-              "admissao_feita"
+              "admissao_feita",
+              "resposta_guia",
+              "resposta_prazo",
+              "resposta_documento",
+              "resposta_andamento"
             ]
           },
           "modo": {
@@ -6262,6 +8459,46 @@
         "required": [
           "categoria",
           "modo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "agentes",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "envio_cliente_definir_pilotos",
+      "nome": "envio_cliente.definir_pilotos",
+      "description": "Troca a lista de clientes-piloto (só o Administrador). Lista vazia: nenhum envio automático.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_ids": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "cliente_ids"
         ],
         "additionalProperties": false
       },
@@ -6305,6 +8542,33 @@
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "envio_cliente_pilotos",
+      "nome": "envio_cliente.pilotos",
+      "description": "Os clientes-piloto: os únicos que recebem mensagem automática do integrante.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "agentes",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
@@ -7667,6 +9931,1483 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "fluxo_editar",
+      "nome": "fluxo.editar",
+      "description": "Guarda o rascunho do fluxo. Aceita fluxo com problema e devolve a lista deles; só publica sem nenhum.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "definicao": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "blocos": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_-]{1,40}$"
+                },
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "mensagem"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "atraso_s": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 30
+                        },
+                        "proximo": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto",
+                        "proximo"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "menu"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "opcoes": {
+                          "minItems": 2,
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "numero": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10
+                              },
+                              "rotulo": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "palavras": {
+                                "default": [],
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "proximo": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_-]{1,40}$"
+                              }
+                            },
+                            "required": [
+                              "numero",
+                              "rotulo",
+                              "proximo"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto",
+                        "opcoes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "coletar"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "dado": {
+                          "type": "string",
+                          "enum": [
+                            "cnpj",
+                            "nome_empresa",
+                            "nome_pessoa",
+                            "nome_funcionario",
+                            "texto"
+                          ]
+                        },
+                        "proximo": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto",
+                        "dado",
+                        "proximo"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "horario"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "dentro": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "fora": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "setor",
+                        "dentro",
+                        "fora"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "rotear"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "etiqueta": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "responsavel": {
+                          "default": "carteira",
+                          "type": "string",
+                          "enum": [
+                            "carteira",
+                            "fila"
+                          ]
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "setor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "pessoa"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "fim"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "tempos": {
+                "default": {
+                  "lembrete_min": 10,
+                  "expiracao_min": 30
+                },
+                "type": "object",
+                "properties": {
+                  "lembrete_min": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "expiracao_min": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1440
+                  }
+                },
+                "required": [
+                  "lembrete_min",
+                  "expiracao_min"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "inicio",
+              "blocos"
+            ],
+            "additionalProperties": false
+          },
+          "tela": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "blocos": {
+                "minItems": 1,
+                "maxItems": 59,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "mensagem"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "menu"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "opcoes": {
+                          "minItems": 1,
+                          "maxItems": 9,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_-]{1,40}$"
+                              },
+                              "rotulo": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "palavras": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "destino": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9_-]{1,40}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "rotulo",
+                              "palavras",
+                              "destino"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "opcoes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "coletar"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "dado": {
+                          "type": "string",
+                          "enum": [
+                            "cnpj",
+                            "empresa",
+                            "funcionario"
+                          ]
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "dado",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "horario"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "rotear"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "etiqueta": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "responsavel": {
+                          "type": "string",
+                          "enum": [
+                            "carteira",
+                            "fila"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "responsavel"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "fim"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "tempos": {
+                "type": "object",
+                "properties": {
+                  "lembrete": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "expiracao": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1440
+                  }
+                },
+                "required": [
+                  "lembrete",
+                  "expiracao"
+                ],
+                "additionalProperties": false
+              },
+              "texto_pessoa": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "inicio",
+              "blocos",
+              "tempos",
+              "texto_pessoa"
+            ],
+            "additionalProperties": false
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "fluxo_metricas",
+      "nome": "fluxo.metricas",
+      "description": "Quantos entraram no fluxo, onde saíram, a opção mais escolhida, quantos pediram pessoa ou expiraram e o tempo até rotear.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "dias": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "fluxo_obter",
+      "nome": "fluxo.obter",
+      "description": "O fluxo de atendimento do número: a versão publicada, o rascunho e os problemas do rascunho.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "fluxo_publicar",
+      "nome": "fluxo.publicar",
+      "description": "Publica o rascunho do fluxo. Vale para as conversas novas; quem está no meio termina na versão em que começou.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "versao": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "canal_id",
+          "versao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "fluxo_simular",
+      "nome": "fluxo.simular",
+      "description": "Percorre o fluxo como se fosse o cliente, com o mesmo motor do envio, sem mandar nada.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "definicao": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "blocos": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_-]{1,40}$"
+                },
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "mensagem"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "atraso_s": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 30
+                        },
+                        "proximo": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto",
+                        "proximo"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "menu"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "opcoes": {
+                          "minItems": 2,
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "numero": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10
+                              },
+                              "rotulo": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "palavras": {
+                                "default": [],
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "proximo": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_-]{1,40}$"
+                              }
+                            },
+                            "required": [
+                              "numero",
+                              "rotulo",
+                              "proximo"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto",
+                        "opcoes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "coletar"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "dado": {
+                          "type": "string",
+                          "enum": [
+                            "cnpj",
+                            "nome_empresa",
+                            "nome_pessoa",
+                            "nome_funcionario",
+                            "texto"
+                          ]
+                        },
+                        "proximo": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto",
+                        "dado",
+                        "proximo"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "horario"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "dentro": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "fora": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "setor",
+                        "dentro",
+                        "fora"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "rotear"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "etiqueta": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "responsavel": {
+                          "default": "carteira",
+                          "type": "string",
+                          "enum": [
+                            "carteira",
+                            "fila"
+                          ]
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "setor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "pessoa"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "const": "fim"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "tempos": {
+                "default": {
+                  "lembrete_min": 10,
+                  "expiracao_min": 30
+                },
+                "type": "object",
+                "properties": {
+                  "lembrete_min": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "expiracao_min": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1440
+                  }
+                },
+                "required": [
+                  "lembrete_min",
+                  "expiracao_min"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "inicio",
+              "blocos"
+            ],
+            "additionalProperties": false
+          },
+          "tela": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$"
+              },
+              "blocos": {
+                "minItems": 1,
+                "maxItems": 59,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "mensagem"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "menu"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "opcoes": {
+                          "minItems": 1,
+                          "maxItems": 9,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9_-]{1,40}$"
+                              },
+                              "rotulo": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "palavras": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40
+                                }
+                              },
+                              "destino": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9_-]{1,40}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "rotulo",
+                              "palavras",
+                              "destino"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "opcoes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "coletar"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        },
+                        "dado": {
+                          "type": "string",
+                          "enum": [
+                            "cnpj",
+                            "empresa",
+                            "funcionario"
+                          ]
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto",
+                        "dado",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "horario"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "seguinte": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_-]{1,40}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "seguinte"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "rotear"
+                        },
+                        "setor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "etiqueta": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "responsavel": {
+                          "type": "string",
+                          "enum": [
+                            "carteira",
+                            "fila"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "setor",
+                        "responsavel"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,40}$"
+                        },
+                        "tipo": {
+                          "type": "string",
+                          "const": "fim"
+                        },
+                        "texto": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "tipo",
+                        "texto"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "tempos": {
+                "type": "object",
+                "properties": {
+                  "lembrete": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720
+                  },
+                  "expiracao": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 1440
+                  }
+                },
+                "required": [
+                  "lembrete",
+                  "expiracao"
+                ],
+                "additionalProperties": false
+              },
+              "texto_pessoa": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "inicio",
+              "blocos",
+              "tempos",
+              "texto_pessoa"
+            ],
+            "additionalProperties": false
+          },
+          "estado": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "bloco": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "pilha": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 80
+                    }
+                  },
+                  "dados": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "tentativas": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "automaticas": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "escolha": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "avisou_fora": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "bloco",
+                  "pilha",
+                  "dados",
+                  "tentativas",
+                  "automaticas",
+                  "escolha",
+                  "avisou_fora"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mensagem": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "relogio": {
+            "type": "string",
+            "enum": [
+              "lembrar",
+              "expirar"
+            ]
+          },
+          "nome": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dentro_do_horario": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "guia_informar_pagamento",
       "nome": "guia.informar_pagamento",
       "description": "A pessoa do cliente avisa que pagou a guia, com o comprovante se tiver. O Fiscal confere: a guia não muda sozinha.",
@@ -7849,6 +11590,119 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "identidade_bloquear",
+      "nome": "identidade.bloquear",
+      "description": "Bloqueia (ou desbloqueia) o contato de uma conversa: o que ele mandar não entra mais, e nada sai para ele. Só quem gere o setor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "bloquear": {
+            "default": true,
+            "type": "boolean"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "identidade_confirmar",
+      "nome": "identidade.confirmar",
+      "description": "Uma pessoa confirma o telefone ou o e-mail que um integrante cadastrou ou mudou e, se disser, o nome do contato. Até lá, nada sai sozinho para esse endereço, e o nome não entra em mensagem automática. Repita o endereço como está no cadastro: é o que se está conferindo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "identidade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "valor": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "setor",
+          "identidade_id",
+          "valor"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "identidade_criar",
       "nome": "identidade.criar",
       "description": "Cria identidade com os campos de negócio (o servidor põe escritório e datas; o id é opcional, e repetido é ID_EM_USO).",
@@ -7947,6 +11801,96 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "identidade_registrar_consentimento",
+      "nome": "identidade.registrar_consentimento",
+      "description": "Registra que o contato autorizou (ou deixou de autorizar) receber avisos, com o texto e a origem.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "autorizou": {
+            "type": "boolean"
+          },
+          "origem": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "autorizou",
+          "origem"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "identidade_resolver",
+      "nome": "identidade.resolver",
+      "description": "De um número, e-mail, CPF, CNPJ do cliente ou nome, acha a pessoa, os clientes por quem ela responde e a conversa aberta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "busca": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "busca"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "integrante_aprender",
       "nome": "integrante.aprender",
       "description": "Propõe guardar na memória do setor a correção que uma pessoa fez num cartão \"não consegui\" (vira cartão para quem gere).",
@@ -8010,6 +11954,618 @@
       "x-heild-idempotencia": "natural",
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_atualizar",
+      "nome": "lead.atualizar",
+      "description": "Muda os dados do lead: empresa, qualificação, proposta, responsável e próxima ação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "empresa_nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "cnpj": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "responsavel_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "qualificacao": {
+            "type": "object",
+            "properties": {
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "simples",
+                  "presumido",
+                  "real",
+                  "mei",
+                  "imune_isento",
+                  "pf"
+                ]
+              },
+              "porte": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "servicos": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 80
+                }
+              },
+              "contabilidade_atual": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "observacao": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "additionalProperties": false
+          },
+          "valor_proposta": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "servicos_propostos": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 80
+            }
+          },
+          "proxima_acao_em": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "lead_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "lead_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_avancar",
+      "nome": "lead.avancar",
+      "description": "Muda a etapa do lead no funil (qualificado, proposta, contrato) ou reabre um perdido. Qualificar exige a qualificação preenchida.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lead_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualificado",
+              "proposta",
+              "contrato"
+            ]
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "lead_id",
+          "etapa"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_criar",
+      "nome": "lead.criar",
+      "description": "Cadastra um lead que veio de indicação, site, Instagram ou contato direto. Se o contato já tem lead aberto, devolve esse.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "empresa_nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "cnpj": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "responsavel_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "qualificacao": {
+            "type": "object",
+            "properties": {
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "simples",
+                  "presumido",
+                  "real",
+                  "mei",
+                  "imune_isento",
+                  "pf"
+                ]
+              },
+              "porte": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "servicos": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 80
+                }
+              },
+              "contabilidade_atual": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "observacao": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "additionalProperties": false
+          },
+          "valor_proposta": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "servicos_propostos": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 80
+            }
+          },
+          "proxima_acao_em": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "telefone": {
+            "type": "string",
+            "maxLength": 30
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 200,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "origem": {
+            "default": "manual",
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "site",
+              "indicacao",
+              "instagram",
+              "manual"
+            ]
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "nome"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_fechar_contrato",
+      "nome": "lead.fechar_contrato",
+      "description": "Fecha o contrato num ato só: cria o cliente com a primeira versão do perfil, leva as conversas e os documentos do lead para ele e registra a pessoa como contato.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lead_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "perfil_inicial": {
+            "type": "object",
+            "properties": {
+              "tipo": {
+                "default": "pj",
+                "type": "string",
+                "enum": [
+                  "pj",
+                  "pf",
+                  "mei",
+                  "condominio",
+                  "entidade_terceiro_setor",
+                  "produtor_rural"
+                ]
+              },
+              "documento": {
+                "type": "string",
+                "minLength": 11,
+                "maxLength": 20
+              },
+              "nome": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 200
+              },
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "simples",
+                  "presumido",
+                  "real",
+                  "mei",
+                  "imune_isento",
+                  "pf"
+                ]
+              },
+              "uf": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$"
+              },
+              "cnaes": {
+                "default": [],
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 12
+                }
+              },
+              "servicos_contratados": {
+                "default": [],
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 80
+                }
+              },
+              "honorario_centavos": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000000
+              },
+              "vigente_de": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": [
+              "documento",
+              "nome",
+              "regime",
+              "uf"
+            ],
+            "additionalProperties": false
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "lead_id",
+          "perfil_inicial"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_fundir_com_cliente",
+      "nome": "lead.fundir_com_cliente",
+      "description": "O lead já é cliente: liga a pessoa e as conversas dele ao cliente que existe e arquiva o lead. O integrante só propõe, por cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lead_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "papel": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 60
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "lead_id",
+          "cliente_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_listar",
+      "nome": "lead.listar",
+      "description": "Leads do funil, com etapa, origem, responsável e próxima ação, com cursor. Traz a contagem por etapa na primeira página.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "etapa": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "qualificado",
+              "proposta",
+              "contrato",
+              "implantacao",
+              "perdido"
+            ]
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "site",
+              "indicacao",
+              "instagram",
+              "manual"
+            ]
+          },
+          "responsavel_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "busca": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lead_perder",
+      "nome": "lead.perder",
+      "description": "Marca o lead como perdido, com o motivo. Ele fica guardado e pode ser reaberto.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lead_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "preco",
+              "sem_contato",
+              "escolheu_outro",
+              "fora_do_perfil",
+              "outro"
+            ]
+          },
+          "detalhe": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "lead_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "gestao_atendimento",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
@@ -8350,6 +12906,403 @@
         "CURSOR_INVALIDO"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "mensagem_enviar_modelo",
+      "nome": "mensagem.enviar_modelo",
+      "description": "Envia ao cliente uma mensagem padronizada do escritório, com as variáveis preenchidas. Do integrante, segue o modo da categoria: cartão, automático ou desligado. No automático, só com o registro do cliente (`registro_id`: o documento ou a tarefa), de onde vem toda variável, e com anexo nenhum além do próprio documento do registro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "identidade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "modelo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "registro_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "variaveis": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,30}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\n\\r{}]*$"
+            }
+          },
+          "documento_ids": {
+            "default": [],
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "quando": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "em_lote": {
+            "default": false,
+            "type": "boolean"
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "modelo_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "mensagem_listar",
+      "nome": "mensagem.listar",
+      "description": "Mensagens de uma conversa, da mais recente para a mais antiga, com cursor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "visao": {
+            "default": "tela",
+            "type": "string",
+            "enum": [
+              "compacta",
+              "tela"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "limite": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "conversa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "mensagem_mover",
+      "nome": "mensagem.mover",
+      "description": "Leva uma mensagem que caiu na conversa errada (recebida, ou enviada pelo celular do escritório) para outra conversa da mesma pessoa, com os documentos dela. Com a própria conversa como destino, confirma a mensagem marcada em dúvida. O documento a que alguém já deu outro cliente fica como está.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "conversa_destino_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "mensagem_id",
+          "conversa_destino_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "mensagem_transcrever",
+      "nome": "mensagem.transcrever",
+      "description": "Transcreve o áudio de uma mensagem recebida, pelo serviço de transcrição ligado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "mensagem_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "modelo_mensagem_listar",
+      "nome": "modelo_mensagem.listar",
+      "description": "Mensagens padronizadas do escritório, com variáveis e categoria de envio.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "modelo_mensagem_salvar",
+      "nome": "modelo_mensagem.salvar",
+      "description": "Cria ou muda uma mensagem padronizada do setor. O nome é da equipe; o `assunto` é o que o cliente lê no e-mail (sem ele, vai o da categoria). Só quem gere o setor.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "modelo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "setor": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$"
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "assunto": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "textos": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 1024
+            }
+          },
+          "nome_externo": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,512}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categoria": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "guia_emitida",
+                  "resposta_factual",
+                  "documento_faltando",
+                  "prazo_chegando",
+                  "tarefa_concluida",
+                  "admissao_feita",
+                  "resposta_guia",
+                  "resposta_prazo",
+                  "resposta_documento",
+                  "resposta_andamento"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idioma": {
+            "default": "pt_BR",
+            "type": "string",
+            "pattern": "^[a-z]{2}(_[A-Z]{2})?$"
+          },
+          "arquivar": {
+            "default": false,
+            "type": "boolean"
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "setor",
+          "nome",
+          "textos"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "nota_listar_entradas",
@@ -15380,6 +20333,165 @@
         "EXCLUSAO_PROIBIDA"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "whatsapp_cloud_janela",
+      "nome": "whatsapp_cloud.janela",
+      "description": "Se a janela de 24 h da API oficial está aberta para um contato e até quando.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "identidade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "canal_id",
+          "identidade_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "whatsapp_web_aceitar_risco",
+      "nome": "whatsapp_web.aceitar_risco",
+      "description": "Registra o aceite do risco da integração não oficial, com a versão e o hash do texto que a pessoa leu. Só o Administrador; não se desfaz.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "versao": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "li_e_aceito": {
+            "type": "boolean",
+            "const": true
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "versao",
+          "hash",
+          "li_e_aceito"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "whatsapp_web_clausula_risco",
+      "nome": "whatsapp_web.clausula_risco",
+      "description": "O texto do aceite de risco da integração não oficial do WhatsApp e a situação do aceite do escritório.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "whatsapp_web_sessao_saude",
+      "nome": "whatsapp_web.sessao_saude",
+      "description": "Confere agora a sessão de um número no gateway e devolve a situação atualizada.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canal_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "canal_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     }
   ]
 }

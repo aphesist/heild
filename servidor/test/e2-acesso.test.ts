@@ -495,7 +495,8 @@ it('no banco, só a conta da API escreve em documento, e gatilho nenhum muda que
   // `service_role` é a administração do Supabase, que ignora o RLS por definição: nada na Heild entra com ela.
   expect(contas.map((x) => x.c).sort()).toEqual(['api_executor', 'service_role'])
   const gatilhos = await banco()`select distinct p.proname as f from pg_trigger t join pg_proc p on p.oid = t.tgfoid where not t.tgisinternal and t.tgrelid in ('public.documento'::regclass, 'public.documento_arquivo'::regclass)`
-  expect(gatilhos.map((x) => x.f).sort()).toEqual(['anotar_mudanca', 'marcar_versao', 'recusar_operacao', 'tocar_atualizado_em'])
+  // O do CRM (`documento_de_remetente_provado`) só recusa: não muda linha nenhuma.
+  expect(gatilhos.map((x) => x.f).sort()).toEqual(['anotar_mudanca', 'documento_de_remetente_provado', 'marcar_versao', 'recusar_operacao', 'tocar_atualizado_em'])
 })
 
 it('o SQL direto em documento está só onde se sabe', () => {
@@ -506,6 +507,13 @@ it('o SQL direto em documento está só onde se sabe', () => {
     'pacotes/arquivos/src/trabalhador/indice.ts': 'o que a pessoa fez no armazenamento do escritório',
     'pacotes/arquivos/src/trabalhador/documentos.ts': 'conferência, leitura e recálculo do que uma pessoa decidiu',
     'pacotes/integrantes/src/escolha.ts': 'só acrescenta a decisão em metadados',
+    // O CRM diz de que cliente é o anexo da conversa. Integrante só tira o cliente; quem põe é pessoa. Falta refazer a
+    // visibilidade na troca, como `documento.confirmar_origem`: seção 9 do BE-E2.md, no PR que segue os dois.
+    'pacotes/crm/src/ferramentas/conversas.ts': 'o dono do anexo, dito por uma pessoa',
+    'pacotes/crm/src/ferramentas/leads.ts': 'o anexo sem dono de um lead que virou cliente',
+    'pacotes/crm/src/ferramentas/mensagens.ts': 'o anexo segue a mensagem que uma pessoa moveu',
+    'pacotes/crm/src/tempos.ts': 'o anexo que chega nasce fora da vista do cliente',
+    'pacotes/crm/src/triar-email.ts': 'só liga o anexo à tarefa, o que nunca abre: o recorte da tarefa se soma',
     'pacotes/integrantes/src/avaliacao/avaliar.ts': 'semente da avaliação',
     'pacotes/processos/src/procedimentos/contabil/competencia-documento.ts': 'só a competência',
   }

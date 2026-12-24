@@ -456,7 +456,7 @@ function segundaDoPedido(p: Linha, alcanca: (x: Linha | undefined) => Linha | un
 definirEscrita({
   // `conversa.responder` é a resposta do escritório (BE-E6): nome próprio, para as duas conviverem.
   nome: 'conversa.escrever_no_app',
-  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.',
+  descricao: 'A pessoa do cliente escreve ao escritório pelo app. Com conversa_id, continua essa conversa; com pedido_id, a do pedido (a primeira mensagem a abre, no setor dele; se a do pedido é de WhatsApp ou e-mail, ou está com um setor que a pessoa não alcança, abre outra, ligada ao mesmo pedido); sem os dois, abre uma nova no setor dito ou no Atendimento.',
   entrada: z.object({
     conversa_id: Id.optional(), pedido_id: Id.optional(), setor: z.enum(SETORES_DO_CLIENTE).optional().describe('Só para a conversa nova.'),
     corpo: Texto(4000), envios: z.array(EnvioEsquema).max(10).default([]),
@@ -474,7 +474,10 @@ definirEscrita({
     // A conversa é da empresa: os colegas a leriam.
     if (pedido && pedidoDoSocio(tipoDoPedido(pedido))) throw erro('REGRA_DE_NEGOCIO', 'Pedido sobre o acesso de outra pessoa não tem conversa, porque os colegas a veriam. O escritório responde no próprio pedido.')
     if (e.setor && !clienteVeSetor(a, e.setor)) throw erro('FORA_DO_APP_CLIENTE', 'Seu acesso não fala com esse setor.')
-    const alcanca = (x: Linha | undefined) => (x && x.cliente_id === a.cliente_id && clienteVeSetor(a, x.setor_id) ? x : undefined)
+    const visivel = (x: Linha | undefined) => (x && x.cliente_id === a.cliente_id && clienteVeSetor(a, x.setor_id) ? x : undefined)
+    // A conversa de WhatsApp ou e-mail (`canal_id`) só muda pelas ferramentas do CRM: a resposta sairia por lá, e não pelo app.
+    const alcanca = (x: Linha | undefined) => (x?.canal_id ? undefined : visivel(x))
+    if (e.conversa_id && visivel(obter('conversa', e.conversa_id))?.canal_id) throw erro('REGRA_DE_NEGOCIO', 'Essa conversa é de WhatsApp ou de e-mail. Responda por lá, ou escreva sem conversa_id para abrir uma no app.')
     const achada = e.conversa_id ?? pedido?.conversa_id
     const dele = alcanca(achada ? obter('conversa', achada) : undefined)
     const segunda = !dele && pedido?.conversa_id ? segundaDoPedido(pedido, alcanca) : undefined
@@ -486,7 +489,8 @@ definirEscrita({
       const pessoa_id = a.login_id ? (obter('login_cliente', a.login_id)?.pessoa_id ?? null) : null
       const cv = antes ?? { ...base, id: segunda?.id ?? novoIdPadrao('cv'), cliente_id: a.cliente_id, pessoa_id, setor_id, tarefa_id: pedido?.id ?? null, etiquetas: [], extras: { pessoa_nome: a.nome } }
       const id = novoIdPadrao('m')
-      gravar(tx, 'conversa', { ...cv, status: !antes || antes.status === 'resolvida' ? 'nova' : antes.status === 'aguardando_cliente' ? 'em_atendimento' : antes.status, canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando })
+      // O status da que já existe é efeito da mensagem, pela regra única do CRM (`clienteEscreveuPeloApp`), que o executor aplica.
+      gravar(tx, 'conversa', { ...cv, status: antes?.status ?? 'nova', canal_resposta_atual: 'chat_app', ultima_mensagem_em: quando, atualizado_em: quando })
       const ds = e.envios.map((x) => registrarEnvio(tx, c, { ...x, mensagem_id: id }))
       gravar(tx, 'mensagem', { ...base, id, conversa_id: cv.id, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', autor_id: pessoa_id, corpo: e.corpo, origem_externa: true, enviada_em: quando, extras: { autor_nome: a.nome, ...(ds.length ? { anexos: ds.map((d) => ({ documento_id: d.id, nome: d.nome_arquivo })) } : {}) } })
       // O vínculo que o escritório já tem com o pedido não muda por aqui: a nova fica ligada pelo lado dela (`conversa.tarefa_id`).

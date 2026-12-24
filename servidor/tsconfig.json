@@ -17,6 +17,7 @@
       "@heild/processos": ["../pacotes/processos/src/index.ts"],
       "@heild/integrantes": ["../pacotes/integrantes/src/index.ts"],
       "@heild/arquivos": ["../pacotes/arquivos/src/index.ts"],
+      "@heild/crm": ["../pacotes/crm/src/index.ts"],
       "@heild/cofre": ["../pacotes/cofre/src/index.ts"],
       "@heild/conectores": ["../pacotes/conectores/src/index.ts"],
       "@heild/notas": ["../pacotes/notas/src/index.ts"],

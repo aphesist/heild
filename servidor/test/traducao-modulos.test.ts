@@ -6,6 +6,7 @@ import { entidadePorRepo, METODOS_GENERICOS, MODULOS, type TraducaoDoModulo } fr
 import { avisoDeRecusa, recusaParaPessoa } from '../../app/src/nucleo/banco/recusa.ts'
 import { PASTA_CONTRATOS } from '../src/contratos.ts'
 import { operacoes } from '../src/executor/operacoes.ts'
+import { LIMITES } from '../src/limites.ts'
 import { api, banco } from './ajuda.ts'
 import { abrirBancada, type CasoDaTela } from './telas/bancada.ts'
 import { CASOS } from './telas/casos.ts'
@@ -64,6 +65,8 @@ describe('a bancada das telas: como o adaptador manda, fora da demonstração', 
   const app = api()
   let bancada: Awaited<ReturnType<typeof abrirBancada>>
   beforeAll(async () => {
+    // O teste das rotas chama cada ferramenta do catálogo no mesmo minuto, e elas já passam das 300 que a equipe pode.
+    LIMITES.equipe.porMinuto = 1_000_000
     bancada = await abrirBancada(app)
   })
   afterAll(async () => {

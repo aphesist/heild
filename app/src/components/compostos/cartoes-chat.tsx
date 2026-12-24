@@ -123,7 +123,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           {args.map((a, i) => (
             <div key={a.rotulo} className="contents">
               <dt className="text-muted-foreground">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words whitespace-pre-line tabular-nums">{a.editavel && a.campo && !decidido && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
         </dl>

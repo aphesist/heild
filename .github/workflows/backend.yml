@@ -17,6 +17,8 @@ concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
 
+# Um trabalho por grupo de testes, lado a lado: numa fila só, a soma passa dos 30 minutos e corta o fim.
+# O PR só está pronto com todos verdes; trabalho cancelado não é verde.
 jobs:
   verificar:
     runs-on: ubuntu-24.04
@@ -44,6 +46,17 @@ jobs:
         run: npm run test:b3
       - name: Testes do MCP aberto (BE-MCP)
         run: npm run test:mcp
+
+  crm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+      - name: Testes do CRM (E6)
+        run: npm run test:e6
 
   # O cofre, os conectores, as notas e as fontes abertas, ao lado do `verificar`: a soma encostava nos
   # 30 minutos dele.

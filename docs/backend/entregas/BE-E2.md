@@ -240,7 +240,7 @@ O aviso some quando alguém confirma o remetente. Conta como pessoa só quem usa
 - **Versão nova** de um anexo leva a `mensagem_id` do anterior.
 - **Varredura:** se o banco recusa o cliente de um documento, só ele fica em conferência; o resto da página entra.
 - **`heild.restaurando`** não é usada nesta entrega. Nada a trocar quando a `heild.em_restauracao()` existir.
-- **Prova:** `servidor/test/e2-remetente.test.ts`, com uma cópia do gatilho. A suíte inteira da E2 também passou com a migração `20261222130000_e6_crm.sql` de verdade, aplicada só no banco de teste. Com o #67 no `backend`, a cópia sai do teste.
+- **Prova:** `servidor/test/e2-remetente.test.ts`, com o gatilho de verdade, da migração `20261223220000_e6_crm.sql`.
 
 Limites:
 
@@ -487,7 +487,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
 | B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
 
-A migração desta entrega passou a se chamar `20261223220000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. O número muda de novo na junção final, para ficar depois da última que estiver no `backend`.
+A migração desta entrega passou a se chamar `20261223230000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. O número muda de novo na junção final, para ficar depois da última que estiver no `backend`.
 
 **A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
 
@@ -665,7 +665,7 @@ Nenhuma linha sumiu e nenhum saldo final saiu errado. No `f669a64d` havia errada
 ## 3. Como rodar
 
 ```bash
-npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261223220000_e2_arquivos.sql) e semente
+npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261223230000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
 npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
 HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes       # inclui o worker de arquivos
@@ -685,7 +685,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.388 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
-No CI, os três últimos rodam no trabalho `leitor`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `conectores` e `leitor`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
+No CI, os três últimos rodam no trabalho `leitor`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `crm`, `conectores` e `leitor`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
 
 Fora do root, o isolamento do leitor usa o espaço de usuário do Linux. O Ubuntu 24 o barra por padrão: libere com `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (o CI já faz) ou instale o `bwrap`. Sem nenhum dos dois, o leitor funciona e avisa que não está isolado.
 
@@ -749,13 +749,18 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **Convite do cliente:** o login nasce com o id de `idDoLogin`, no lugar da marca em `app_metadata`. Se o tempo do pedido acaba no meio, o convite volta a valer, numa transação que o prazo não corta, e a resposta diz para usar o mesmo link.
   - **Sincronização:** a leitura em fila e a mudança que confirma fora de ordem são da BE-SYNC; o corte das entregas de documento de pessoal vale nas duas.
   - **Cartão:** o resumo traz o que a E2 diz do documento e, sem documento, a frase da ação da BE-E4A.
-  - A migração da E2 passou a `20261223220000`.
 - **BE-E4A (#87) e fundação (#88).** Quinta e sexta junções, sobre o `136d453d` e o `29cab568`:
   - **O que o cliente faz andar:** fica a regra da fundação (só a tarefa que espera por ele, nunca a arquivada), com uma exceção: o pedido do avulso que o sócio aceita no mesmo comando (`servidor/src/executor/cliente.ts`).
   - **Registro que nasce no mesmo pedido:** a conferência é uma só, a da fundação, e continua exigindo que o documento ligado seja da vista dele.
   - **Roteiro `app-conta-do-cliente`:** a lista do que falta ganhou `documentos.criar NEGADO`, a declaração que a demonstração gera no lugar do escritório. A porta genérica só aceita do cliente o documento que ele enviou.
+- **BE-E6 (CRM, #67).** Sétima junção, sobre o `d31b11f3`:
+  - **Migração:** a da E2 passou a `20261223230000_e2_arquivos.sql`, depois da do CRM.
+  - **Conversa:** `conversa.escrever_no_app` usa a regra do CRM (seção 7).
+  - **CI:** quatro trabalhos. `verificar` tem typecheck, lint, contratos, API, B2, B3 e MCP; `crm`, o `test:e6`; `conectores`, as fontes abertas e o `test:e4a`; `leitor`, o `test:e2`, a imagem e o `cfn-lint`. A preparação é a da E2, com o Python só onde se pede.
+  - **O que mudou à mão:** `servidor/src/app.ts`, `b2.ts`, `package.json`, `tsconfig.json`, o `package.json` da raiz e `regras-leitura.ts`, com os dois lados mantidos. `package-lock.json` e contratos, gerados de novo.
+  - **Testes:** `e2-acesso` passou a conhecer o gatilho do CRM em `documento`, que só recusa, e os cinco arquivos dele que escrevem na tabela. O catálogo passou de 300 ferramentas, e `traducao-modulos` chama todas no mesmo minuto: ali, e só ali, o limite por pessoa sobe.
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
-- **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. Proposta: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
+- **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. **E falta refazer a visibilidade na troca de dono:** `conversa.ligar_cliente`, `conversa.confirmar_documento` e `mensagem.mover` trocam o cliente por `update` direto. Se alguém da equipe já tinha mostrado o anexo ao cliente errado, ele chega ao certo já à vista, sem passar pela pasta nem pelo tipo. Só uma pessoa põe o cliente; integrante só tira. O CRM passa a usar `soltarDocumentosDaConversa` e a que põe o dono de volta. Os dois encaixes vão no PR pequeno depois do #67 e do #68. Proposta para o primeiro: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.
 
 ## 7. O que a tela precisa chamar (para a trilha BE-SYNC)
 
@@ -823,7 +828,7 @@ O token vai depois do `#` para não chegar a log de servidor nem ao `Referer`. C
 - falar com o consultor (`s10:consultor`), o modo leitura de quem sai do escritório (`s10:saida`), emitir e cancelar nota (`nfse.emitir`, `nfse.cancelar`);
 - do BPO, contestar volume, autorizar o ERP e responder à fila: o BPO está desligado em produção.
 
-**O nome da conversa.** `conversa.responder` é a resposta do escritório, da BE-E6 (#67). A ferramenta do cliente, que tinha o mesmo nome, passou a `conversa.escrever_no_app` (decisão da coordenação). A regra da conversa é uma só, da BE-E6: quando #67 e #68 estiverem no `backend`, `conversa.escrever_no_app` passa a chamar a entrada do CRM para "mensagem do cliente chegou" (status, prévia, hora e aviso a quem atende), em vez de gravar por conta própria. Quem entrar depois faz o encaixe.
+**A regra da conversa é uma só, a do CRM.** `conversa.responder` é a resposta do escritório (BE-E6); a do cliente é `conversa.escrever_no_app`. Ela não decide o status: grava a mensagem, e o executor chama `clienteEscreveuPeloApp`, de `@heild/crm`, a mesma regra do WhatsApp e do e-mail. A conversa que esperava o cliente volta a quem atende ou, sem responsável, a "nova"; a encerrada reabre; a que espera alguém do escritório continua esperando. A resposta já traz a conversa como ficou. **A conversa de WhatsApp ou de e-mail não recebe mensagem do app:** com o `conversa_id` dela, a resposta é `REGRA_DE_NEGOCIO`; se é a do pedido, abre outra, ligada ao mesmo pedido. A entrada única do CRM (prévia, hora e aviso a quem atende) vem no PR pequeno da BE-E6, e até lá a reabertura pelo app não avisa ninguém.
 
 **A conversa é da empresa, não da pessoa.** O servidor manda a quem tem a área de conversa todas as da empresa nos setores que o login vê, e a tela só esconde as dos colegas. Se a conversa deve ser de cada um, com o sócio vendo tudo, o recorte precisa mudar no servidor. É decisão do dono.
 
