@@ -117,8 +117,10 @@ function generico(e: Entidade, metodo: string, a: Args, obter?: Obter): Traducao
       if (e.tabela === 'tarefa') {
         const transicao = 'status' in patch ? transicaoDeTarefa(id, String(patch.status), typeof patch.cancelada_motivo === 'string' ? patch.cancelada_motivo : undefined) : null
         const resto = Object.fromEntries(Object.entries(patch).filter(([k]) => !DA_TRANSICAO.has(k)))
-        const r: Traducao[] = transicao ? [transicao] : []
+        // Os campos vão antes da transição: a tarefa que o cliente respondeu deixa de ser dele de ver, e de mudar, quando anda.
+        const r: Traducao[] = []
         if (Object.keys(resto).length || (!transicao && 'status' in patch)) r.push({ ferramenta: 'tarefa.atualizar', entrada: { tarefa_id: id, campos: transicao ? resto : { ...resto, ...('status' in patch ? { status: patch.status } : {}) } }, texto: textoDe(a[2]) })
+        if (transicao) r.push(transicao)
         return r
       }
       if (e.tabela === 'cliente' && 'estado_ciclo' in patch && Object.keys(patch).every((k) => k === 'estado_ciclo' || k === 'estado_ciclo_desde'))

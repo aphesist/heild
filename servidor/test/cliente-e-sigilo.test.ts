@@ -126,6 +126,20 @@ describe('a pessoa do cliente', () => {
     expect(await linhaDe('mensagem', 'm-teste-minha')).toBeDefined()
   })
 
+  it('abre conversa nova com a primeira mensagem no mesmo pedido, e só na empresa dela', async () => {
+    const pedido = (id: string, cliente_id: string, conversaDaMensagem = id) =>
+      linhas(c1, [
+        { tabela: 'conversa', linha: { id, cliente_id, setor_id: 'fiscal', status: 'nova', canal_resposta_atual: 'whatsapp', etiquetas: [], ultima_mensagem_em: '2026-11-18T12:00:00.000Z', ordem: -1 } },
+        { tabela: 'mensagem', linha: { id: `${id}-m1`, conversa_id: conversaDaMensagem, ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false } },
+      ])
+    const [dela] = await banco()`select id from conversa where escritorio_id = ${ESC} and cliente_id = 'c2' limit 1`
+    for (const r of [await pedido('cv-teste-c2', 'c2'), await pedido('cv-teste-mista', 'c1', dela.id), await pedido('cv-teste-solta', 'c1', 'cv-que-nao-existe')]) expect([r.status, r.corpo.codigo], JSON.stringify(r.corpo)).toEqual([403, 'NEGADO'])
+    for (const id of ['cv-teste-c2', 'cv-teste-mista', 'cv-teste-solta']) expect(await linhaDe('conversa', id)).toBeUndefined()
+    const r = await pedido('cv-teste-minha', 'c1')
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect((await linhaDe('mensagem', 'cv-teste-minha-m1')).conversa_id).toBe('cv-teste-minha')
+  })
+
   it('só aprova o lote da empresa dela, em nome próprio e se o cartão a nomeia', async () => {
     const antes = [await linhaDe('bpo_lote', 'lt2'), await linhaDe('cartao_aprovacao', 'ca-lt2')] // c4, Dra. Lívia Mendes
     const outroCliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', nome: 'Dra. Lívia Mendes' })

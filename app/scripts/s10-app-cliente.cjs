@@ -142,6 +142,25 @@ const { chromium } = require('playwright');
   ok(await ate(/Vai seguir com a rescisão/, 0), 'C2-02 simulado aprovado aparece no app com "vai seguir?"');
   if (await p.getByRole('button', { name: 'Sim, seguir' }).count()) { await p.getByRole('button', { name: 'Sim, seguir' }).click(); await espera(400); ok(await tem(/Rescisão: Carla/), 'C2-02 "seguir" abre a rescisão (C2-01)'); }
 
+  // Modo api, pelo lado do escritório: o que o cliente mandou, preencheu ou deu ciência deixa de esperar por ele (BE-SYNC).
+  if (process.env.URL_API) {
+    const pedir = (rota, corpo, token) => fetch(process.env.URL_API + rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}`, 'idempotency-key': crypto.randomUUID() } : {}) }, body: JSON.stringify(corpo) }).then((r) => r.json());
+    const { token } = await pedir('/v1/auth/demonstracao', { escritorio_id: 'esc-andrade', usuario_id: 'u1' });
+    const statusNoEscritorio = async (tarefa_id) => { const r = await pedir('/v1/ferramentas/tarefa.obter', { tarefa_id }, token); return JSON.stringify(r).match(/"status":"(\w+)"/)?.[1] ?? JSON.stringify(r); };
+    const chega = async (id) => { let st; for (let i = 0; i < 20; i++) { st = await statusNoEscritorio(id); if (st !== 'aguardando_cliente') break; await espera(300); } return st; };
+    ok((await chega('t16')) === 'em_andamento', 'documento recebido: a tarefa anda no escritório');
+    const nova = async (id, atividade_id, setor_id, titulo) => { await pedir('/v1/ferramentas/tarefa.criar', { id, atividade_id, setor_id, titulo, cliente_id: 'c2', status: 'aguardando_cliente' }, token); return statusNoEscritorio(id); };
+    ok((await nova('tk-s10-form', 'DP-009', 'dp', 'Variáveis da folha de novembro')) === 'aguardando_cliente' && (await nova('tk-s10-ciencia', 'CTB-030', 'contabil', 'Ciência do balancete de setembro')) === 'aguardando_cliente', 'o escritório pede um formulário e uma ciência');
+    await ir('pendencias');
+    await p.getByRole('button', { name: 'Preencher', exact: true }).click({ timeout: 20000 });
+    await p.getByLabel(/Horas extras no mês/).fill('12'); await p.getByLabel(/Houve adiantamento/).selectOption('Não');
+    await dlg().getByRole('button', { name: /Enviar/ }).click();
+    ok((await chega('tk-s10-form')) === 'em_andamento', 'formulário preenchido: a tarefa anda no escritório');
+    await p.getByRole('button', { name: 'Ler e dar ciência' }).click(); await p.getByRole('button', { name: 'Li e estou ciente' }).click();
+    ok((await chega('tk-s10-ciencia')) === 'em_andamento', 'ciência dada: a tarefa anda no escritório');
+    ok((await p.getByRole('alert').count()) === 0, 'e nenhum aviso de recusa aparece para quem respondeu');
+  }
+
   // Modo api: o servidor recusa o que a pessoa escreveu, e ela fica sabendo (BE-SYNC).
   if (process.env.URL_API) {
     const recusada = 'Mensagem que o servidor recusa ' + Date.now().toString(36);

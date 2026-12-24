@@ -73,7 +73,9 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
       // Na linha dele, a ligação que já estava lá não é escolha de quem chama.
       if (dele && antes && canonizar(antes[coluna] ?? null) === canonizar((linha as Linha | null)?.[coluna] ?? null)) continue
       for (const v of valores) {
-        const [r] = await tx`select cliente_id from ${tx(alvo)} where id = ${v}`
+        const [gravado] = await tx`select cliente_id from ${tx(alvo)} where id = ${v}`
+        // O que nasce no mesmo pedido (a conversa, com a primeira mensagem dela) ainda não está no banco, e passa por esta mesma conferência.
+        const r = gravado ?? (escritas.find((e) => e.tabela === alvo && e.id === v)?.linha as Linha | undefined)
         if (!r || r.cliente_id !== meu) recusar(`${tabela}.${coluna}`)
         dele = true
       }
