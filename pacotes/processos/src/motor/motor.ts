@@ -346,6 +346,24 @@ function preparado(passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado): str
 /** O pedido guardado no cartão (argumentos e hash) ainda é o que a execução preparou? */
 const comoPreparado = (c: { argumentos?: unknown; argumentos_hash?: unknown }, original: string | null) => original !== null && c.argumentos_hash === original && hashDe(c.argumentos) === original
 
+/** O que a pessoa lê num cartão de ato, e quem o pediu. Feito do estado da execução, e nunca de quem o gravou. */
+const oQueSeLe = (ex: LinhaExecucao, passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado, ordem: number, modulo: string) => ({
+  ferramenta: passo.ferramenta,
+  resumo_humano: passo.resumo(s),
+  pedido_por_tipo: ex.ator_tipo === 'pessoa' ? 'usuario' : ex.ator_tipo,
+  pedido_por_id: ex.ator_id,
+  tipo: 'aprovacao',
+  opcoes: null,
+  extras: { ...deQuem(ex), passo: passo.nome, ordem, cartoes: passo.cartoes?.(s) ?? [], edicao: edicaoDoPasso(passo), modulo },
+})
+type Leitura = ReturnType<typeof oQueSeLe>
+/** O cartão gravado mostra exatamente isto? Um campo a mais na prévia também conta: a tela o mostraria. */
+const mostra = (c: Record<string, unknown>, l: Leitura) => {
+  const comoNoBanco = (v: object) => hashDe(JSON.parse(JSON.stringify(v)))
+  return comoNoBanco(Object.fromEntries(Object.keys(l).map((k) => [k, c[k] ?? null]))) === comoNoBanco(Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v ?? null])))
+}
+const O_CARTAO_MUDOU = 'O cartão mudou depois que foi criado: o que está escrito nele não é mais o que este pedido faz. Recuse e peça de novo.'
+
 /** Campo a campo, o que a pessoa mudou. Null quando nada mudou. */
 function diferencas(de: Record<string, unknown>, para: Record<string, unknown>): Record<string, { de: unknown; para: unknown }> | null {
   const campos = [...new Set([...Object.keys(de), ...Object.keys(para)])].filter((k) => hashDe(de[k] ?? null) !== hashDe(para[k] ?? null))
@@ -952,17 +970,23 @@ export class Motor {
     }
     await this.exigirChaveLivre(tx, ex, p, passo.nome, s, parsed.data as Record<string, unknown>)
     this.exigirPrazo(p, passo.nome, s, parsed.data as Record<string, unknown>, 'este pedido não sairia, e nada foi enviado. Confira com o órgão o que ainda dá para fazer.')
+    await this.criarCartaoDoAto(tx, ex, passo, s, job, new Date(Date.now() + (passo.expira_horas ?? 48) * 3_600_000))
+  }
+
+  /** O cartão, o passo que espera por ele e a ligação da execução com ele nascem juntos, e só aqui. */
+  private async criarCartaoDoAto(tx: Tx, ex: LinhaExecucao, passo: Extract<Passo, { tipo: 'aprovacao' }>, s: Estado, job: Pick<JobPasso, 'ordem' | 'tentativa'>, expira: Date) {
+    const f = this.ferramenta(passo.ferramenta)
+    const ctx = await this.contextoDaExecucao(tx, ex)
+    const argumentos = passo.esquema.parse(passo.argumentos(s))
     const pode = await this.aprovadores(tx, ex, f)
     if (!pode.length) throw new ErroRegra('SEM_APROVADOR', 'Ninguém do setor pode aprovar este cartão.')
-    const horas = passo.expira_horas ?? 48
-    const expira = new Date(Date.now() + horas * 3_600_000)
-    const resumo = passo.resumo(s)
+    const l = oQueSeLe(ex, passo, s, job.ordem, f.modulo)
+    const resumo = l.resumo_humano
     const [c] = await tx`
       insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, usuario_dono_id, pode_aprovar,
         status, expira_em, execucao_id, argumentos_hash, tipo, opcoes, extras)
-      values (${ex.escritorio_id}, ${passo.ferramenta}, ${tx.json(parsed.data as never)}, ${resumo},
-        ${ex.ator_tipo === 'pessoa' ? 'usuario' : ex.ator_tipo}, ${ex.ator_id}, ${ex.responsavel_id}, ${pode}, 'pendente', ${expira}, ${ex.id},
-        ${hashDe(parsed.data)}, 'aprovacao', null, ${tx.json({ ...deQuem(ex), passo: passo.nome, ordem: job.ordem, cartoes: passo.cartoes?.(s) ?? [], edicao: edicaoDoPasso(passo), modulo: f.modulo } as never)})
+      values (${ex.escritorio_id}, ${l.ferramenta}, ${tx.json(argumentos as never)}, ${resumo}, ${l.pedido_por_tipo}, ${l.pedido_por_id}, ${ex.responsavel_id}, ${pode},
+        'pendente', ${expira}, ${ex.id}, ${hashDe(argumentos)}, ${l.tipo}, ${l.opcoes}, ${tx.json(l.extras as never)})
       returning id`
     await tx`insert into passo_execucao (escritorio_id, execucao_id, ordem, nome, tipo, tentativa, estado, saida)
              values (${ex.escritorio_id}, ${ex.id}, ${job.ordem}, ${passo.nome}, 'aprovacao', ${job.tentativa}, 'aguardando', ${tx.json({ cartao_id: c!.id } as never)})`
@@ -974,6 +998,56 @@ export class Motor {
     await this.acordarIntegrante(tx, ex, 'aguardando_cartao', { titulo: 'Cartão de aprovação criado', cartoes: passo.cartoes?.(s) ?? [], dados: { cartao_id: c!.id, resumo } })
     await enfileirar(this.d.boss, tx, FILAS.expirarCartao, { escritorio_id: ex.escritorio_id, cartao_id: c!.id }, { depois: expira })
     await enfileirar(this.d.boss, tx, FILAS.admitir, { escritorio_id: ex.escritorio_id })
+  }
+
+  /** O passo que espera o cartão guardou qual é o dele: outro cartão, ainda que ligado à execução, não é. */
+  private async oPassoEspera(tx: Tx, ex: LinhaExecucao, cartao_id: string) {
+    const [e] = await tx`select saida ->> 'cartao_id' as cartao_id from passo_execucao
+                         where execucao_id = ${ex.id} and ordem = ${ex.passo_atual} and tentativa = ${ex.tentativa_passo} and estado = 'aguardando'`
+    return e?.cartao_id === cartao_id
+  }
+
+  /**
+   * Quem publica uma versão nova pode mudar o texto de um cartão que já espera, e aprovar o texto antigo é
+   * recusado. Ao subir, o worker refaz esses: encerra o antigo e cria outro, com o texto de agora e o mesmo
+   * prazo. Só o que a própria execução preparou: com os argumentos trocados, o cartão fica para ser recusado.
+   */
+  async refazerCartoes(): Promise<number> {
+    let refeitos = 0
+    let depois = { escritorio_id: '', id: '' }
+    for (;;) {
+      const pagina = await comEscritorio(this.d.sql, '(nenhum)', (tx) => tx`select escritorio_id, id from heild_interno.cartoes_de_ato_pendentes(${depois.escritorio_id}, ${depois.id}, 200)`)
+      for (const c of pagina) {
+        const feito = await this.refazerCartao(c.escritorio_id as string, c.id as string).catch((erro: unknown) => {
+          // O cartão fica como está, e aprovar diz que ele mudou.
+          console.error('[motor] cartão não refeito', c.id, (erro as { codigo?: string }).codigo ?? (erro as Error)?.name)
+          return false
+        })
+        if (feito) refeitos++
+      }
+      if (pagina.length < 200) return refeitos
+      depois = pagina.at(-1) as unknown as typeof depois
+    }
+  }
+
+  private refazerCartao(escritorio_id: string, cartao_id: string): Promise<boolean> {
+    return comEscritorio(this.d.sql, escritorio_id, async (tx) => {
+      const [c] = await tx`select * from cartao_aprovacao where id = ${cartao_id} for update`
+      if (c?.status !== 'pendente' || !c.expira_em || new Date(c.expira_em) <= new Date()) return false
+      const ex = await this.travar(tx, c.execucao_id)
+      const p = ex && this.procedimentos.get(`${ex.procedimento_id}@${ex.versao}`)
+      const passo = p?.passos[ex!.passo_atual]
+      if (!ex || !p || passo?.tipo !== 'aprovacao' || ex.estado !== 'aguardando_cartao' || ex.cartao_id !== c.id || !(await this.oPassoEspera(tx, ex, c.id))) return false
+      const s = await this.estado(tx, ex, p)
+      if (!comoPreparado(c, preparado(passo, s)) || mostra(c, oQueSeLe(ex, passo, s, ex.passo_atual, this.ferramenta(passo.ferramenta).modulo))) return false
+      const motivo = 'O texto deste cartão mudou com a versão nova da Heild. O pedido é o mesmo, e outro cartão tomou o lugar deste.'
+      await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado', comentario = ${motivo} where id = ${c.id}`)
+      await this.registrarPassoFalho(tx, ex, ex.passo_atual, ex.tentativa_passo, passo, { cartao_id: c.id, decisao: 'refeito' })
+      const tentativa = await this.proximaTentativa(tx, ex.id, ex.passo_atual)
+      await tx`update execucao set cartao_id = null, tentativa_passo = ${tentativa} where id = ${ex.id}`
+      await this.criarCartaoDoAto(tx, ex, passo, s, { ordem: ex.passo_atual, tentativa }, new Date(c.expira_em))
+      return true
+    })
   }
 
   /**
@@ -1271,10 +1345,13 @@ export class Motor {
         await cancelar('Cartão de aprovação recusado.')
         return { estado: 'cancelada' as const }
       }
+      if (!(await this.oPassoEspera(tx, ex, c.id))) throw new ErroRegra('CARTAO_FORA_DE_HORA', 'A execução não está esperando este cartão.')
       let argumentos = c.argumentos as Record<string, unknown>
       let status = 'aprovado'
       // O que a pessoa leu tem de ser o que a execução preparou, também quando ela edita a partir dele.
       if (!comoPreparado(c, preparado(passo, s))) throw new ErroRegra('CARTAO_ALTERADO', 'O cartão não é mais o que a execução preparou: não executo. Recuse e peça de novo.')
+      // E o que está escrito nele tem de ser o que ele faz: no lote, o resumo é tudo o que se lê.
+      if (!mostra(c, oQueSeLe(ex, passo, s, ex.passo_atual, this.ferramenta(passo.ferramenta).modulo))) throw new ErroRegra('CARTAO_DESATUALIZADO', O_CARTAO_MUDOU)
       if (d.decisao === 'editar') {
         const fora = campoNaoEditavel(c.argumentos, d.argumentos_editados, passo.editaveis)
         if (fora !== null) throw new ErroRegra('CAMPO_NAO_EDITAVEL', `Quem aprova não muda ${fora || 'este pedido'} neste cartão: recuse e peça de novo.`, `argumentos_editados.${fora}`)
@@ -1866,6 +1943,8 @@ export class Motor {
     await b.work<{ escritorio_id: string }>(FILAS.admitir, { pollingIntervalSeconds: intervalo }, um((j) => this.admitir(j.escritorio_id)))
     await b.work<{ escritorio_id: string; cartao_id: string }>(FILAS.expirarCartao, { pollingIntervalSeconds: intervalo }, um((j) => this.expirarCartao(j)))
     await b.work<JobPasso>(FILAS.falha, { pollingIntervalSeconds: intervalo }, um((j) => this.marcarFalhaTecnica(j)))
+    // Sem esperar: o worker já atende enquanto confere os cartões que ficaram de antes.
+    void this.refazerCartoes().catch((erro: unknown) => console.error('[motor] cartões de antes não conferidos', (erro as { code?: string })?.code ?? (erro as Error)?.name))
   }
 
   estaTerminada = (e: EstadoExecucao) => TERMINAIS.includes(e)

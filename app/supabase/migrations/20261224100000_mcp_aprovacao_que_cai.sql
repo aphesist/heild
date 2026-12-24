@@ -277,3 +277,52 @@ alter table public.entrega_obrigacao alter column cartao_id drop not null;
 alter table public.entrega_obrigacao alter column aprovado_por drop not null;
 alter table public.entrega_obrigacao add constraint entrega_tem_autor
   check (atestada_por is not null or (hash_arquivo is not null and execucao_id is not null and cartao_id is not null and aprovado_por is not null));
+
+-- O cartão que a execução espera ------------------------------------------------------------------------
+-- Quem liga a execução a um cartão é o motor, ao criar o passo que espera por ele. O papel do worker grava
+-- nas três tabelas, então o banco segura a troca: a execução não larga um cartão pendente, só passa a esperar
+-- um cartão dela, pendente e citado pelo passo que espera, e esse passo não muda de cartão. O que a pessoa lê
+-- é refeito e comparado pela API ao aprovar (`decidirCartao`), que não depende destas regras.
+create or replace function public.execucao_liga_cartao() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.cartao_id is not distinct from old.cartao_id then return new; end if;
+    if exists (select 1 from public.cartao_aprovacao c where c.escritorio_id = old.escritorio_id and c.id = old.cartao_id and c.status = 'pendente') then
+      raise exception 'A execução % espera um cartão que ainda não foi decidido nem encerrado', old.id using errcode = '42501';
+    end if;
+  end if;
+  if new.cartao_id is null then return new; end if;
+  if not exists (
+    select 1 from public.cartao_aprovacao c
+    where c.escritorio_id = new.escritorio_id and c.id = new.cartao_id and c.execucao_id = new.id and c.status = 'pendente'
+      and (c.tipo <> 'aprovacao' or exists (
+        select 1 from public.passo_execucao p
+        where p.escritorio_id = new.escritorio_id and p.execucao_id = new.id and p.ordem = new.passo_atual and p.tentativa = new.tentativa_passo
+          and p.estado = 'aguardando' and p.saida ->> 'cartao_id' = c.id))) then
+    raise exception 'A execução % só espera o cartão que o passo dela criou', new.id using errcode = '42501';
+  end if;
+  return new;
+end $$;
+create trigger liga_cartao before insert or update of cartao_id on public.execucao for each row execute function public.execucao_liga_cartao();
+
+create or replace function public.passo_que_espera_nao_muda() returns trigger language plpgsql as $$
+begin
+  raise exception 'O passo % espera um cartão: o que ele espera não muda', old.id using errcode = '42501';
+end $$;
+create trigger espera_nao_muda before update on public.passo_execucao for each row
+  when (old.estado = 'aguardando' and (new.execucao_id is distinct from old.execucao_id or new.ordem is distinct from old.ordem or new.tentativa is distinct from old.tentativa
+        or (new.estado = 'aguardando' and new.saida is distinct from old.saida)))
+  execute function public.passo_que_espera_nao_muda();
+
+-- Os cartões de ato que esperam decisão, de todos os escritórios: o worker, ao subir, refaz o texto dos que
+-- mudaram com a versão nova. Só diz quais são; ler e refazer é dentro do escritório de cada um.
+create index cartao_de_ato_pendente on public.cartao_aprovacao (escritorio_id, id) where status = 'pendente' and tipo = 'aprovacao' and execucao_id is not null;
+create or replace function heild_interno.cartoes_de_ato_pendentes(p_escritorio text, p_id text, p_limite integer)
+returns table (escritorio_id text, id text)
+language sql stable security definer set search_path = public as $$
+  select c.escritorio_id, c.id from public.cartao_aprovacao c
+  where c.status = 'pendente' and c.tipo = 'aprovacao' and c.execucao_id is not null and (c.escritorio_id, c.id) > (p_escritorio, p_id)
+  order by c.escritorio_id, c.id limit p_limite
+$$;
+revoke all on function heild_interno.cartoes_de_ato_pendentes(text, text, integer) from public;
+grant execute on function heild_interno.cartoes_de_ato_pendentes(text, text, integer) to worker_executor;

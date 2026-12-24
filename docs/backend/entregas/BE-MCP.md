@@ -200,6 +200,7 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 - **Cartão pedido por uma pessoa** (`aprovacao.ts`): a BE-SYNC recusava todos por enquanto, até haver quem pediu gravado no cartão, a execução com o perfil de agora dessa pessoa e a recusa sem exigir quem execute. As três estão aqui, então a recusa provisória dela saiu: o cartão roda como quem pediu, só com a assinatura do servidor e a alçada, e quem pediu não decide. O teste dela passou a provar que a cópia de um cartão com o pedido trocado para uma pessoa não executa.
 - `servidor/src/executor/leitura.ts`: `ler` ganha o parâmetro opcional `recorte`.
 - `servidor/src/executor/assinatura.ts` e `servidor/test/cartao-assinatura.test.ts` (novos); ajustes em `servidor/test/aprovacao-executor.test.ts` e casos em `pacotes/processos/testes/{ecd,competencia}.test.ts`.
+- `pacotes/processos/testes/cartao-lido.test.ts` (novo): o cartão trocado pelo papel do worker, o texto refeito ao aprovar e os cartões que já esperavam.
 - `pacotes/integrantes/src/execucao.ts` (`aprenderComCartao` lê `argumentos_editados`), com o teste em `feedforward.test.ts`.
 - `app/src/nucleo/permissoes/regras-leitura.ts`: as sete tabelas `mcp_*` em `TABELAS_DO_SERVIDOR`, e `entrega_a_confirmar`.
 - `pacotes/cofre/src/cartao.ts`: as duas recusas (marca e prazo), combinadas com a BE-E4A; `pacotes/conectores/src/{contrato,estrutura,extensao,chamada}.ts`: `DADO_COMO_NAO_SAIDO`, `repetir_e_seguro` (e `comoOMotorTrata`, no lugar da constante) e a frase de onde responder; `pacotes/notas/src/conectores/nfe.ts`: a declaração na manifestação; `pacotes/integrantes/src/integrantes.ts`: a frase da ECD sem autor.
@@ -304,9 +305,9 @@ Todo o resto está fechado, até o dono declarar: a transmissão da ECD, Finance
 - **Campo que determina sobre quem ou sobre o quê o ato recai não se declara**, qualquer que seja o nome dele. A trava pelo nome pega id, CNPJ, CPF e chave; no motor ela é a única, porque lá o alvo não é recalculado como no executor. Período, exercício ou número de contrato que escolhem o registro também contam.
 - Declare só o que **tudo** o que vem depois lê do cartão: o ato, os avisos, a saída e o evento. E o que `revalidar` confere de novo, em toda decisão e antes do ato; ele enxerga a entrada, o editado e as saídas dos passos.
 - **Mudar `editaveis` pede versão nova do procedimento.** A execução em andamento é conferida com a lista de agora: uma edição já aprovada num campo que saiu da lista para em `CARTAO_ALTERADO`.
-- **Mudar a conta de `argumentos(s)` também pede versão nova.** O recalculado deixa de bater, as execuções que já esperam cartão travam, e só resta recusar. Isso inclui o texto de um resumo que entra nos argumentos, como o da triagem. O texto de `resumo()` que só aparece no cartão não trava nada.
+- **Mudar a conta de `argumentos(s)` também pede versão nova.** O recalculado deixa de bater, as execuções que já esperam cartão travam, e só resta recusar. Isso inclui o texto de um resumo que entra nos argumentos, como o da triagem. O texto de `resumo()` e de `cartoes()` não pede versão nova: ao subir, o worker refaz os cartões que já esperavam (veja "O cartão que se lê é o que se aprova").
 
-`argumentos(s)` do passo de aprovação é calculado de novo na decisão e antes do efeito. Precisa dar sempre o mesmo resultado para a mesma execução: sem relógio, sorteio nem leitura do que pode mudar. O que varia vai antes, para a saída de um passo, que fica gravada. Quem lê o que foi aprovado num cartão editado lê `argumentos_editados`; `argumentos` é o pedido.
+`argumentos(s)` do passo de aprovação é calculado de novo na decisão e antes do efeito; `resumo(s)` e `cartoes(s)`, na decisão. Precisam dar sempre o mesmo resultado para a mesma execução: sem relógio, sorteio nem leitura do que pode mudar. O que varia vai antes, para a saída de um passo, que fica gravada. Quem lê o que foi aprovado num cartão editado lê `argumentos_editados`; `argumentos` é o pedido.
 
 ### Terceira leitura (23/12/2026)
 
@@ -378,6 +379,14 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 - **Falha atrasada** só mexe na reserva da própria execução e na tentativa em andamento.
 - **`propor` e `pedirDeNovo`** conferem com `validarApenas`: a operação não grava nada ao se preparar.
 
+**O cartão que se lê é o que se aprova.** O motor conferia os argumentos do cartão de procedimento, e não o texto. Quem gravasse com o papel do worker podia inserir outro cartão da mesma execução, com os argumentos certos e o resumo "Só arquivar a guia, sem mandar nada.", e apontar a execução para ele. No lote, o resumo é tudo o que a pessoa lê.
+
+- **Ao aprovar, a API refaz o que o cartão mostra e compara:** o resumo, a prévia inteira (um campo a mais também conta), as opções, quem pediu e a ferramenta. Se difere, recusa com `CARTAO_DESATUALIZADO`: "O cartão mudou (…). Recuse e peça de novo." Vale também para editar e aprovar; recusar sempre dá. Argumentos trocados continuam em `CARTAO_ALTERADO`.
+- **O cartão tem de ser o do passo que espera.** Ele, o passo e a ligação com a execução nascem juntos, num lugar só do motor, e o passo guarda qual é o dele. Outro cartão, até uma cópia fiel, é recusado com `CARTAO_FORA_DE_HORA`.
+- **O banco segura a troca:** a execução não larga um cartão pendente, só passa a esperar um cartão dela, pendente e citado pelo passo que espera, e esse passo não muda de cartão nem de lugar.
+- **O que já esperava com o texto antigo é refeito quando o worker sobe:** o antigo é encerrado, com o motivo escrito nele, e outro toma o lugar, com o mesmo pedido, o mesmo prazo e o texto de agora. É no worker, e não na migração, porque o texto sai do código. Pedido com argumentos trocados não é refeito. Até o worker passar, aprovar diz que o cartão mudou.
+- **O que isto não fecha.** O motor grava com o mesmo papel, então quem o tiver ainda pode imitar um passo inteiro. Nesse caso a pessoa lê, no cartão, o que o ato vai fazer: é a comparação feita pela API que garante isso, e não o banco. Os cartões de orçamento, "não consegui" e escolha de responsável têm a trava do banco, mas o texto deles não é refeito; nenhum vale como aprovação de um ato.
+
 **A aprovação que cai** (migração `20261224100000_mcp_aprovacao_que_cai.sql`). O cofre lê só o cartão, e continua assim: nenhuma leitura nova foi aberta ao papel dele. Quem perde o acesso marca o próprio cartão.
 
 - **Na perda, na mesma transação.** Gatilhos do banco marcam `decisao_revogada_em` nas decisões daquela pessoa cujo ato ainda não saiu, quando ela perde a conta, o papel, o setor, o cliente da carteira ou uma liberação, quando ganha um bloqueio, quando o escritório passa a limitar por carteira e quando a assinatura perde o módulo. Encurtar um prazo conta como perda. Ganhar acesso não derruba nada, nem perder um de dois vínculos que dão o mesmo.
@@ -410,7 +419,7 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez: duas rodadas completas e a tela sobre o `backend` em `29cab56`, e mais uma rodada e a tela sobre o `d31b11f`, já com o CRM (#67). Todas verdes; os números são os da última. Antes do CRM, a API tinha 626 testes, o motor 135, os integrantes 79, e a tela 1140 checagens.
+Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez: duas rodadas completas e a tela sobre o `backend` em `29cab56`, mais uma rodada e a tela sobre o `d31b11f`, já com o CRM (#67), e outra rodada e a tela depois da conferência do texto do cartão. Todas verdes; os números são os da última. Antes do CRM, a API tinha 626 testes, o motor 135, os integrantes 79, e a tela 1140 checagens.
 
 | Suíte | Resultado sobre o `d31b11f` |
 |---|---|
@@ -418,14 +427,14 @@ Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por ve
 | API (`npm test`) | 662 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 136 passaram |
+| Motor (`npm run test:b2`) | 140 passaram |
 | Integrantes (`npm run test:b3`) | 214 passaram |
 | CRM (`npm run test:e6`) | 528 passaram |
 | Cofre, conectores e notas (`npm run test:e4a`) | 166, 96 e 156 passaram |
 | Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1159 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
-**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 93 no total (91 antes de juntar o CRM, e 2 da junção), incluídos os seis gatilhos do banco, a passada única, as respostas atrasadas do órgão e os dois avisos que a junção com o CRM pôs lado a lado. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
+**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 106 no total (91 antes de juntar o CRM, 2 da junção e 13 do cartão que se lê; as de antes não foram repetidas depois), incluídos os gatilhos do banco, a passada única, as respostas atrasadas do órgão e os dois avisos que a junção com o CRM pôs lado a lado. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
 
 **Espera ou corrida?** Os testes acordam a fila a cada 100 ms para terminar logo, e isso podia esconder uma corrida. O `ecd.test.ts` inteiro rodou sem o despertar (`HEILD_TESTE_SEM_DESPERTAR=1`), em cinco cópias ao mesmo tempo, com 12 processos ocupando os 4 núcleos (carga entre 10 e 14). Com a espera de 20 s, as cinco falharam, em 14 casos, todos da tabela das combinações e todos do mesmo jeito: o pedido ainda se preparava, em passos diferentes e sem erro, porque a fila sozinha olha de tempos em tempos. Com a espera de 60 s, dez de dez passaram. É só espera, não corrida: 60 s passou a ser o padrão dos testes do motor (`HEILD_TESTE_ESPERA_MS` muda).
 

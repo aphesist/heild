@@ -307,9 +307,6 @@ describe('CTB-ECD-TRANSMITIR', () => {
     try {
       for (const chegou of [true, false]) {
         const s = await semear(admin)
-        const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
-        const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
-        const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
         // A versão que aprovou aceitava editar o exercício; a que retoma, não. A lista muda depois da primeira tentativa de envio.
         const tentou = () => (chegou ? h.sped.envios > envios : h.sped.falharAntesDeEnviar === 0)
         const envios = h.sped.envios
@@ -317,6 +314,9 @@ describe('CTB-ECD-TRANSMITIR', () => {
         h.sped[chegou ? 'falharDepoisDeEnviar' : 'falharAntesDeEnviar'] = 1
         passo.revalidar = []
         Object.defineProperty(passo, 'editaveis', { configurable: true, get: () => (tentou() ? undefined : ['exercicio']) })
+        const { ctx, execucao_id } = await pedirEcd(s.esc, 'u-ana', await documentoEcd(admin, s))
+        const ex = await esperar(() => estado(s.esc, execucao_id), (e) => e.estado === 'aguardando_cartao')
+        const [c] = await admin`select argumentos from cartao_aprovacao where id = ${ex.cartao_id}`
         expect(await h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id: ex.cartao_id, decisao: 'editar', argumentos_editados: { ...c!.argumentos, exercicio: '2024' } })).toMatchObject({ resultado: 'ok' })
         const fim = await esperar(() => estado(s.esc, execucao_id), (e) => ['concluida', 'falhou'].includes(e.estado))
         expect(h.sped.consultas).toBe(consultas + 1)
