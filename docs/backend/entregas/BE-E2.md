@@ -444,6 +444,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 
 - A regra é uma só, `tipoIncerto` (`app/src/nucleo/permissoes/documentos.ts`), e a marca é `extras.tipo_confirmado`: `leitor`, `pessoa` ou vazio. Nenhuma escrita genérica a muda.
 - **Dois limiares.** O forte (seção 2.11) fecha o papel como de pessoal para a equipe sem DP. O fraco só vale para "confirmado pelo leitor": se o papel traz qualquer sinal de pessoa física ou de relação de trabalho (`leitura.sinal_de_pessoa`), o leitor não confirma sozinho. A equipe segue vendo o documento como antes, com o tipo que o leitor achou, e ele entra na triagem. O sinal é um CPF (`cpf`), duas ou mais pessoas com valor (`lista_de_pessoas`) ou uma palavra da lista (`vocabulario`: rescisão, acerto, verba, empregado, salário, férias, 13º, pró-labore, pensão, horas extras, ponto, afastamento, dispensa, admissão, contribuição sindical ou assistencial, e outras do mesmo grupo, em `pessoal.py`). A guia de tributo da empresa (DAS, DARF, GPS, FGTS) que cita empregados em bloco continua confirmada, se traz a empresa e nenhuma pessoa.
+- O leitor não confirma sozinho o que leu de uma imagem, nem o arquivo com texto que não se vê (`texto_oculto`): espera uma pessoa.
 - Confirma quem diz o tipo: `documento.classificar`, ou `documento.confirmar_origem` com `tipo`, por uma pessoa e depois da leitura. Mostrar ou enviar leva o documento só a quem vê folha.
 - Vale para varredura, envio pelo app e registro por uma pessoa. O de integrante e o de captura continuam fechados a todo o cliente até uma pessoa.
 - Quem enviou vê o próprio arquivo, e não o compartilha até o escritório dizer o que é.
@@ -479,7 +480,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | — | Achado pelo gerador nesta rodada: a linha perdida sozinha entre dois saldos deixava a prova de um lado valer para o outro, com a conta cruzando o zero | A linha perdida separa os trechos |
 | A3 | A janela antes da leitura não cobria o que uma pessoa registra | É o `naoLido` da seção 2.10, conferido caso a caso (tabela abaixo) |
 | A4, B1 | Palavra solta fechava extrato comum, e papel de pessoal com outro título ficava aberto | Regra por estrutura, medida nos dois sentidos (abaixo) |
-| B2 | Digitalização em tiras, imagem menor que a página e anotação passavam por página lida | As áreas das imagens se somam, e a partir de 10% da página ela conta como imagem. Anotação que não é link, janela nem campo entra em `faltou` como `anotacao`. Nos dois casos a captura espera uma pessoa |
+| B2 | Digitalização em tiras, imagem menor que a página e anotação passavam por página lida | As áreas das imagens se somam, e a partir de 10% da página ela conta como imagem. Anotação que não é link, janela nem campo entra em `faltou` como `anotacao`. Nos dois casos a captura espera uma pessoa. Ícone pequeno não entra na soma (seção 2.15) |
 | B3 | O nome do arquivo só era olhado por uma lista | Vale também o tipo que o nome dá (`regraDoDocumento({ tipo: tipoPeloNome(nome) })`), e o DP é avisado no registro |
 | B4 | Um integrante escondia quantos documentos quisesse, com um aviso para cada | No máximo 10 sugestões de outro cliente por cliente e por hora (`TETO_SUGESTOES_HORA`), num aviso só, que diz quantos são. A sugestão que uma pessoa recusou, por confirmar ou por mover, fica em `extras.sugestoes_recusadas` e não se repete. A de pessoal não tem teto, porque fecha para o lado seguro; no documento em que o DP já respondeu, ela é recusada |
 | B5 | Número do papel na continuação (`NF 1234`, `AG 0001`, `DOC 55`) tirava a prova da linha | Só é contado |
@@ -540,7 +541,7 @@ Dos 218 de pessoal, 19 fecham por `duvida`. Nenhum comum fecha.
 | 8 | Proposta comercial com "folha de pagamento até 10 funcionários" fechava como folha | "Até, para ou com N funcionários" é serviço oferecido, não título |
 | — | Achado nesta rodada: arquivo com nome de pessoal, enviado pelo app com outro tipo dito, era recusado com `NEGADO`, porque o aviso ao DP parecia registro de outra empresa | O aviso que a ferramenta dá à equipe passa. O envio entra fechado e o DP é avisado |
 
-**O extrato, medido nesta leitura:** nenhuma linha errada sem marca em 1,2 milhão de linhas. A medida não olhava quanto do extrato bom ia para conferência, e ali havia uma regressão: a tabela que vale é a da seção 2.14.
+**O extrato, medido nesta leitura:** nenhuma linha errada sem marca em 1,2 milhão de linhas. A medida não olhava quanto do extrato bom ia para conferência, e ali havia uma regressão: a tabela que vale é a da seção 2.15.
 
 **De pessoal, medido.** O conjunto da revisão (50 de pessoal, 50 comuns e os três do item 1) entrou como veio, em `conjunto_pessoal_5.json`:
 
@@ -570,7 +571,7 @@ Os outros quatro conjuntos seguem sem erro (218 de 218 e 247 de 247). Entraram a
 | — | Pedido da coordenação com o #88: `servico_avulso.autorizar` conferir o sócio | Autorizar e recusar são só do sócio, como na tela. O pedido ligado ao avulso começa no mesmo comando |
 | — | Achado nesta rodada: duas varreduras da mesma pasta ao mesmo tempo (a do relógio e a pedida por alguém) batiam na chave única, e uma das duas falhava. Aparecia como teste intermitente | A segunda espera a página da primeira |
 
-**Certas sem marca, por formato:** a tabela que vale é a da seção 2.14.
+**Certas sem marca, por formato:** a tabela que vale é a da seção 2.15.
 
 **Danos combinados, medido:** nenhum valor errado sem marca, nenhuma linha sumida sem aviso e nenhum saldo final errado em 3,2 milhões de linhas lidas, em texto nativo e em imagem, num sorteio que não foi usado para acertar a regra. Até três linhas por extrato levam de um a três danos cada: espaço no meio, letra no lugar de algarismo (parecida ou não), outro separador, sem o ponto, D/C colado, valor zerado. Os sorteios anteriores, usados para acertar, começaram em 121 erros por 62 mil linhas no `ef3be91b`. A linha enorme com dinheiro (mais de mil letras) sumia sem ser contada, e agora conta. O teste roda 4.800 extratos desses a cada vez.
 
@@ -604,14 +605,14 @@ A exceção vale para a guia de arrecadação, e não para a de autônomo ou de 
 
 | # | Achado | O que foi feito |
 | --- | --- | --- |
-| 1 | CPF escrito de outro jeito ainda deixava o papel de pessoal chegar ao login parcial | O CPF é achado por como se escreve: com ponto, traço, espaço, barra, quebra de linha, máscara, rótulo ao lado ou letra trocada pelo OCR. 45 escritas acham, e 24 números que não são CPF não seguram nada |
+| 1 | CPF escrito de outro jeito ainda deixava o papel de pessoal chegar ao login parcial | O CPF é achado por como se escreve: com ponto, traço, espaço, barra, quebra de linha, máscara, rótulo ao lado ou letra trocada pelo OCR. A leitura seguinte achou outras escritas: seção 2.15 |
 | 2 | O anexo do pedido de acesso aparecia a quem não é sócio, e outro login anexava nele | O documento ligado a uma tarefa herda o recorte da tarefa. Abaixo |
 | 3 | Texto de OCR passava por nativo quando a página era digitalizada em tiras, o texto tinha tinta transparente ou só recortava | Conta como OCR o texto que não se vê: transparente, invisível ou coberto, pela soma das imagens desenhadas depois dele |
-| 4 | Extrato bom ia para conferência por letra solta, nome cortado ou código com hífen ou barra | **Linha que a conta prova nunca é marcada.** Um teste próprio garante isso, com duas exceções declaradas abaixo |
-| 5 | Um só caractere estragado em texto nativo passava sem marca | Onde há saldo dos dois lados, a errada sem marca é zero, salvo o par que se compensa ao centavo. Extrato sem saldo sai com aviso. Medido abaixo |
+| 4 | Extrato bom ia para conferência por letra solta, nome cortado ou código com hífen ou barra | Num arquivo sem erro, a linha entre dois saldos que a conta prova nunca é marcada, com duas exceções declaradas abaixo. Havendo erro, a marca fica no intervalo entre os dois saldos que não fecham: seção 2.15 |
+| 5 | Um só caractere estragado em texto nativo passava sem marca | A linha só sai sem marca se a conta fecha com o valor e o sinal como foram lidos. Extrato sem saldo sai com aviso. Medido na seção 2.15 |
 | 6 | Autorizar o avulso apagava os itens que o escritório ainda esperava | Com item pendente, os itens e o status ficam como estavam, e a resposta traz `pedido_iniciado: false` |
 | 7 | `pedido.abrir` com qualquer anexo dava erro 500 | A tarefa é lida pela transação que acabou de criá-la. O mesmo valia para `pedido.confirmar_implicito` |
-| 8 | O cliente trocava a conversa ligada ao pedido, quando a do pedido estava num setor que ele não alcança | O cliente só grava `conversa_id` em pedido que ainda não tem conversa. A nova fica ligada pelo lado dela (`conversa.tarefa_id`), e as mensagens seguintes caem nela |
+| 8 | O cliente trocava a conversa ligada ao pedido, quando a do pedido estava num setor que ele não alcança | O cliente só grava `conversa_id` em pedido que ainda não tem conversa. A nova fica ligada pelo lado dela (`conversa.tarefa_id`), e as mensagens seguintes caem nela, ou na que a continua |
 | 9 | A guia que cita o tributo PIS perdia a isenção de guia da empresa | NIT ou PIS só diz que é de autônomo com o número da pessoa ao lado |
 | 10 | Desfeita a troca de cliente de um documento que só aparecia por "enviar ao cliente", o cliente ficava sem nenhuma versão; levadas as duas a outro cliente, a vigente primeiro, apareciam as duas | O que uma pessoa mostrou ou escondeu fica guardado por cliente e volta com o documento; quem escolhe a pasta na volta escolhe o que aparece. E a corrente se refaz pelo outro lado quando a anterior chega depois |
 | 11 | Um teste não caía sem a regra que dizia testar | Cai |
@@ -623,46 +624,94 @@ A exceção vale para a guia de arrecadação, e não para a de autônomo ou de 
 
 - Quem enviou o arquivo continua a vê-lo. Se deixou de ver a tarefa, recebe-o sem `tarefa_id`.
 - A versão nova de um anexo continua na tarefa. O documento que trocou de cliente não fica preso à tarefa do anterior.
-- **Consequência a decidir:** a guia do FGTS ligada a uma tarefa do Departamento Pessoal deixa de aparecer a quem só tem a área de guias. O sócio e quem tem a área de folha continuam a vê-la. Segue assim, como a coordenação escreveu. A alternativa é uma exceção para o documento que **a equipe** ligou e cujo tipo confirmado é guia.
+- **Consequência a decidir:** a guia do FGTS ligada a uma tarefa do Departamento Pessoal deixa de aparecer a quem só tem a área de guias. Continuam a vê-la o sócio e quem tem as **duas** áreas, guias e folha. Quem só tem a de folha não a via antes e não a vê agora (`NAO_ENCONTRADO`): a área do documento é guias. A coordenação decidiu (24/12) uma exceção, que vem no PR seguinte: a guia que **a equipe** ligou à tarefa e cujo tipo **uma pessoa da equipe** confirmou aparece ao login de guias. Se o papel traz sinal de uma pessoa, a confirmação pede um ato próprio, gravado.
 
 A tarefa interna, que o cliente não recebe na lista dele, não esconde o documento: vale o setor. Se escondesse, a entrega feita a partir de uma tarefa da equipe não chegaria a ninguém.
 
-**Certas sem marca, por formato** (40 meses em cada casa, com nomes cortados e códigos com hífen e barra; em por cento, nenhuma errada). A coluna diz o que vem no fim da descrição; a primeira junta nada, documento, código, conta e data:
+## 2.15. Décima terceira leitura: achado → o que foi feito
 
-| Onde está o saldo | Valor | Nada ou número comum | `LOJA 12` | Nome cortado | Letra solta | Código com hífen | Código com barra |
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| 1 | Linha do extrato com o sinal errado, antes marcada, saía sem marca | Só se cala a linha quando a conta fecha com o valor e o sinal como foram lidos. "Fecharia se o sinal fosse outro" não prova nada. `sinal_contraditorio` e a linha antes do primeiro saldo nunca são caladas pela conta. Medido abaixo |
+| 2 | CPF colado a letras, com letra de OCR, com o zero comido ou só com o final chegava ao login só de guias | As 22 escritas novas são achadas. Só se apaga o CNPJ de dígito verificador válido, e sem rótulo o número com letra de OCR vale como CPF quando o dígito fecha |
+| 3 | Texto que não se vê, sem imagem por cima, entrava como dado (modo invisível, branco sobre branco, opacidade 0, tinta muito clara, letra minúscula) | Cada página é desenhada com e sem o texto. O que não aparece sai do texto lido, vai para `faltou` como `texto_oculto` com um aviso, e só serve para fechar o acesso: um CPF escondido ainda segura o papel |
+| 4 | Guia lida por OCR era confirmada sozinha, e o valor saía sem marca | O valor de OCR sai com `valor_conferir: leitura_incerta`, e o tipo espera uma pessoa |
+| 5 | Página com metade em imagem perdia lançamentos sem dizer | `extrato.parte_em_imagem` e o aviso "Parte da página é imagem: podem faltar lançamentos". Se a imagem passa da última linha escrita, o saldo final sai nulo |
+| 6 | PDF do banco com muitos ícones pequenos virava digitalização | Imagem pequena não cobre texto e não conta na soma |
+| 7 | A mensagem para uma conversa já transferida ficava na antiga | `conversa.escrever_no_app` percorre a cadeia e grava na que continua. Se ela foi para um setor que a pessoa não alcança, a mensagem abre outra no setor de antes, e a transferida não muda |
+| 8 | A conversa do setor era reaproveitada sem conferir a pessoa | O predicado leva `pessoa_id` |
+| 9 | Teste "a classe: em qualquer tarefa…" falhou uma vez | A espera contava um e-mail que não era da pergunta. Agora espera só os dela |
+| 10 | Este documento dizia que quem tem folha continuava a ver a guia de FGTS ligada ao DP, e que a linha provada nunca é marcada | Corrigido na seção 2.14 |
+
+**A medida do extrato.** O script está no repositório. Ele sorteia o extrato a partir de um razão conhecido, estraga, lê e compara:
+
+```
+cd trabalhadores/documentos
+python3 testes/medir_extrato.py --extratos 2000 --semente 7000000 --mostrar 5
+```
+
+Os quadros são desse comando: 416 mil extratos e 7,1 milhões de linhas, com sementes que não serviram para acertar a regra. São 24 mil extratos em cada casa das três primeiras colunas (seis formatos de saldo e valor, com o lado do saldo em D/C ou só o menos) e 4 mil na última. O script imprime cada formato em separado.
+
+**Valores errados sem marca** (linhas):
+
+| Estrago, um por extrato | Com saldo anterior | Sem saldo anterior, entre dois saldos | Sem saldo anterior, antes do primeiro ou depois do último | Sem saldo nenhum |
+| --- | --- | --- | --- | --- |
+| Sem estrago | 0 | 0 | 0 | 0 |
+| Sinal invertido | 0 | 0 | 1.570 | 1.413 |
+| Um algarismo por outro no valor | 0 | 0 | 3.308 | 2.881 |
+| Um algarismo por outro num saldo | 0 | 0 | 0 | 0 |
+| Letra, símbolo ou espaço no valor | 0 | 0 | 203 | 197 |
+| Linha comida | 0 | 0 | 0 | 0 |
+| Linha dobrada | 0 | 0 | 2.292 | 3.024 |
+| Dois desses no mesmo arquivo | 24 | 15 | 2.232 | 2.473 |
+
+**Certas que foram marcadas** (por cento das certas do arquivo; do melhor ao pior formato):
+
+| Estrago, um por extrato | No dia do estrago, com saldo anterior | No resto do extrato, com saldo anterior | No resto, sem saldo anterior, D/C | No resto, sem saldo anterior, só o menos |
+| --- | --- | --- | --- | --- |
+| Sem estrago | 0,0 | 0,0 a 0,2 | 0,0 | 2,9 a 8,4 |
+| Sinal invertido | 0,0 a 18,5 | 0,0 a 0,9 | 0,0 a 1,0 | 2,3 a 7,1 |
+| Um algarismo por outro no valor | 0,0 a 18,5 | 0,0 a 0,1 | 0,0 a 0,8 | 2,4 a 6,3 |
+| Um algarismo por outro num saldo | 10,7 a 27,1 | 0,0 | 0,0 | 1,4 a 3,5 |
+| Letra, símbolo ou espaço no valor | 3,0 a 18,9 | 0,0 a 4,2 | 0,1 a 3,4 | 3,9 a 9,9 |
+| Linha comida | 3,7 a 18,3 | 0,0 a 5,3 | 0,9 a 4,1 | 4,2 a 10,8 |
+| Linha dobrada | 0,0 a 18,9 | 0,0 a 0,1 | 0,0 a 0,8 | 2,3 a 6,3 |
+| Dois desses no mesmo arquivo | 6,0 a 32,5 | 0,0 a 2,3 | 0,5 a 2,1 | 2,6 a 6,2 |
+
+O que os quadros dizem:
+
+- **Entre dois saldos, com um só erro no arquivo, nenhuma errada saiu sem marca.** No `b64a0f18`, a mesma medida com 3.600 extratos de sinal invertido dava 298, todas onde o saldo só traz o menos.
+- **A marca fica no dia do estrago.** Onde o valor traz D/C, o resto do extrato segue sem marca, salvo quando a linha some ou o valor se parte: aí o leitor não sabe onde o intervalo acaba, e marca até 5% das outras.
+- **Valor só com o menos e sem saldo anterior** é o formato em que sobra dúvida: de 3% a 8% das certas são marcadas sem erro nenhum no arquivo, e até 11% com erro.
+- **Sem saldo nenhum**, não há conta. O extrato sai com "não traz saldo: os valores não puderam ser conferidos pela conta", e o valor errado que tem cara de valor passa.
+
+**Limites da conta, declarados:**
+
+- **Dois erros que se anulam ao centavo passam**, no mesmo dia ou no valor e no saldo juntos. São as 24 e as 15 do quadro. Em 4 desses extratos não havia aviso nenhum, e em 11 o saldo final lido estava errado.
+- **Um saldo com um algarismo trocado pode fechar com a linha do outro lado.** É preciso que a diferença seja o dobro do valor da linha, que a linha venha sem sinal e que o arquivo não escreva menos em lugar nenhum. Não aconteceu nesta faixa. Em outra, do mesmo tamanho (semente 6.000.000), a mesma regra deixou 3 linhas: duas assim, e uma de sinal invertido em que a ordem contrária das linhas do dia também fecha. Duas saíram com aviso no extrato.
+- **Antes do primeiro saldo** e depois do último não há conta. O extrato diz quantos lançamentos ficaram de fora.
+
+**Certas sem marca, por formato, em arquivo sem erro** (40 meses em cada casa, com nomes cortados e códigos; em por cento). A coluna diz o que vem no fim da descrição:
+
+| Onde está o saldo | Valor | Nada | Número comum | `LOJA 12` | Nome cortado | Letra solta | Código com hífen ou barra |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Em cada linha ou no fim do dia, com saldo anterior | D/C ou só o menos | 100 | 100 | 100 | 100 | 100 | 100 |
-| Em cada linha, sem saldo anterior | D/C | 100 | 97 | 100 | 99 | 100 | 100 |
-| Em cada linha, sem saldo anterior | Só o menos | 98 | 97 | 98 | 98 | 98 | 98 |
-| No fim do dia, sem saldo anterior | D/C | 100 | 91 | 100 | 97 | 100 | 100 |
-| No fim do dia, sem saldo anterior | Só o menos | 96 | 91 | 96 | 94 | 96 | 96 |
-| Nenhum | D/C | 100 | 0 | 95 | 68 | 100 | 100 |
-| Nenhum | Só o menos | 52 | 0 | 52 | 37 | 52 | 52 |
+| Qualquer lugar, com saldo anterior | D/C ou só o menos | 100 | 100 | 100 | 100 | 100 | 100 |
+| Em cada linha, sem saldo anterior | D/C | 100 | 100 | 97 | 100 | 99 | 100 |
+| Em cada linha, sem saldo anterior | Só o menos | 98 | 98 | 97 | 98 | 98 | 98 |
+| No fim do dia, na linha, sem saldo anterior | D/C | 100 | 94 a 97 | 91 | 100 | 97 | 94 a 97 |
+| No fim do dia, na linha, sem saldo anterior | Só o menos | 96 | 93 a 94 | 91 | 96 | 94 | 93 a 94 |
+| No fim do dia, em linha própria, sem saldo anterior | D/C | 100 | 100 | 91 | 100 | 97 | 100 |
+| No fim do dia, em linha própria, sem saldo anterior | Só o menos | 96 | 96 | 91 | 96 | 94 | 96 |
+| Nenhum | D/C | 100 | 100 | 0 | 95 | 68 | 100 |
+| Nenhum | Só o menos | 52 | 52 | 0 | 52 | 37 | 52 |
 
-No `f669a64d`, o saldo no fim do dia com o valor só com o menos ficava entre 6 e 68. "No fim do dia" vale para o saldo na última linha do dia e para o saldo em linha própria: os dois deram o mesmo.
+"Número comum" é documento, código, conta ou data. As casas de 93 a 97 eram 96 a 100 na leitura anterior: é o preço de não calar a linha antes do primeiro saldo.
 
-**As duas exceções da regra "o que a conta prova não se marca".** A linha com expressão fechada que diz o contrário do sinal (`sinal_contraditorio`) e a de data incerta (`data_incerta`): a conta prova o valor, e não a data nem a palavra.
+**As duas exceções da regra "o que a conta prova não se marca", em arquivo sem erro.** A linha com expressão fechada que diz o contrário do sinal (`sinal_contraditorio`) e a de data incerta (`data_incerta`): a conta prova o valor, e não a data nem a palavra.
 
-**Um caractere estragado, em texto nativo.** Valores errados sem marca, em 160 mil linhas por formato, com sementes que não serviram para acertar a regra:
+**O que a marca garante, para o contador.** Num extrato que traz os saldos, valor sem marca é valor com que a conta do banco fecha. **Dois erros de leitura que se anulam ao centavo não são vistos pela conta.** Num extrato sem saldo, a falta de marca só diz que o leitor não viu nada de estranho: confira o total antes de importar.
 
-| Onde está o saldo | Valor | Com saldo anterior | Sem saldo anterior |
-| --- | --- | --- | --- |
-| Em cada linha | D/C | 0 | 14 |
-| Em cada linha | Só o menos | 0 | 7 |
-| No fim do dia, na linha | D/C | 0 | 32 |
-| No fim do dia, na linha | Só o menos | 0 | 17 |
-| No fim do dia, em linha própria | D/C | 4 | 39 |
-| No fim do dia, em linha própria | Só o menos | 0 | 19 |
-| Nenhum | D/C | não há | 432 |
-| Nenhum | Só o menos | não há | 191 |
-
-Nenhuma linha sumiu e nenhum saldo final saiu errado. No `f669a64d` havia erradas em formatos com saldo: era defeito, e foi corrigido. O que sobra:
-
-**O que a marca garante, para o contador.** Valor sem marca, num extrato que traz os saldos, é valor com que a conta do banco fecha. **Dois erros de leitura no mesmo dia que se anulam ao centavo não são vistos pela conta.** Num extrato sem saldo, a falta de marca só diz que o leitor não viu nada de estranho: confira o total antes de importar.
-
-- **As 4** são dois pares de lançamentos do mesmo dia em que um erro compensa o outro ao centavo: a conta fecha, e não há como saber.
-- **Sem saldo anterior**, as erradas estão antes do primeiro saldo do arquivo, onde não há conta. O extrato sai com o aviso de quantos lançamentos ficaram fora dos saldos. Em 17 mil extratos por formato, 6 não tinham o aviso, por erros que se compensam ao centavo.
-- **Sem saldo nenhum**, a dúvida é mais dura e o extrato sai com "não traz saldo: os valores não puderam ser conferidos pela conta". Ainda assim passam cerca de 3 em mil linhas com D/C e pouco mais de 1 em mil sem ele. Está nas condições do piloto.
+**Limite antigo, agora escrito.** Página em paisagem (girada 90 ou 270 graus) tem o texto lido sem as quebras de linha: o extrato sai com zero lançamentos e com aviso.
 
 ## 3. Como rodar
 
@@ -682,9 +731,9 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 255 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 262 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.561 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.833 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 No CI, os três últimos rodam no trabalho `leitor`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `crm`, `conectores` e `leitor`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
@@ -789,17 +838,17 @@ Escritas com `Idempotency-Key`. O `sincronizar` continua trazendo `documento`, j
 | Pedidos | `pedido.abrir`, `.listar`, `.cancelar`, `.confirmar_implicito` |
 | Acesso de outra pessoa, pedido pelo cliente | `pedido.abrir` com `acesso_novo` (`nome`, `email`, `papel`) ou `acesso_retirar` (`nome`, `motivo`). Só o sócio pede, e só ele vê o pedido: o colega pode ser o assunto. O título não diz de quem é, o acesso só muda quando a equipe usa `conta_cliente.*`, e esse pedido não tem conversa. O anexo dele também só aparece ao sócio e a quem o enviou |
 | Serviço avulso | `servico_avulso.autorizar {valor_centavos}` e `servico_avulso.recusar {motivo?}`: só o sócio, como na tela; o financeiro vê a proposta e não decide. Autorizado, o pedido ligado a ele (`tarefa_id`) começa no mesmo comando, se ninguém o começou e o escritório não espera nenhum item (`pedido_iniciado`): a tela não chama `tarefa.iniciar`. Recusado, encerra-se; o escritório propõe de novo |
-| Conversa | `conversa.escrever_no_app {corpo, envios}` com **um** destino: `conversa_id` (continua essa), `pedido_id` (a do pedido) ou `setor` (a da própria pessoa no app com esse setor: abre na primeira vez e reusa depois, também a encerrada, que reabre). Sem destino, vale o Atendimento. **Na conversa de WhatsApp ou de e-mail (`canal_resposta_atual`), não mostre o campo de escrever:** diga por onde responder e ofereça "Escrever pelo app", que chama com o `setor` dela |
+| Conversa | `conversa.escrever_no_app {corpo, envios}` com **um** destino: `conversa_id` (continua essa; se a equipe a transferiu, a mensagem vai para a que a continua, e a resposta traz o `conversa_id` em que ela ficou: passe a mostrar essa), `pedido_id` (a do pedido) ou `setor` (a da própria pessoa no app com esse setor: abre na primeira vez e reusa depois, também a encerrada, que reabre). Sem destino, vale o Atendimento. **Na conversa de WhatsApp ou de e-mail (`canal_resposta_atual`), não mostre o campo de escrever:** diga por onde responder e ofereça "Escrever pelo app", que chama com o `setor` dela |
 | Conversa do pedido | `pedido.abrir` não abre conversa. A primeira mensagem com `pedido_id` a abre no setor do pedido e grava `conversa_id` na tarefa, que chega no `sincronizar`; as seguintes vão para ela. Se a conversa do pedido está num setor que a pessoa não alcança, a mensagem vai para outra, ligada ao mesmo pedido, e o `conversa_id` do pedido não muda: use o da resposta |
 | Guia paga | `guia.informar_pagamento` |
 | Aprovar pagamento (BPO). **Só na demonstração**: em produção responde `DEMONSTRACAO_DESLIGADA`, e a tela deve esconder a ação | `pagamento_lote.aprovar {lote_id, total_centavos, contas: [{conta_id, versao_linha}], removidos}` (com `VERSAO_DESATUALIZADA`, sincronize e mostre o lote de novo; `contas` e `removidos` juntos são o lote inteiro), `.recusar {lote_id, motivo}`, `pagamento.liberar {lote_id}`, `alcada.aceitar {alcada_id, decisao}`. **A tela precisa trocar** `bpo.lotes.*` e `bpo.alcadas.*` por estas quando a pessoa entra com login |
 | Confirmar o que o sistema supôs | `raiox.obter` (`a_confirmar`) com `raiox.decidir`; `documento.obter` (`pasta_sugerida`, `tipo_sugerido`) com `documento.classificar` ou `.mover`. De integrante vêm `tipo_sugerido`, `pasta_sugerida` e `cliente_sugerido`, com `sugerido_por`: aceitar é `documento.classificar` ou `.mover` por uma pessoa |
 | Cliente posto em dúvida por integrante, conversa religada ou mudança de pasta no armazenamento | `documento.obter` com `conferencia: 'cliente_mudou'` (o sugerido está em `conferencia_detalhe`; de integrante, também em `cliente_sugerido` e `sugestao_motivo`): `documento.confirmar_origem {cliente_id}` |
-| Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível. `espera`, em `documento.obter`, diz por que esperou: `paginas`, `pagina_sem_texto`, `pagina_de_imagem`, `formulario`, `texto_cortado`, `pessoal` ou `cnpj_de_outro` |
+| Capturado pela extensão e ainda sem dono confirmado | `documento.listar {conferencia: 'captura'}` traz os que esperam. `documento.confirmar_origem {cliente_id}` diz de quem é, e só então ele aparece ao cliente, se a pasta for visível. `espera`, em `documento.obter`, diz por que esperou: `paginas`, `pagina_sem_texto`, `pagina_de_imagem`, `formulario`, `anotacao`, `texto_cortado`, `texto_oculto`, `pessoal` ou `cnpj_de_outro` |
 | Documento que pode ser de pessoal | Só o DP e o Administrador o recebem, com `tipo_sugerido` `folha` ou `holerite`. `documento.classificar` com o tipo certo confirma ou dispensa |
 | Dizer que o documento é do escritório | `documento.marcar_do_escritorio {documento_id, do_escritorio: true}`, com uma confirmação que explique: ele poderá ser anexado à conversa de qualquer cliente |
-| Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira |
-| Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha`; em `descartadas`, `resumo`, `futuro`, `outra_conta`, `pagina` (cabeçalho e rodapé: não precisa mostrar) e `texto`. Com `saldo_final_centavos` nulo, diga que o saldo não foi lido. `sem_conta` diz quantos lançamentos ficaram fora dos saldos, e `avisos`, no próprio documento, traz as frases para a equipe: mostre-as antes de alguém confirmar a importação |
+| Valor lido do papel | `documento.obter`, em `campos.valor_conferir`: com motivo, mostre o valor como dúvida e peça que alguém confira. `leitura_incerta`: ele foi lido de uma imagem |
+| Extrato | `documento.obter` traz em `extrato` quantos lançamentos pedem conferência (`a_conferir`), o motivo em cada um (`conferir`) e as linhas que não entraram (`descartadas`). Mostre os três: um lançamento a conferir não deve virar baixa sozinho. Motivos novos: `outra_moeda` e `saldo_nao_fecha`; em `descartadas`, `resumo`, `futuro`, `outra_conta`, `pagina` (cabeçalho e rodapé: não precisa mostrar) e `texto`. Com `saldo_final_centavos` nulo, diga que o saldo não foi lido. Com `parte_em_imagem`, diga que podem faltar lançamentos. `sem_conta` diz quantos lançamentos ficaram fora dos saldos, e `avisos`, no próprio documento, traz as frases para a equipe: mostre-as antes de alguém confirmar a importação |
 | Zip do mês | `documento.baixar_mes` (`202` até ficar pronto) |
 | Compartilhar com terceiro | `documento.compartilhar` (a `url` vem na resposta), `.listar_links`, `.revogar_link`. A página `/compartilhado#<token>` chama `POST /v1/links/abrir` |
 | Trocar de empresa | `sessao.empresas` e `sessao.trocar_empresa`; com `renovar_sessao: true`, renove a sessão do Supabase |
@@ -949,7 +998,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 
 - **Papel de pessoal não reconhecido, dentro do escritório.** O cliente com acesso parcial não o vê (seção 2.10), mas o colega da equipe sem o setor DP vê. Fica assim, declarado, até a classificação por modelo dos integrantes somar à do leitor.
 - **Papel de pessoal tomado por outro tipo, no acesso parcial.** Com o limiar fraco, só chega sozinho o que não traz CPF, nem duas pessoas com valor, nem palavra de relação de trabalho. Quanto disso existe no arquivo de um escritório só se mede com papel de verdade.
-- **Extrato sem saldo.** Em texto nativo, com um caractere estragado, cerca de 3 em mil linhas saem erradas sem marca quando o arquivo não traz saldo nenhum, e até 1 em 4 mil quando falta só o saldo anterior (seção 2.14). O extrato sai com aviso, e a tela precisa mostrá-lo antes da importação. Onde há saldo dos dois lados, só passa o par de erros que se compensa ao centavo.
+- **Extrato sem saldo.** Se o arquivo não traz saldo nenhum, o valor que o banco ou a fonte trocou por outro com cara de valor passa sem marca, e o mesmo vale para as linhas de antes do primeiro saldo (seção 2.15). O extrato sai com aviso, e a tela precisa mostrá-lo antes da importação. Entre dois saldos, só passam os erros que fecham a conta, declarados na mesma seção.
 - **Confirmação em lote.** A equipe confirma de uma vez os extratos e os documentos comuns do mês que ficaram esperando, vendo o que o leitor achou em cada um. É o que torna aceitável o custo do limiar fraco (seção 2.13): 91 de cada 145 papéis comuns que o leitor confirmava passam a esperar, e mais da metade é extrato. Vale também para planilhas e documentos Word: o escritório que liga a pasta dele pela primeira vez teria de responder por eles um a um. É a entrega seguinte ao #68, e o piloto não começa sem ela. Na semente de exemplo **nenhum documento** fica nessa situação: dos 101, 99 são PDF, nenhum veio de uma varredura e não há planilha nem Word à vista do cliente. O número de um escritório de verdade só aparece na primeira varredura dele.
 
 **Fica para outra entrega:**
@@ -975,7 +1024,7 @@ No banco: aplicar a migração (cria a extensão `btree_gin`) e manter o gancho 
 | `servidor/src/executor/cartao.ts`, `cliente.ts` | Duas operações em `DECIDEM`; a lista do que o cliente grava, a devolução do que ele não recebeu e o aviso da ferramenta à equipe |
 | `servidor/test/regras-leitura.test.ts`, `sigilo-leitura.test.ts` | A lista fechada do cliente e o holerite; campo que ia nulo agora não vai |
 | `pacotes/integrantes/src/assistente.ts` | O Assistente não abre documento que a pessoa não lê |
-| `servidor/src/executor/executor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
+| `servidor/src/executor/executor.ts`, `banco-servidor.ts`, `sincronizar.ts`, `leitura.ts` | Chamada ao recorte; a conversa que continua uma transferida, lida por `conversa_anterior_id`; versão do acesso da pessoa do cliente e saída do documento que vira de pessoal; tabela interna fora da resposta; tabela sem a coluna `ordem` pode ser lida inteira; entrega de holerite só a quem o lê |
 | `servidor/src/executor/resumo-documento.ts` (novo) | O que o cartão diz do documento |
 | `servidor/src/executor/aprovacao.ts` | O comando do cartão aprovado passa pela mesma porta e pelas mesmas travas de um pedido direto |
 | `servidor/test/preparar.ts`, `banco-por-arquivo.ts` (novo), `vitest.config.ts`, `tsconfig.json`, `package.json` | Um banco por rodada, com nome sorteado, e um por arquivo de teste; o pacote novo |
