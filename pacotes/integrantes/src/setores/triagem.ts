@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { definirContrato, definirProcedimento, definirValidador, ErroRegra, type Estado, type Procedimento, type Tx } from '@heild/processos'
 import { resolverCom } from '../metas.ts'
 import { comQuemFala, NOME_DO_SETOR } from '../identificacao.ts'
+import { vaiPara } from '../escolha.ts'
+import { DestinatarioZ, falarAoCliente, paraQuemVai, type Destinatario } from '../saida-cliente.ts'
 
 /**
  * GES-TRIAR-REPASSAR v2 (integrada no PR #36). Continua carregada só para as execuções que começaram
@@ -130,6 +132,8 @@ interface Opcao { setor: SetorDestino; rotulo: string }
 
 interface Lida {
   conversa_id: string
+  /** A quem a pergunta vai. Falta na execução que leu a conversa antes de o cartão dizer. */
+  para?: Destinatario | null
   triagem: 'integrante' | 'menu_e_integrante'
   setor_entrada: SetorDestino
   cliente_id: string | null
@@ -350,6 +354,7 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
           const [ultima] = await tx`select autor_tipo, autor_id from mensagem where conversa_id = ${c.id} and direcao = 'saida' order by criado_em desc limit 1`
           return {
             conversa_id: c.id,
+            para: await paraQuemVai(tx, c.id),
             triagem,
             setor_entrada,
             cliente_id,
@@ -424,10 +429,13 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
         // Texto montado pelo sistema (modelo fixo, sem conteúdo do modelo de IA): sem revisor de risco.
         exigida: 'sempre',
         pular_se: (s) => !naoPergunta(s),
-        esquema: z.object({ conversa_id: z.string(), texto: z.string().min(1).max(1000) }).strict(),
+        esquema: z.object({ conversa_id: z.string(), texto: z.string().min(1).max(1000), para: DestinatarioZ.optional() }).strict(),
         editaveis: ['texto'],
-        argumentos: (s) => ({ conversa_id: s.entrada.conversa_id, texto: (s.saidas.decidir as Decisao).texto_pergunta! }),
-        resumo: (s) => `Perguntar ao cliente o assunto, para saber a qual setor repassar (pergunta ${(s.saidas.ler_conversa as Lida).perguntas_feitas + 1} de ${MAX_PERGUNTAS_AO_CLIENTE}).`,
+        argumentos: (s) => {
+          const { para } = s.saidas.ler_conversa as Lida
+          return { conversa_id: s.entrada.conversa_id, texto: (s.saidas.decidir as Decisao).texto_pergunta!, ...(para ? { para } : {}) }
+        },
+        resumo: (s) => `Perguntar ao cliente o assunto, para saber a qual setor repassar (pergunta ${(s.saidas.ler_conversa as Lida).perguntas_feitas + 1} de ${MAX_PERGUNTAS_AO_CLIENTE}).${vaiPara((s.saidas.ler_conversa as Lida).para)}`,
         cartoes: (s) => [{ tipo: 'aviso', titulo: 'Mensagem que vai ao cliente', texto: (s.saidas.decidir as Decisao).texto_pergunta! }],
       },
       {
@@ -437,13 +445,12 @@ export const gesTriarRepassarV2: Procedimento = definirProcedimento(
         aprovacao: 'aprovar_pergunta',
         pular_se: (s) => !naoPergunta(s),
         executar: async (s, { tx }) => {
-          const a = (s.saidas.aprovar_pergunta as { argumentos: { conversa_id: string; texto: string } }).argumentos
+          const { argumentos: a, decidido_por, cartao_id } = s.saidas.aprovar_pergunta as { argumentos: { conversa_id: string; texto: string; para?: Destinatario }; decidido_por?: string; cartao_id?: string }
+          const [aprovou] = decidido_por ? await tx`select id as usuario_id, nome from usuario where id = ${decidido_por}` : []
           const l = s.saidas.ler_conversa as Lida
           const d = s.saidas.decidir as Decisao
-          // A mensagem fica na conversa para o conector enviar (status de entrega vazio = a enviar).
-          await tx`insert into mensagem (escritorio_id, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, extras)
-                   values (${s.execucao.escritorio_id}, ${a.conversa_id}, 'saida', 'whatsapp', 'integrante', ${l.integrante.id}, ${a.texto},
-                   ${tx.json({ tipo: 'pergunta_triagem', opcoes: d.opcoes, execucao_id: s.execucao.id } as never)})`
+          const r = await falarAoCliente(tx, { escritorio_id: s.execucao.escritorio_id, conversa_id: a.conversa_id, quem: { tipo: 'integrante', nome: l.integrante.nome }, autor: { tipo: 'integrante', id: l.integrante.id }, corpo: a.texto, para: a.para ?? null, extras: { tipo: 'pergunta_triagem', opcoes: d.opcoes, execucao_id: s.execucao.id, ...(aprovou ? { aprovada_por: { ...aprovou, cartao_id } } : {}) } })
+          if (!r.enviada) return { dados: { numero: l.perguntas_feitas, opcoes: [], motivo: r.motivo }, texto_evento: `Triagem: a pergunta não foi enviada (${r.motivo})` }
           await tx`update conversa set status = 'aguardando_cliente', ultima_mensagem_em = now(),
                      etiquetas = (select array_agg(distinct e) from unnest(etiquetas || array['triagem_perguntou']) e)
                    where id = ${a.conversa_id}`

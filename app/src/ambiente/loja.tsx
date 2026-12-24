@@ -362,7 +362,9 @@ function aplicar(a: Acao): void {
         if (conversa) {
           const tela = (conversa.extras?.tela ?? {}) as Partial<ConversaCrm>
           const previa = a.item.tipo === 'mensagem' && a.item.texto ? `${a.item.autor ?? ''}${a.item.autor ? ': ' : ''}${a.item.texto}` : tela.previa
-          tx.gravar('conversa', { ...conversa, ultima_mensagem_em: agora(), atualizado_em: agora(), extras: { ...conversa.extras, tela: { ...tela, previa } } })
+          // O cliente que escreve encerra a espera por ele e reabre a encerrada (a mesma regra do servidor, `pacotes/crm/src/chegada.ts`).
+          const volta = a.item.tipo === 'mensagem' && a.item.de === 'cliente' && (conversa.status === 'aguardando_cliente' || conversa.status === 'resolvida')
+          tx.gravar('conversa', { ...conversa, ...(volta ? { status: conversa.responsavel_id ? ('em_atendimento' as const) : ('nova' as const) } : {}), ultima_mensagem_em: agora(), atualizado_em: agora(), extras: { ...conversa.extras, tela: { ...tela, previa } } })
         }
         if (a.item.tipo === 'mensagem' || a.item.tipo === 'nota')
           registrarEvento(tx, contextoAtual(), {

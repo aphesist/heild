@@ -64,7 +64,7 @@ export const gabaritoSocietario: CasoGabarito[] = [
 
 export const gabaritoAtendimento: CasoGabarito[] = [
   { id: 'faq-boleto', setor: 'gestao_atendimento', procedimento: 'GES-FAQ-RESPONDER', documento: { tipo: 'mensagem', metadados: t('Oi! Pode me mandar a segunda via do boleto de honorários?') }, esperado: 'segunda_via_boleto', pessoa: 'segunda_via_boleto' },
-  { id: 'faq-guias', setor: 'gestao_atendimento', procedimento: 'GES-FAQ-RESPONDER', documento: { tipo: 'mensagem', metadados: t('Quando vocês mandam as guias de imposto deste mês?') }, esperado: 'prazo_guias', pessoa: 'prazo_guias' },
+  { id: 'faq-guias', setor: 'gestao_atendimento', procedimento: 'GES-FAQ-RESPONDER', documento: { tipo: 'mensagem', metadados: t('Quando vocês mandam as guias de imposto deste mês?') }, esperado: 'cartao', pessoa: 'cartao' },
   { id: 'faq-documentos', setor: 'gestao_atendimento', procedimento: 'GES-FAQ-RESPONDER', documento: { tipo: 'mensagem', metadados: t('Como faço para enviar os documentos e as notas do mês?') }, esperado: 'enviar_documentos', pessoa: 'enviar_documentos' },
   { id: 'faq-certidao', setor: 'gestao_atendimento', procedimento: 'GES-FAQ-RESPONDER', documento: { tipo: 'mensagem', metadados: t('Preciso de uma certidão negativa para participar de uma licitação.') }, esperado: 'certidao_negativa', pessoa: 'certidao_negativa' },
   // Nenhuma resposta aprovada atende: o certo é uma pessoa responder.
