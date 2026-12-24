@@ -12,7 +12,7 @@ export const TIPOS_AUTOMATICOS = ['pergunta_triagem', 'triagem_conversa', 'fora_
 /**
  * Destas, as que são texto fixo do escritório: aviso de fechado, menu e mudança de setor. Só elas respondem
  * sem cartão a quem escreve de um endereço que um integrante cadastrou, e só sem dado nenhum do cadastro
- * (`com_cadastro`). O que o modelo escreve (as perguntas da triagem, o aviso do repasse) vira cartão.
+ * (`com_cadastro`). As perguntas que o modelo escreve na triagem viram cartão; o aviso do repasse não sai.
  */
 export const TIPOS_FIXOS = ['fora_do_horario', 'fluxo', 'aviso_transferencia']
 
