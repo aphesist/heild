@@ -30,6 +30,7 @@ export { repos, operacoesS08b, comoAtor, definirGeradorId, definirModoAprovacao,
 export { escritoriosDeExemplo, escritorioDeExemplo } from '@/nucleo/semente'
 export { configTimesheet, type ConfigTimesheet, type Parte } from '@/nucleo/repositorios/s06-timesheet'
 export { atividadeTs } from '@/dados/timesheet-catalogo'
+export { HOJE_TS } from '@/dados/timesheet-tempo'
 
 // 2. Novo do backend
 export * from './alcada'

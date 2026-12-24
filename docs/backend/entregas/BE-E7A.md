@@ -502,6 +502,22 @@ O que a BE-E7B (`custo_hora.apurar`, Financeiro) conta do Timesheet: a fotografi
   order by 1, 3, 4;
   ```
 
+## "Sem registro" em dobro e o relógio do dia passado (depois do #88)
+
+A BE-E6 viu o `s06-timesheet` parar no "Classificar". Duas causas, na derivação:
+
+| Causa | O que foi feito |
+|---|---|
+| O relógio: "dia passado" era comparado com o relógio do processo, e o dia da demonstração (18/11/2026) já passou. Bastava o relógio da derivação rodar no meio do roteiro | `hojeDoTimesheet` (`base.ts`): na demonstração o dia de referência é o `HOJE_TS` da tela; fora dela, o relógio. Vale na derivação (relógio, fechar, reconstruir) e na cobertura |
+| O item em dobro: os itens só se comparavam por `chave_derivacao`; o item da semente (sem chave) ou de outro tipo não era visto | O "sem registro" desconta o que outro item aberto já pergunta e o "sem registro" já respondido |
+| Garantia no banco | `20261224120000_e7a_sem_registro_uma_vez.sql`: restrição de exclusão (pessoa e intervalo) entre `buraco` e `sem_pista` abertos, adiada até o fim da transação. Antes, vence as repetidas já gravadas (fica a que não veio da derivação) |
+
+**Horas não dobravam:** a segunda confirmação do mesmo intervalo é recusada (o confirmado não se sobrepõe, regra e restrição). O dano era a pergunta repetida, o item que ficava aberto depois de respondido e, com `substituir`, a segunda resposta apagar a primeira.
+
+O banco só garante o par "sem registro" com "sem registro". O desconto contra os outros tipos (portal, artefato, sessão longa) é da derivação, sob a trava da pessoa: uma restrição ali recusaria o item que a própria pessoa cria por cima.
+
+Acréscimo fora da pasta: uma linha em `pacotes/dominio/src/index.ts` (exporta `HOJE_TS`). Teste: `servidor/test/timesheet-lacunas.test.ts`. Dois testes antigos montavam duas perguntas "sem registro" no mesmo horário (`timesheet-api` e `timesheet-travas-relogio`): a montagem mudou, as afirmações não. Nuvem: aplicar a migração nova no HEILD-BACKEND (não apliquei).
+
 ## Arquivos de fora da minha pasta (acréscimos)
 
 | Arquivo | Acréscimo |

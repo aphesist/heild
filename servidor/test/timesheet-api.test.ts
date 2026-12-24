@@ -327,9 +327,9 @@ describe('lançamento manual não conta em dobro', () => {
 describe('o que já foi confirmado não conta de novo', () => {
   const sessao = (id: string, setor: string, inicio: string, fim: string) =>
     banco()`insert into sessao_trabalho ${banco()({ escritorio_id: ESC, id, ator_tipo: 'pessoa', ator_id: 'u7', usuario_dono_id: 'u7', cliente_id: 'c3', setor_id: setor, atividade_id: 'FIS-010', rotulo: id, origem: 'plataforma', inicio, fim, confianca: 'estimada', pacote: 'contabil' } as never)}`
-  const item = (id: string, inicio: string, fim: string, sessaoRef: string | null = null) =>
+  const item = (id: string, inicio: string, fim: string, sessaoRef: string | null = null, tipo = 'buraco') =>
     banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, situacao, expira_em, sugestao, sessao_ref_id)
-      values (${ESC}, ${id}, 'u7', 'fiscal', ${inicio.slice(0, 10)}, ${inicio}, ${fim}, 'buraco', ${id}, 'teste', 'pendente', now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: id, minutos: 60 })}, ${sessaoRef})`
+      values (${ESC}, ${id}, 'u7', 'fiscal', ${inicio.slice(0, 10)}, ${inicio}, ${fim}, ${tipo}, ${id}, 'teste', 'pendente', now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: id, minutos: 60 })}, ${sessaoRef})`
   const parte = (inicio: string, fim: string, mais: Record<string, unknown> = {}) => ({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'Parte', inicio, fim, ...mais })
   const recusa = async (token: string, nome: string, corpo: Record<string, unknown>, trecho: string) => {
     const r = await ferramenta(app, token, nome, corpo)
@@ -372,7 +372,8 @@ describe('o que já foi confirmado não conta de novo', () => {
     await recusa(rafael, 'timesheet.confirmar', { item_id: 'ic-d3' }, 'já foi resolvido')
 
     await item('ic-d4', h('10', '07:00'), h('10', '08:00'))
-    await item('ic-d5', h('10', '07:30'), h('10', '08:30'))
+    // O banco não deixa duas perguntas "sem registro" no mesmo horário: a segunda é de portal.
+    await item('ic-d5', h('10', '07:30'), h('10', '08:30'), null, 'portal')
     const lote = await ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ['ic-d3', 'ic-d4', 'ic-d5'] })
     ok(lote)
     expect(lote.corpo.dados.confirmados).toEqual(['ic-d4'])

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, pacoteDe, primeiroDiaDerivavel, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, travarPessoa, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
+import { comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, hojeDoTimesheet, pacoteDe, primeiroDiaDerivavel, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, travarPessoa, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
 import { derivarTrechos, PORTAL_MINIMO_MS, subtrair, type Contexto, type Derivado, type Ponto, type Trecho } from './derivacao.ts'
 import { diaLocal, diasEntre, horaLocal, instante, somarDias, util } from './tempo.ts'
 
@@ -321,8 +321,19 @@ export function buracos(ocupados: { inicio: number; fim: number }[], dia: string
   return jornada.flatMap((j) => subtrair(j, ocupados)).filter((b) => b.fim - b.inicio >= BURACO_MS)
 }
 
+const aberto = (situacao: unknown) => situacao === 'pendente' || situacao === 'marcado'
+/** As perguntas sobre tempo sem nada: a mesma, respondida, não volta. */
+const deSemRegistro = (tipo: unknown) => tipo === 'buraco' || tipo === 'sem_pista'
+
+/** O trecho de que um item fala; sem fim (artefato), o tempo sugerido, como na confirmação. */
+function trechoDoItem(i: Record<string, unknown>) {
+  const inicio = Date.parse(String(i.inicio))
+  const minutos = Number((i.sugestao as { minutos?: number } | null)?.minutos ?? 15)
+  return { inicio, fim: i.fim ? Date.parse(String(i.fim)) : inicio + minutos * 60_000 }
+}
+
 async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dias: string[], derivado: Derivado, noPeriodo: (ms: number) => boolean, agora: number) {
-  const hoje = diaLocal(agora, e.fuso)
+  const hoje = hojeDoTimesheet(agora, e.fuso)
   const nomes = new Map<string, string>()
   const clientes = unicos([...derivado.portais.map((p) => p.cliente_id), ...derivado.longas.map((l) => l.cliente_id)])
   if (clientes.length) for (const c of await tx`select id, nome from cliente where id in ${tx(clientes)}`) nomes.set(String(c.id), String(c.nome))
@@ -366,6 +377,20 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     })
   }
 
+  const antigos = dias.length
+    ? await tx`select id, dia, inicio, fim, tipo, sugestao, chave_derivacao, situacao from item_confirmacao where usuario_id = ${usuarioId} and dia in ${tx(dias)} order by inicio for update`
+    : []
+  const porChave = new Map(antigos.filter((a) => a.chave_derivacao).map((a) => [String(a.chave_derivacao), a]))
+  // Um intervalo, uma pergunta: o "sem registro" não cobre o que outro item aberto já pergunta (de
+  // qualquer tipo, inclusive os que vão nascer agora), nem o "sem registro" que a pessoa já respondeu.
+  // Os buracos abertos da própria derivação ficam de fora: são recalculados aqui.
+  const jaPerguntado = [
+    ...antigos
+      .filter((a) => (aberto(a.situacao) ? !String(a.chave_derivacao ?? '').startsWith('buraco:') : deSemRegistro(a.tipo) && a.situacao !== 'expirado'))
+      .map(trechoDoItem),
+    ...novos.filter((n) => !porChave.has(n.chave)),
+  ]
+
   // Buracos: só de dia que já passou e em que houve alguma sessão.
   const passados = dias.filter((d) => d < hoje && util(d))
   if (passados.length) {
@@ -377,7 +402,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     const ocupados = linhas.map((l) => ({ inicio: Date.parse(String(l.inicio)), fim: Date.parse(String(l.fim)) }))
     for (const dia of passados) {
       if (!ocupados.some((o) => diaLocal(o.inicio, e.fuso) === dia)) continue
-      for (const b of buracos(ocupados, dia, e))
+      for (const b of buracos([...ocupados, ...jaPerguntado], dia, e))
         novos.push({
           dia,
           inicio: b.inicio,
@@ -392,18 +417,14 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     }
   }
 
-  const antigos = dias.length
-    ? await tx`select id, dia, chave_derivacao, situacao, fim from item_confirmacao where usuario_id = ${usuarioId} and dia in ${tx(dias)} order by inicio for update`
-    : []
-  const porChave = new Map(antigos.filter((a) => a.chave_derivacao).map((a) => [String(a.chave_derivacao), a]))
   const abertos = new Map<string, number>()
-  for (const a of antigos) if (a.situacao === 'pendente' || a.situacao === 'marcado') abertos.set(String(a.dia), (abertos.get(String(a.dia)) ?? 0) + 1)
+  for (const a of antigos) if (aberto(a.situacao)) abertos.set(String(a.dia), (abertos.get(String(a.dia)) ?? 0) + 1)
 
   let itens = 0
   let expirados = 0
   // Item derivado que deixou de fazer sentido (chegou o pulso atrasado) sai da lista.
   const vivas = new Set(novos.map((n) => n.chave))
-  const mortos = antigos.filter((a) => a.chave_derivacao && !vivas.has(String(a.chave_derivacao)) && (a.situacao === 'pendente' || a.situacao === 'marcado'))
+  const mortos = antigos.filter((a) => a.chave_derivacao && !vivas.has(String(a.chave_derivacao)) && aberto(a.situacao))
   if (mortos.length) {
     await tx`update item_confirmacao set situacao = 'expirado' where id in ${tx(mortos.map((m) => String(m.id)))}`
     for (const m of mortos) abertos.set(String(m.dia), (abertos.get(String(m.dia)) ?? 1) - 1)
@@ -415,7 +436,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
     const antigo = porChave.get(n.chave)
     const fim = new Date(n.fim).toISOString()
     if (antigo) {
-      if ((antigo.situacao === 'pendente' || antigo.situacao === 'marcado') && String(antigo.fim) !== fim)
+      if (aberto(antigo.situacao) && String(antigo.fim) !== fim)
         await tx`update item_confirmacao set fim = ${fim}, texto = ${n.texto}, sugestao = ${tx.json(n.sugestao as never)} where id = ${antigo.id}`
       continue
     }

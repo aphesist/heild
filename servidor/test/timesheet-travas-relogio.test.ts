@@ -212,8 +212,8 @@ describe('a marca do dia que não entra no commit', () => {
 
 describe('quem mexe em linhas de várias pessoas também trava a pessoa antes', () => {
   it('a limpeza do relógio, ao vencer itens', async () => {
-    for (const id of ['ic-vence-1', 'ic-vence-2'])
-      await banco()`insert into item_confirmacao ${banco()({ escritorio_id: ESC, id, usuario_id: 'u7', setor_id: 'fiscal', dia: DIA, inicio: h('06:00'), fim: h('06:10'), tipo: 'buraco', texto: 'Intervalo', pista: 'teste', situacao: 'pendente', expira_em: new Date(Date.now() - 60_000).toISOString() } as never)}`
+    for (const [id, de, ate] of [['ic-vence-1', '06:00', '06:10'], ['ic-vence-2', '06:10', '06:20']])
+      await banco()`insert into item_confirmacao ${banco()({ escritorio_id: ESC, id, usuario_id: 'u7', setor_id: 'fiscal', dia: DIA, inicio: h(de), fim: h(ate), tipo: 'buraco', texto: 'Intervalo', pista: 'teste', situacao: 'pendente', expira_em: new Date(Date.now() - 60_000).toISOString() } as never)}`
     const travar = (id: string) => (tx: Tx) => tx`select id from item_confirmacao where id = ${id} for update`
     const r = await comAPessoaEscrevendo('u7', travar('ic-vence-2'), travar('ic-vence-1'), () => comoSistema((tx) => limparTimesheet(tx)))
     expect(r.espera).toContain('pessoa')

@@ -29,6 +29,14 @@ export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
   }
 }
 
+/* ---------- o "hoje" das regras de dia passado ---------- */
+
+let hojeFixo: string | null = null
+/** Na demonstração o dia de referência é o mesmo da tela, e não o do relógio; `null` volta ao relógio. */
+export const fixarHoje = (dia: string | null) => void (hojeFixo = dia)
+/** Hoje, para decidir o que já passou: só o dia anterior a ele vira "sem registro". */
+export const hojeDoTimesheet = (agora: number, fuso: string) => hojeFixo ?? diaLocal(agora, fuso)
+
 /** O pulso cru some depois disto (05, 10.5): reconstruir antes daria outro resultado, só estimado. */
 export const RETENCAO_PULSO_DIAS = 90
 /** O primeiro dia cujos sinais ainda estão inteiros: antes dele não se deriva de novo. */
