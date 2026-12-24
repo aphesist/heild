@@ -856,22 +856,22 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, numa rodada só, sem falha, sobre a junção com o `backend` do #67 (CRM).
+Contra o Postgres local, numa rodada só, sem falha, no `d2f8a504`, que já traz o `backend` em `73a62b33` (#96).
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 23 de 23 scripts, 1292 checagens |
+| Tela, modo `api` | 23 de 23 scripts, 1330 checagens |
 | Tela, modo local | 17 de 17 scripts, 817 checagens |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 691 passaram, 2 pulados (precisam da nuvem) |
-| B2 / B3 | 59 / 214 |
+| Servidor | 760 passaram, 2 pulados (precisam da nuvem) |
+| B2 / B3 | 60 / 214 |
 | CRM (`test:e6`) | 528 |
 | MCP aberto (`test:mcp`) | 170 |
-| Cofre, conectores e notas (`test:e4a`) | 98, 90 e 154 |
-| Agente local (`test:e4b`) | 22 passaram, 1 pulado |
+| Cofre, conectores e notas (`test:e4a`) | 112, 90 e 158 |
+| Agente local (`test:e4b`) | 23 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80, s06b 24, s07 72, s08 51, s08a 76, s08b 63, s08c 37, s08d 69, s09 48, s09b 24, s10 52, `api-tela-ligada` 93, `fila-da-tela` 160, `troca-de-sessao` 126, `app-conta-do-cliente` 58, `identidade-da-sessao` 22 e `api-simulacao` 5. Typecheck, lint, `contratos:conferir`, `conferir:escrita` e as três regras de tela limpos.
+Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80, s06b 24, s07 72, s08 51, s08a 76, s08b 63, s08c 37, s08d 69, s09 48, s09b 24, s10 52, `api-tela-ligada` 93, `fila-da-tela` 160, `troca-de-sessao` 164, `app-conta-do-cliente` 58, `identidade-da-sessao` 22 e `api-simulacao` 5. Typecheck, lint, `contratos:conferir`, `conferir:escrita` e as três regras de tela limpos.
 
 **Repetições no modo `api`:** fumaça 10 em 10. As de `troca-de-sessao`, `fila-da-tela` e `identidade-da-sessao`, 20 vezes cada, estão no PR.
 
