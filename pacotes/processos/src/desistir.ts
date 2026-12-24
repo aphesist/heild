@@ -64,14 +64,14 @@ export async function desistirDaExecucaoParada(tx: Tx, eventos: Pick<PortaEvento
   return { evento_id, chaves }
 }
 
-/** Um aviso por ato, a quem o aprovou, se não foi a própria pessoa que desistiu. */
+/** Um aviso por ato, a quem o aprovou, se não foi a própria pessoa que desistiu. O aviso guarda o identificador do setor; a execução, o código. */
 async function avisarQuemAprovou(tx: Tx, ctx: ContextoExec, p: { execucao_id: string; cliente_id: string | null; setor: string; cartoes: string[]; texto: string }) {
   if (!p.cartoes.length) return
   const eu = ctx.ator.tipo === 'pessoa' ? ctx.ator.perfil.usuario_id : ''
   for (const c of await tx`select id, decidido_por, resumo_humano from cartao_aprovacao where id = any(${p.cartoes}) and decidido_por is not null and decidido_por <> ${eu} order by id`)
     await tx`
       insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, publicada_por_tipo, quando)
-      values (${ctx.escritorio_id}, ${`desistencia:${p.execucao_id}:${c.id as string}`}, 'usuario', ${[c.decidido_por as string]}, ${p.cliente_id}, ${p.setor}, 'sistema', 'alta', 'O que você aprovou não saiu',
+      values (${ctx.escritorio_id}, ${`desistencia:${p.execucao_id}:${c.id as string}`}, 'usuario', ${[c.decidido_por as string]}, ${p.cliente_id}, (select id from setor where codigo = ${p.setor} limit 1), 'sistema', 'alta', 'O que você aprovou não saiu',
         ${`${p.texto} O que estava aprovado: ${c.resumo_humano as string}`}, 'sistema', ${new Date().toISOString()})
       on conflict (escritorio_id, id) do nothing`
 }

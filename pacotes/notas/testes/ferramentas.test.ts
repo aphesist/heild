@@ -670,6 +670,24 @@ describe('manifestação conclusiva', () => {
     expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'falhou' })
   }, 90_000)
 
+  it('o cofre não conhece a chave de quem decidiu: nada chega à SEFAZ, e com a chave de volta a mesma decisão sai ao retomar', async () => {
+    const n = await comNota()
+    a.cofreConhece(false)
+    let x: Awaited<ReturnType<typeof aprovada>>
+    try {
+      x = await aprovada(n.id)
+      await x.em('falhou')
+      expect(envios()).toHaveLength(0)
+      expect((await x.ver()).erro).toMatchObject({ codigo: 'DA_CIENCIA' })
+    } finally {
+      a.cofreConhece(true)
+    }
+    await a.motor.retomar(s.admin, x.id)
+    await x.em('concluida')
+    expect([envios().length, m.eventos.size]).toEqual([1, 1])
+    expect(await a.sql`select id from cartao_aprovacao where execucao_id = ${x.id}`).toHaveLength(1)
+  }, 90_000)
+
   it('da que pode ter saído ninguém desiste', async () => {
     const { n, x } = await paradaSemSair('envio')
     expect(await linhaDoEnvio()).toMatchObject({ pode_ter_saido: true })
@@ -1032,7 +1050,7 @@ describe('Consulta CNPJ', () => {
   const CNPJ = '33683111000280'
   const cadastro = { ni: CNPJ, tipoEstabelecimento: '2', nomeEmpresarial: 'SERVICO DE TESTE', nomeFantasia: '', situacaoCadastral: { codigo: '2', data: '2004-05-22', motivo: '' }, naturezaJuridica: { codigo: '2011', descricao: 'Empresa Pública' }, dataAbertura: '1967-06-30', cnaePrincipal: { codigo: '6204000', descricao: 'Consultoria em TI' }, cnaeSecundarias: [], endereco: { tipoLogradouro: 'AVENIDA', logradouro: 'UM', numero: '1', complemento: '', cep: '70836900', bairro: 'ASA NORTE', municipio: { codigo: '9701', descricao: 'BRASILIA' }, uf: 'DF' }, correioEletronico: '', capitalSocial: 106100486250, porte: '05', socios: [{ tipoSocio: '2', cpf: '12345678901', nome: 'FULANA DE TESTE', qualificacao: '16', dataInclusao: '2020-01-02' }] }
   const comSerpro = async () => {
-    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
+    const d = await a.cofre.depositar(s.admin, { tipo: 'token_api', destino: 'serpro_cnpj', ambiente: 'producao', campos: { client_id: 'consumidor', client_secret: 'segredo-do-consumidor' } })
     await a.c.credenciais.vincular(s.admin, { credencial_id: d.id, servicos_autorizados: ['consultas'], termo_versao: 'v1' })
     await a.c.habilitar(s.admin, { conector: 'serpro_cnpj', ambiente: 'producao', aceita_termo: true })
   }

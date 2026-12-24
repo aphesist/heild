@@ -18,13 +18,13 @@ import { pedirHttps, type OpcoesRede } from './rede.ts'
 const Material = z.object({ chave_pem: z.string(), certificados_pem: z.array(z.string()).min(1) }).strict()
 const Segredo = z.discriminatedUnion('forma', [
   Material.extend({ forma: z.literal('certificado') }).strict(),
-  z.object({ forma: z.literal('campos'), campos: z.record(z.string(), z.string()), /** O que o fornecedor emitiu para esta conta. */ certificado: Material.optional() }).strict(),
+  z.object({ forma: z.literal('campos'), campos: z.record(z.string(), z.string()), /** O que o fornecedor emitiu para esta conta. */ certificado: Material.optional(), /** De que conta ela é. Fica aqui dentro porque a linha da conexão, a API e o worker escrevem. Sem ele, é de produção. */ ambiente: z.enum(['producao', 'teste']).optional() }).strict(),
 ])
 type Segredo = z.infer<typeof Segredo>
 
 export type Deposito =
   | { tipo: 'a1_cliente' | 'ecnpj_escritorio'; cliente_id?: string | null; pfx: Buffer; senha: string }
-  | { tipo: 'token_api' | 'oauth' | 'chave_nuvem'; destino: string; campos: Record<string, string>; valido_ate?: Date | null; /** O que o fornecedor emite para a conta, quando os pedidos dele exigem (Efí Pix, Inter). */ certificado?: ArquivoDoFornecedor }
+  | { tipo: 'token_api' | 'oauth' | 'chave_nuvem'; destino: string; campos: Record<string, string>; /** Obrigatório quando o conector tem ambiente de teste. */ ambiente?: Ambiente; valido_ate?: Date | null; /** O que o fornecedor emite para a conta, quando os pedidos dele exigem (Efí Pix, Inter). */ certificado?: ArquivoDoFornecedor }
 
 export interface OpcoesCofre {
   sql: Sql
@@ -55,6 +55,10 @@ const CABECALHO_DA_CONEXAO = new Set(['host', 'content-length', 'transfer-encodi
 /** Depois disto, o uso que começou e não fechou vira "sem desfecho" na trilha. */
 const SEM_DESFECHO_MS = 10 * 60_000
 const CABECALHO = /^[A-Za-z0-9-]{1,60}$/
+/** O relógio de quem emitiu pode estar adiantado: até aqui, "ainda não vale" é só diferença de relógio. */
+const FOLGA_DO_RELOGIO_MS = 60 * 60_000
+/** O token fica guardado no máximo isto, diga o fornecedor o que disser. */
+const TOKEN_ATE_S = 3_600
 const CAMPO = /^[a-z][a-z0-9_]{0,39}$/
 /** Quanto tempo depois do uso ainda se aceita a confirmação dele. */
 const CONFIRMAR_ATE_MS = 10 * 60_000
@@ -73,6 +77,8 @@ export class Cofre {
   private readonly agora: () => Date
   /** Token de OAuth em memória, pelo prazo que o fornecedor deu. */
   readonly #tokens = new Map<string, { token: string; ate: number }>()
+  /** O pedido de token em andamento: quem chega no meio espera por ele, em vez de pedir outro. */
+  readonly #pedindo = new Map<string, Promise<string>>()
 
   constructor(o: OpcoesCofre) {
     const erros = [...o.politicas].flatMap(([id, p]) => errosDaPolitica(id, p))
@@ -110,21 +116,24 @@ export class Cofre {
     if ('pfx' in d) {
       const r = await abrirPfx(d.pfx, d.senha)
       dados = r.dados
-      this.#emDia(dados.valido_ate)
+      this.#emDia(dados)
       if (this.#o.autoridades !== 'dispensada' && !cadeiaConfiavel(r.aberto.certificados_pem, this.#o.autoridades, this.agora())) throw new ErroCofre('CERTIFICADO_NAO_E_ICP', 'Este certificado não foi emitido por uma autoridade da ICP-Brasil. Envie o A1 que a certificadora entregou.')
       segredo = { forma: 'certificado', ...r.aberto }
     } else {
       for (const [k, v] of Object.entries(d.campos)) if (!CAMPO.test(k) || !v || v.length > 20_000) throw new ErroHeild('ENTRADA_INVALIDA', 'Um dos campos da credencial é inválido.', 'campos')
       const politica = this.#o.politicas.get(d.destino)
       if (!politica || !Object.values(politica.capacidades).some((c) => c.tipos.includes(d.tipo))) throw new ErroHeild('ENTRADA_INVALIDA', 'Este conector não usa esse tipo de credencial.', 'destino')
+      const temTeste = Boolean(politica.hosts_teste?.length)
+      if (temTeste && !d.ambiente) throw new ErroHeild('ENTRADA_INVALIDA', 'Diga se esta credencial é da conta de produção ou da de teste do fornecedor.', 'ambiente')
+      if (!temTeste && d.ambiente === 'teste') throw new ErroHeild('ENTRADA_INVALIDA', 'Este conector não tem ambiente de teste.', 'ambiente')
       const uso = certificadoDoFornecedor(politica, d.tipo)
       if (d.certificado && uso === 'nao_usa') throw new ErroHeild('ENTRADA_INVALIDA', 'Este conector não usa certificado.', 'certificado')
       if (!d.certificado && uso === 'exige') throw new ErroHeild('ENTRADA_INVALIDA', 'Este fornecedor só atende com o certificado que ele emite para a conta. Envie os dois juntos.', 'certificado')
-      segredo = { forma: 'campos', campos: d.campos }
+      segredo = { forma: 'campos', campos: d.campos, ambiente: d.ambiente ?? 'producao' }
       if (d.certificado) {
         const r = await abrirCertificadoDoFornecedor(d.certificado)
         doFornecedor = r.dados
-        this.#emDia(doFornecedor.valido_ate)
+        this.#emDia(doFornecedor)
         segredo.certificado = r.aberto
       }
     }
@@ -171,7 +180,7 @@ export class Cofre {
       return await comEscritorio(this.#o.sql_deposito, ctx.escritorio_id, async (tx) => {
         await this.#o.eventos.gravar(tx, ctx, {
           nome: 'credencial.receber', ferramenta: 'credencial.vincular', nivel: 'executar', resultado: 'ok', visivel: false, despachar: false, cliente_id, resultado_ref: id,
-          texto: `O cofre recebeu ${NOME_DO_TIPO[d.tipo]}${dados ? ` de ${dados.titular_nome}` : ''}`, argumentos_resumo: { credencial_id: id, tipo: d.tipo, valido_ate: linha.valido_ate?.toISOString() ?? null, ...(doFornecedor ? { com_certificado: true } : {}) },
+          texto: `O cofre recebeu ${NOME_DO_TIPO[d.tipo]}${dados ? ` de ${dados.titular_nome}` : ''}`, argumentos_resumo: { credencial_id: id, tipo: d.tipo, valido_ate: linha.valido_ate?.toISOString() ?? null, ...(doFornecedor ? { com_certificado: true } : {}), ...(segredo.forma === 'campos' ? { ambiente: segredo.ambiente } : {}) },
         })
         return publica({ ...linha, situacao: 'a_vincular', servicos_autorizados: [], termo_versao: null, compartilhada_com: [], versao: 1, outro_sistema: null, confirmada_em: null, ultimo_uso_em: null, usos: 0, apagar_em: null })
       })
@@ -181,7 +190,8 @@ export class Cofre {
     }
   }
 
-  #emDia(ate: Date) {
+  #emDia({ valido_de, valido_ate: ate }: { valido_de: Date; valido_ate: Date }) {
+    if (valido_de.getTime() > this.agora().getTime() + FOLGA_DO_RELOGIO_MS) throw new ErroHeild('ENTRADA_INVALIDA', `Este certificado só começa a valer em ${valido_de.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Envie o que vale hoje.`, 'certificado')
     if (!emDia(ate, this.agora())) throw new ErroCofre('CREDENCIAL_VENCIDA', `Este certificado venceu em ${ate.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Envie o novo.`)
   }
 
@@ -204,6 +214,8 @@ export class Cofre {
     }
     try {
       const segredo = await this.#abrir(p, aut.ref)
+      // Quem escreve a conexão não escolhe para onde vai a credencial: a de produção não sai para o endereço de teste.
+      if (segredo.forma === 'campos' && (segredo.ambiente ?? 'producao') !== aut.ambiente) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', `Esta credencial é da conta de ${segredo.ambiente === 'teste' ? 'teste' : 'produção'}, e a conexão está em ${aut.ambiente === 'teste' ? 'teste' : 'produção'}.`)
       const { resultado, status } = await this.#executar(p, segredo, aut)
       await this.fechar(p, quem, aut, 'ok', null, status)
       return resultado as ResultadoUso<U>
@@ -312,6 +324,8 @@ export class Cofre {
     }
     const { pedido, material, segredos } = await this.#montar(p, u.pedido, s, c)
     const r = await pedirHttps(pedido, material, this.#o.rede)
+    // O fornecedor não aceita mais o token: o próximo uso pede outro.
+    if (r.status === 401) this.#esquecer(p)
     return { resultado: limpar(r, segredos), status: r.status }
   }
 
@@ -334,7 +348,6 @@ export class Cofre {
       if (f.forma === 'mtls') material = certificado(s, f)
       else if (f.forma === 'bearer') cabecalhos.authorization = `Bearer ${ler(f.campo ?? 'token')}`
       else if (f.forma === 'cabecalho') {
-        if (!CABECALHO.test(f.nome)) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', 'O nome do cabeçalho é inválido.')
         cabecalhos[f.nome.toLowerCase()] = `${f.prefixo ?? ''}${ler(f.campo ?? 'token')}`
       } else if (f.forma === 'basic') cabecalhos.authorization = `Basic ${Buffer.from(`${ler(f.usuario ?? 'usuario')}:${ler(f.senha ?? 'senha')}`).toString('base64')}`
       else if (f.forma === 'parametro') {
@@ -354,12 +367,25 @@ export class Cofre {
     return { pedido: { ...base, url: url.toString(), cabecalhos, corpo }, material, segredos }
   }
 
+  /** Os tokens guardados desta credencial, em qualquer versão, deixam de valer. */
+  #esquecer(p: Pick<PedidoUso, 'escritorio_id' | 'credencial_id'>) {
+    const dela = `${p.escritorio_id}|${p.credencial_id}|`
+    for (const k of this.#tokens.keys()) if (k.startsWith(dela)) this.#tokens.delete(k)
+  }
+
   /** Troca de token de OAuth dentro do cofre. O token fica em memória, por credencial e versão. */
   async #token(p: PedidoUso, f: Extract<Autenticacao, { url_token: string }>, s: Segredo, c: Autorizado, segredos: string[]): Promise<string> {
     const escopo = f.forma === 'oauth2_cliente' ? (f.escopo ?? '') : ''
     const chave = [p.escritorio_id, p.credencial_id, c.versao, f.forma, f.url_token, escopo].join('|')
     const guardado = this.#tokens.get(chave)
     if (guardado && guardado.ate > this.agora().getTime()) return guardado.token
+    const emCurso = this.#pedindo.get(chave) ?? this.#pedirToken(p, f, s, c, chave, segredos).finally(() => this.#pedindo.delete(chave))
+    this.#pedindo.set(chave, emCurso)
+    return emCurso
+  }
+
+  async #pedirToken(p: PedidoUso, f: Extract<Autenticacao, { url_token: string }>, s: Segredo, c: Autorizado, chave: string, segredos: string[]): Promise<string> {
+    const escopo = f.forma === 'oauth2_cliente' ? (f.escopo ?? '') : ''
     const id = campo(s, 'client_id')
     const segredo = campo(s, 'client_secret')
     segredos.push(segredo)
@@ -389,7 +415,7 @@ export class Cofre {
       await this.#o.guarda.trocar(c.ref, await cifrar(this.#o.kms, { escritorio_id: p.escritorio_id, credencial_id: p.credencial_id }, claro)).finally(() => claro.fill(0))
     }
     if (this.#tokens.size > 5_000) this.#tokens.clear()
-    this.#tokens.set(chave, { token: v.access_token, ate: this.agora().getTime() + Math.max(v.expires_in - 60, 10) * 1000 })
+    this.#tokens.set(chave, { token: v.access_token, ate: this.agora().getTime() + Math.min(Math.max(v.expires_in - 60, 10), TOKEN_ATE_S) * 1000 })
     return v.access_token
   }
 

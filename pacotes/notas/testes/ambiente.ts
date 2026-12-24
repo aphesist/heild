@@ -35,13 +35,16 @@ export async function montar(m: Simulador, o: { workers?: boolean | 'retomando';
   let cofre: Cofre | null = null
   const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, conferir_ato: conferirAtoDosTestes(() => p.motor), registrar: (d) => void registros.push(d), cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
   const p = await criarProcessos({ url: URL_BANCO, sql, filas: o.filas, supervisaoSegundos: o.supervisaoSegundos, fornecedor: new FornecedorDemonstracao(), procedimentos: procedimentosDeNotasCom(() => ext.conectores), extensoes: [ext, extensaoNotas({ conectores: () => ext.conectores, fonte_aberta: o.fonte_aberta })], conectores: ext.paraOMotor })
-  cofre = new Cofre({ sql, eventos: p.eventos, kms: o.kms ?? new KmsLocal(), guarda: o.guarda ?? new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado', agora: relogio.agora, rede: m.rede })
+  const doCofre = { sql, eventos: p.eventos, kms: o.kms ?? new KmsLocal(), guarda: o.guarda ?? new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? ('todos' as const) : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado' as const, agora: relogio.agora, rede: m.rede }
+  cofre = new Cofre(doCofre)
   if (o.workers) {
     // `retomando`: pega o que outro worker deixou pela metade.
     if (o.workers === true && !process.env.HEILD_TESTE_FILHO) await sql`delete from pgboss.job`
     await p.iniciarWorkers({ intervalo: 0.5 })
   }
-  return { ...p, c: ext.conectores, cofre, relogio, registros, workers: Boolean(o.workers), parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
+  /** O mesmo cofre, sem conhecer a chave de quem decidiu (a troca do par fora de ordem), ou de volta ao normal. */
+  const cofreConhece = (sim: boolean) => void (cofre = new Cofre({ ...doCofre, chaves_do_selo: sim ? 'dispensado' : [] }))
+  return { ...p, c: ext.conectores, cofre, cofreConhece, relogio, registros, workers: Boolean(o.workers), parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
 }
 export type Ambiente = Awaited<ReturnType<typeof montar>>
 

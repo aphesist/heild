@@ -209,7 +209,9 @@ As cinco primeiras foram aceitas pela coordenação em 22/12/2026; a 1 e a 4 com
 - **Regra do que se edita:** `pacotes/dominio/src/edicao.ts` (novo) e o código `CAMPO_NAO_EDITAVEL` em `erros.ts`; `editaveis` na interface e nas ferramentas da tabela, em `app/src/nucleo/permissoes/ferramentas.ts`; `motor/{definicao,motor}.ts`, `dominio.ts` e `procedimentos/contabil/competencia-documento.ts` em `pacotes/processos`; `setores/{triagem,triagem-v1,triagem-conversa}.ts` em `pacotes/integrantes`.
 - **Da BE-E4A (#65), na junção com o motor:** `Conector.executar` recebe `ao_sair` (`pacotes/conectores/src/{contrato,chamada,estrutura}.ts`, uma linha em cada, e um teste); `orienta` em `validadores/registro.ts` e nos dois validadores de `pacotes/notas/src/manifestar.ts`; `desistir.ts` guarda a origem do envio anterior.
 - **Na junção com o CRM (#67):** os dois lados criaram `pacotes/processos/src/motor/envio.ts`, para coisas diferentes. O do CRM (o modo por categoria) fica com o nome; o do motor virou `motor/envio-externo.ts`, sem mudar o conteúdo. Em `falhar`, o aviso do CRM a quem aprovou virou `avisarQuemAprovou` e convive com o da aprovação que cai: um ou outro, nunca os dois. Ele agora só vai a quem ainda alcança o assunto, e não a toda conta ativa; senão, à gestão, a quem pediu, ou guardado até haver gestão. A recusa que chega atrasada tem aviso próprio e não repete o dele.
-- **Dois envios e avisos sem dono:** `avisos.ts`, `contexto.ts` (a ordem das exceções) e `procedimentos/contabil/ecd.ts` em `pacotes/processos/src`; testes em `ecd.test.ts`, `queda.test.ts`, `mcp-passada-unica.test.ts` e `repetir-e-seguro.test.ts`. O aviso passa a guardar o identificador do setor, e não o código: nos setores que o escritório cria, os dois diferem. `desistir.ts` ainda grava o código, como veio do `backend`; não mexi.
+- **Dois envios e avisos sem dono:** `avisos.ts`, `contexto.ts` (a ordem das exceções) e `procedimentos/contabil/ecd.ts` em `pacotes/processos/src`; testes em `ecd.test.ts`, `queda.test.ts`, `mcp-passada-unica.test.ts` e `repetir-e-seguro.test.ts`. O aviso passa a guardar o identificador do setor, e não o código: nos setores que o escritório cria, os dois diferem. `desistir.ts` tinha o mesmo defeito, e ganhou a correção e o teste num setor criado pelo escritório.
+- **Na junção com o cofre (#94):** os dois lados acrescentaram um teste no fim de `pacotes/processos/testes/selo.test.ts`; ficaram os dois.
+- `pacotes/processos/src/eventos.ts` e `servidor/test/evento-setor.test.ts` (novo): o evento do motor guarda o identificador do setor, venha ele como código (o motor) ou como identificador (o CRM). A leitura compara com o identificador do vínculo: num setor criado pelo escritório, o evento gravado com o código não chegava a quem trabalha nele. Vale daqui para a frente, porque a cadeia de hash não se reescreve. Os eventos anteriores do motor são de setores padrão, os únicos que os procedimentos têm; na semente, a única que cria escritórios hoje, o código de todos eles é o identificador, e um teste confere isso.
 - `servidor/src/executor/alvo.ts` (novo): o setor e o cliente da ação. `carregarPerfis`, em `sessao.ts`, traz a carteira inteira quando a consulta é de uma pessoa só. `.github/workflows/backend-nuvem.yml`: sorteia também os segredos dos cartões e do MCP.
 
 ## Revisão de segurança independente (22/12/2026)
@@ -410,7 +412,11 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 - **Não se desfaz.** Só as funções da migração escrevem a marca; a API, o worker e o cofre não a põem nem a tiram. Recuperar o acesso não devolve a aprovação: é preciso pedir de novo.
 - **O que já tem data para acabar vai na decisão.** `decisao_vale_ate` é calculado ao aprovar, com o acesso daquela hora (o caminho que dura mais, o bloqueio que ainda vai começar e o fim da assinatura), e entra no selo: mudar, tirar ou pôr um prazo desfaz a assinatura. O selo de cartões anteriores, sem prazo, continua valendo.
 - **Quem já tinha perdido o acesso antes da migração.** Ao ser aplicada, ela marca uma vez as decisões por cumprir de quem, pela regra que o motor aplica antes do ato, já não alcança o assunto: conta inativa, módulo fora da assinatura, bloqueio no setor, ou, sem liberação, falta de vínculo ou cliente fora da carteira ligada. A mais, só o bloqueio marcado para começar. O cartão de antes não guarda o módulo: a migração o tira da ferramenta, e um teste confere todas as que têm cartão.
-- **Liberado fora da carteira alcança.** A liberação em vigor para o setor dispensa vínculo e carteira: é a ordem de `autorizarPerfil`, no motor. A regra em SQL está numa função só (`liberado_no_setor_ate`), usada pela passada e pelos gatilhos da carteira, que antes derrubavam a decisão de quem tinha a liberação. Ela só segura a decisão se durar tanto quanto a decisão. O motor está em TypeScript e não chama função do banco: o que garante que as duas dizem o mesmo é o teste, que compara a passada com o motor em cada caso (`queda.test.ts`). Com duas exceções para o mesmo setor, vale a que restringe mais, nos dois lados.
+- **Liberado no setor alcança também fora da carteira.** A liberação em vigor para o setor dispensa vínculo e carteira: é a ordem de `autorizarPerfil`, no motor. Com a carteira ligada no escritório, e um cliente que sai da carteira das duas pessoas do exemplo:
+  - *Alcança:* Ana tem a tela do Contábil liberada até sexta. A decisão dela sobre a ECD desse cliente continua valendo até sexta.
+  - *Não alcança:* Bruno só tem o vínculo com o Contábil. A decisão dele cai na hora, e o motor recusa o ato.
+
+  A regra em SQL está numa função só (`liberado_no_setor_ate`), usada pela passada e pelos gatilhos da carteira, que antes derrubavam a decisão de quem tinha a liberação. Ela só segura a decisão se durar tanto quanto a decisão. O motor está em TypeScript e não chama função do banco: o que garante que as duas dizem o mesmo é o teste, que compara a passada com o motor em cada caso (`queda.test.ts`). Com duas exceções para o mesmo setor, vale a que restringe mais, nos dois lados.
 - **Aplicar como dono das tabelas** (na nuvem, `postgres`), sem RLS por cima. Com outro papel, a passada veria zero linha e terminaria calada: a migração confere antes, nas dez tabelas que lê, e recusa. No fim, reconta, e recusa também se sobrar alguma.
 - **Decidir e perder o acesso não se cruzam:** as duas transações usam a mesma trava do escritório.
 - O motor recusa com `APROVADOR_SEM_PERMISSAO` e o cofre com `SEM_CARTAO`. São avisados quem pediu, a gestão do setor e quem aprovou; se quem aprovou já não alcança o assunto, o aviso dessa pessoa vai sem o nome do cliente.
@@ -440,18 +446,18 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `d31b11f`, uma suíte por vez. É a rodada feita depois dos dois envios e dos avisos sem dono, toda verde. A de antes dela pegou uma regressão que os blocos filtrados não mostravam: o mesmo job entregue de novo, ainda parado na porta, impedia o pedido de concluir. Depois da rodada entraram só três testes, sem mudar o código: a guia trocada, os campos editáveis que mudam com o cartão pendente e a varredura que pula pasta sem `src`. Os arquivos deles rodaram de novo.
+Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `d31b11f`, uma suíte por vez. É a rodada feita depois dos dois envios e dos avisos sem dono, toda verde. A de antes dela pegou uma regressão que os blocos filtrados não mostravam: o mesmo job entregue de novo, ainda parado na porta, impedia o pedido de concluir. Com o `backend` em `544bb20` (#92 e #94), `desistir.ts` e o setor do evento corrigidos, as oito suítes rodaram inteiras de novo: são os números da tabela.
 
-| Suíte | Resultado sobre o `d31b11f` |
+| Suíte | Resultado |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 664 passaram, 2 pulados (os da nuvem) |
-| Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
+| API (`npm test`) | 666 passaram, 2 pulados (os da nuvem) |
+| Agente local (`npm run test:e4b`) | 23 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 173 passaram |
+| Motor (`npm run test:b2`) | 175 passaram |
 | Integrantes (`npm run test:b3`) | 215 passaram |
 | CRM (`npm run test:e6`) | 528 passaram |
-| Cofre, conectores e notas (`npm run test:e4a`) | 177, 96 e 156 passaram |
+| Cofre, conectores e notas (`npm run test:e4a`) | 184, 96 e 157 passaram |
 | Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1159 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
