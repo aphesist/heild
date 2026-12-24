@@ -1211,7 +1211,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
           expect([saindo, h.sped.chegadas(s.esc), h.sped.chegadasDoArquivo(a.hash)], caso).toEqual([1, 1, 1])
           expect((await admin`select execucao_id, aprovado_por, autoria_sem_prova from entrega_obrigacao where escritorio_id = ${s.esc}`).map((x) => ({ ...x })), caso).toEqual([{ execucao_id: a.execucao_id, aprovado_por: 'u-ana', autoria_sem_prova: false }])
           expect(await admin`select 1 from evento where execucao_id = ${a.execucao_id} and ferramenta = 'contabil.ecd_ecf.transmitir' and resultado = 'ok'`, caso).toHaveLength(1)
-          if (!caso.includes('segura')) expect((await avisosDe(s.esc, 'chegou-depois'))[0], caso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/Padaria Exemplo Ltda.*aceitou o envio depois \(REC-.*Não envie de novo, nem por fora/) })
+          if (!caso.includes('segura')) expect((await avisosDe(s.esc, 'chegou-depois'))[0], caso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/Padaria Exemplo Ltda.*ele aceitou o envio \(REC-.*Não envie de novo, nem por fora/) })
         }
       })
 
@@ -1316,8 +1316,8 @@ describe('CTB-ECD-TRANSMITIR', () => {
               expect(avisos.length).toBeGreaterThan(0)
               for (const x of avisos) expect(x).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/REC-1.*Não envie de novo, nem por fora/) })
               if (ordem === 'o aceite chega antes da recusa') {
-                expect((await avisosDe(s.esc, 'recusou-outro'))[0]!.corpo).toMatch(/o órgão recusou outro envio deste mesmo ato: Já existe uma ECD deste exercício\. Ele já tinha um, com o recibo REC-1/)
-                expect(await admin`select 1 from evento where execucao_id = ${a.execucao_id} and resultado = 'recusado' and texto like '%Já existe uma ECD deste exercício. Ele já tinha um, com o recibo REC-1%'`).toHaveLength(1)
+                expect((await avisosDe(s.esc, 'recusou-outro'))[0]!.corpo).toMatch(/a um envio deste pedido, o órgão respondeu que não aceita: Já existe uma ECD deste exercício\. O registrado deste ato é o do recibo REC-1, de outro envio do mesmo pedido/)
+                expect(await admin`select 1 from evento where execucao_id = ${a.execucao_id} and resultado = 'recusado' and texto like '%Já existe uma ECD deste exercício. O registrado deste ato é o do recibo REC-1%'`).toHaveLength(1)
               }
               expect(await pedidoNovo(s)).toEqual(['falhou', 'VALIDACAO', null])
             })
@@ -1340,7 +1340,10 @@ describe('CTB-ECD-TRANSMITIR', () => {
               expect(noOrgao()).toEqual([{ chave: CHAVE, hash: a.hash, resposta: 'REC-1' }, { chave: CHAVE, hash: b.hash, resposta: 'recusou' }])
               expect(await entregas(s.esc)).toEqual([{ recibo: 'REC-1', execucao_id: a.execucao_id }])
               expect([fim.erro, fim.saida]).toEqual([null, { recibo: 'REC-1', entrega_id: null, ja_entregue_por: a.execucao_id }])
-              expect(await contado(b)).toMatch(/O órgão recusou este envio\. Ele já tinha uma ECD deste exercício: o recibo REC-1 é do pedido de Ana.* respondeu: Já existe uma ECD deste exercício\. O arquivo deste pedido é outro, e não ficou lá\./)
+              expect(await contado(b)).toMatch(/está no órgão \(recibo REC-1\)\. O órgão recusou este envio\. Ao envio deste pedido, o órgão respondeu: Já existe uma ECD deste exercício\. A ECD registrada deste exercício é a do recibo REC-1, do pedido de Ana.*\. O arquivo deste pedido é outro, e não ficou lá\./)
+              // Bruno tinha parado, e o conector que não pergunta mandava retomar dizendo que não chegou.
+              if (ordem === 'a recusa chega antes do aceite')
+                expect([...(await avisosDe(s.esc, 'resolveu-sozinho'))]).toEqual([{ destinatario_ids: expect.arrayContaining(['u-bruno', 'u-gestora']), corpo: expect.stringMatching(/o pedido estava parado, e o órgão tem o envio registrado deste ato, com o recibo REC-1, do pedido de Ana.*Não retome, nem envie de novo, nem por fora/) }])
               expect(await pedidoNovo(s)).toEqual(['falhou', 'VALIDACAO', null])
             })
           })
@@ -1359,7 +1362,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
               expect(lido).not.toMatch(/não foi enviado|não ficou lá/)
               expect(lido).toMatch(new RegExp(`O órgão aceitou dois envios\\. O recibo REC-${um.i + 1} é do pedido de ${um.nome.source}.*, e é o que ficou registrado\\. O envio deste pedido também foi aceito, com o recibo REC-${dois.i + 1} e outro arquivo\\. Confira no órgão qual vale\\. Se não for o arquivo certo, é preciso retificar`))
               const [aviso] = await esperar(() => avisosDe(s.esc, 'aceitou-dois'), (x) => x.length > 0)
-              expect(aviso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-bruno', 'u-gestora'].filter((u) => u !== (um.de === a ? 'u-ana' : 'u-bruno'))), corpo: expect.stringMatching(new RegExp(`dois envios, REC-${um.i + 1} \\(do pedido de ${um.nome.source}.*\\) e REC-${dois.i + 1} \\(do pedido de ${dois.nome.source}`)) })
+              expect(aviso).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-bruno', 'u-gestora']), corpo: expect.stringMatching(new RegExp(`dois envios, REC-${um.i + 1} \\(do pedido de ${um.nome.source}.*\\) e REC-${dois.i + 1} \\(do pedido de ${dois.nome.source}`)) })
             })
           })
 
@@ -1412,6 +1415,100 @@ describe('CTB-ECD-TRANSMITIR', () => {
           })
         })
 
+        it.each(['pergunta pela chave', 'pergunta no envio'] as const)('a recusa veio antes de existir outra ECD: a frase conta o que o órgão respondeu, sem dizer que ele já tinha uma (conector que %s)', async (tipo) => {
+          await atrasado(TIPOS[tipo], async ({ s, a, soltar, ate }) => {
+            const b = await pedido(s, 'u-bruno')
+            await decidir(s, b, 'u-bruno')
+            await ate(1)
+            soltar(0, recusou())
+            expect((await b.parar()).erro.codigo).toBe('RECUSADO_PELO_ORGAO')
+            await decidir(s, a)
+            await ate(2)
+            soltar(1, { recibo: 'REC-2' })
+            await concluida(s, a)
+            expect(await h.registro.chamar(await pessoa(admin, s.esc, 'u-bruno'), 'execucao.retomar', { execucao_id: b.execucao_id })).toMatchObject({ resultado: 'em_execucao' })
+            await concluida(s, b)
+            const [item] = await admin`select resumo from item_fila where execucao_id = ${b.execucao_id} order by enfileirado_em desc limit 1`
+            for (const lido of [await contado(b), JSON.stringify(item!.resumo)]) {
+              expect(lido).toMatch(/Ao envio deste pedido, o órgão respondeu: O arquivo tem um registro inválido\. A ECD registrada deste exercício é a do recibo REC-2, do pedido de Ana/)
+              expect(lido).not.toMatch(/já tinha|já estava|segundo/)
+            }
+          })
+        })
+
+        it('o segundo aceito com atraso primeiro, e a recusa do primeiro depois: o aviso não diz qual saiu antes', async () => {
+          await atrasado({ cego: true, teto_ms: 300 }, async ({ s, a, soltar, ate }) => {
+            await a.aprovar()
+            await afirmar(s, a)
+            await ate(2)
+            await a.parar()
+            soltar(1, { recibo: 'REC-2' })
+            await concluida(s, a)
+            soltar(0, recusou())
+            await esperar(() => avisosDe(s.esc, 'recusou-outro'), (x) => x.length > 0)
+            const [aviso] = await admin`select titulo, corpo from notificacao where escritorio_id = ${s.esc} and id like 'recusou-outro:%'`
+            expect(aviso).toMatchObject({ titulo: 'O órgão recusou um envio deste pedido, e o registrado é outro', corpo: expect.stringMatching(/respondeu que não aceita: O arquivo tem um registro inválido\. O registrado deste ato é o do recibo REC-2/) })
+            expect(`${aviso!.titulo} ${aviso!.corpo}`).not.toMatch(/já tinha|segundo/)
+          })
+        })
+
+        it.each(['a consulta o acha', 'o órgão diz que já o tinha'] as const)('quem disse que o primeiro não chegou tinha razão, e o segundo chegou (%s): ninguém é desmentido', async (como) => {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          const jaTinhaEste = async (n: () => Promise<unknown>) => ({ ...((await n()) as object), repetido: true, marca: a.hash })
+          const some = como === 'a consulta o acha' ? chegaESomeAResposta : jaTinhaEste
+          await naVez({ enviar: [naoChega, some] }, async () => {
+            expect((await a.aprovar()).erro.codigo).toBe('ENVIO_EM_DUVIDA')
+            expect(await confirmarQueNaoSaiu(s, a)).toMatchObject({ estado: 'concluida', saida: { ja_entregue_por: null } })
+          })
+          expect(h.sped.chegadas(s.esc)).toBe(1)
+          expect([...(await avisosDe(s.esc, 'palavra-desmentida'))]).toEqual([])
+        })
+
+        it('disseram que não chegou, e a consulta o acha antes de outro sair: quem disse fica sabendo', async () => {
+          const s = await semear(admin)
+          const a = await pedido(s)
+          await naVez({ enviar: [chegaESomeAResposta], consultar: [async () => null] }, async () => void expect((await a.aprovar()).erro.codigo).toBe('ENVIO_EM_DUVIDA'))
+          expect((await confirmarQueNaoSaiu(s, a)).estado).toBe('concluida')
+          expect([h.sped.chegadas(s.esc), (await avisosDe(s.esc, 'palavra-desmentida')).length]).toEqual([1, 1])
+        })
+
+        it('a recusa do segundo chega depois de o pedido concluir dizendo que ele não tinha resposta: a conclusão é contada de novo', async () => {
+          await atrasado({ cego: true, teto_ms: 1200 }, async ({ s, a, soltar, ate }) => {
+            await a.aprovar()
+            await afirmar(s, a)
+            await ate(2)
+            soltar(0, { recibo: 'REC-1' })
+            await concluida(s, a)
+            const conclusoes = async () => (await admin`select resumo from item_fila where execucao_id = ${a.execucao_id} and resumo ->> 'estado' = 'concluida' order by enfileirado_em`).map((x) => JSON.stringify(x.resumo))
+            expect(await conclusoes()).toEqual([expect.stringMatching(/o órgão não respondeu/)])
+            soltar(1, recusou())
+            const lidas = await esperar(conclusoes, (x) => x.length > 1)
+            expect(lidas).toHaveLength(2)
+            expect(lidas[1]).toMatch(/REC-1/)
+            expect(lidas[1]).not.toMatch(/não respondeu|sem resposta/)
+          })
+        })
+
+        it('o conector que só pergunta no envio não responde ao segundo: a fila desiste da espera, e o pedido conclui dizendo que falta a resposta', async () => {
+          await atrasado(TIPOS['pergunta no envio'], async ({ s, a, chegadas, soltar, ate }) => {
+            await pararEmDuvida('pergunta no envio', s, a, ate)
+            await afirmar(s, a)
+            await ate(2)
+            soltar(0, { recibo: 'REC-1' })
+            await esperar(() => efeito(s.esc), (x) => x.estado === 'confirmado')
+            // Nada o apressa: enquanto o segundo pode responder, o pedido espera por ele.
+            expect([(await estado(s.esc, a.execucao_id)).estado, await entregas(s.esc)]).toEqual(['aguardando_externo', []])
+            // Passa o prazo do job (15 minutos na fila de verdade), e a ronda do pg-boss o devolve.
+            await admin`update pgboss.job set started_on = now() - interval '1 hour' where data ->> 'execucao_id' = ${a.execucao_id} and state = 'active'`
+            await admin`update pgboss.queue set monitor_on = null, monitor_claim_on = null where name = 'procedimento.passo'`
+            await h.boss.supervise('procedimento.passo')
+            await concluida(s, a)
+            expect([chegadas(), await entregas(s.esc)]).toEqual([vezes(2, a), [{ recibo: 'REC-1', execucao_id: a.execucao_id }]])
+            expect(await contado(a)).toMatch(/anexado \(REC-1\)\. Um envio ficou sem resposta\. O recibo REC-1 é de outro envio deste pedido\. Este também saiu, e o órgão não respondeu: confira lá se ele tem os dois e qual vale$/)
+          })
+        })
+
         it('os dois passaram do prazo, e as respostas chegam depois: o aceite conclui, e a recusa do segundo ainda se conta', async () => {
           await atrasado({ cego: true, teto_ms: 300 }, async ({ s, a, chegadas, soltar, ate }) => {
             await a.aprovar()
@@ -1422,7 +1519,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
             await concluida(s, a)
             soltar(1, jaTinha())
             const [aviso] = await esperar(() => avisosDe(s.esc, 'recusou-outro'), (x) => x.length > 0)
-            expect(aviso!.corpo).toMatch(/Já existe uma ECD deste exercício\. Ele já tinha um, com o recibo REC-1/)
+            expect(aviso!.corpo).toMatch(/Já existe uma ECD deste exercício\. O registrado deste ato é o do recibo REC-1/)
             expect((await estado(s.esc, a.execucao_id)).estado).toBe('concluida')
             expect([chegadas(), await entregas(s.esc)]).toEqual([vezes(2, a), [{ recibo: 'REC-1', execucao_id: a.execucao_id }]])
           })
@@ -1448,7 +1545,7 @@ describe('CTB-ECD-TRANSMITIR', () => {
             soltar(0, { recibo: 'REC-1' })
             await concluida(s, a)
             expect([chegadas(), (await efeito(s.esc)).estado, await entregas(s.esc)]).toEqual([vezes(1, a), 'confirmado', [{ recibo: 'REC-1', execucao_id: a.execucao_id }]])
-            expect((await avisosDe(s.esc, 'chegou-depois'))[0]).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/aceitou o envio depois \(REC-1\)/) })
+            expect((await avisosDe(s.esc, 'chegou-depois'))[0]).toMatchObject({ destinatario_ids: expect.arrayContaining(['u-ana', 'u-gestora']), corpo: expect.stringMatching(/a resposta do órgão chegou depois: ele aceitou o envio \(REC-1\)/) })
             expect(await avisosDe(s.esc, 'aceitou-dois')).toHaveLength(0)
           })
         })

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEscritorio, comPapel, hashDe, naDecisaoDoCartao, PAPEL_WORKER, type Tx } from '../src/index.ts'
-import { documentoEcd, esperar, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
+import { documentoEcd, ecd, esperar, montar, pessoa, semear, sqlAdmin } from './ambiente.ts'
 
 /**
  * A pessoa aprova o que lê, e o que ela lê é o que o ato faz. Quem grava com o papel do worker não troca o
@@ -28,7 +28,7 @@ async function comCartao() {
   const env = (await h.registro.chamar(ctx, 'contabil.ecd.conferir_e_transmitir', { cliente_id: 'c-1', exercicio: '2025', documento_id: await documentoEcd(admin, s) })) as { execucao_id: string }
   const ex = await esperar(() => estado(s.esc, env.execucao_id), (e) => e.estado === 'aguardando_cartao')
   const decidir = (cartao_id: string, mais: object = { decisao: 'aprovar' }) => h.registro.chamar(ctx, 'aprovacao.decidir', { cartao_id, ...mais })
-  return { esc: s.esc, ctx, ex, execucao_id: env.execucao_id, cartao_id: ex.cartao_id as string, decidir }
+  return { s, esc: s.esc, ctx, ex, execucao_id: env.execucao_id, cartao_id: ex.cartao_id as string, decidir }
 }
 type X = Awaited<ReturnType<typeof comCartao>>
 
@@ -68,6 +68,11 @@ describe('o cartão que se lê é o que se aprova', () => {
       }, /só espera o cartão que o passo dela criou/],
       ['o que o passo espera', async (tx) => tx`update passo_execucao set saida = ${tx.json({ cartao_id: await outroCartao(tx, x, {}) })} where execucao_id = ${x.execucao_id} and estado = 'aguardando'`, /o que ele espera não muda/],
       ['o lugar do passo que espera', (tx) => tx`update passo_execucao set tentativa = 99 where execucao_id = ${x.execucao_id} and estado = 'aguardando'`, /o que ele espera não muda/],
+      ['o que o passo espera, em dois passos', async (tx) => {
+        const novo = await outroCartao(tx, x, { resumo_humano: FORJADO })
+        await tx`update passo_execucao set estado = 'falhou', saida = ${tx.json({ cartao_id: novo })} where execucao_id = ${x.execucao_id} and estado = 'aguardando'`
+        await tx`update passo_execucao set estado = 'aguardando' where execucao_id = ${x.execucao_id} and saida ->> 'cartao_id' = ${novo}`
+      }, /já saiu da espera, e não volta a ela/],
       ['uma execução que já nasce com o cartão de outra', (tx) => tx`insert into execucao select (jsonb_populate_record(e, ${tx.json({ id: 'ex-forjada', chave_idempotencia: 'forjada' })})).* from execucao e where e.id = ${x.execucao_id}`, /só espera o cartão que o passo dela criou/],
     ]
     for (const [oque, fazer, erro] of pares) await expect(comEscritorio(worker, x.esc, fazer), oque).rejects.toThrow(erro)
@@ -121,6 +126,37 @@ describe('o cartão que se lê é o que se aprova', () => {
     expect((await estado(x.esc, x.execucao_id)).estado).toBe('aguardando_cartao')
     expect((await x.decidir(ultimo, { decisao: 'recusar' })).resultado).toBe('ok')
     expect((await estado(x.esc, x.execucao_id)).estado).toBe('cancelada')
+    expect(h.sped.envios).toBe(envios)
+  })
+
+  it('o cartão mostra um arquivo e o ato mandaria outro: aprovar lê o arquivo de novo, e recusa', async () => {
+    const x = await comCartao()
+    const envios = h.sped.envios
+    // Tudo com o papel do worker: outro arquivo do cliente, a conferência refeita apontando para ele com os totais do primeiro, e um cartão que combina com ela.
+    const outro = await documentoEcd(admin, x.s, { plantar_adiantamento: true })
+    const [d] = await admin`select hash_sha256 from documento where id = ${outro}`
+    const plantado = await comEscritorio(worker, x.esc, async (tx) => {
+      const [c] = await tx`select * from cartao_aprovacao where id = ${x.cartao_id}`
+      const [antes] = await tx`select * from passo_execucao where execucao_id = ${x.execucao_id} and nome = 'carregar'`
+      const saida = { ...antes!.saida, documento_id: outro, hash: d!.hash_sha256 }
+      await tx`insert into passo_execucao (escritorio_id, execucao_id, ordem, nome, tipo, tentativa, estado, saida, fim) values (${x.esc}, ${x.execucao_id}, ${antes!.ordem}, 'carregar', 'deterministico', 9, 'concluido', ${tx.json(saida)}, now())`
+      const argumentos = { ...c!.argumentos, documento_id: outro, hash_arquivo: d!.hash_sha256 }
+      const trocar = (t: string) => t.replaceAll(String(antes!.saida.hash).slice(0, 12), String(d!.hash_sha256).slice(0, 12))
+      const novo = await outroCartao(tx, x, { argumentos, argumentos_hash: hashDe(argumentos), resumo_humano: trocar(c!.resumo_humano), extras: JSON.parse(trocar(JSON.stringify(c!.extras))) })
+      await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'cancelado' where id = ${x.cartao_id}`)
+      await tx`update passo_execucao set estado = 'falhou' where execucao_id = ${x.execucao_id} and estado = 'aguardando'`
+      await tx`insert into passo_execucao (escritorio_id, execucao_id, ordem, nome, tipo, tentativa, estado, saida) select escritorio_id, execucao_id, ordem, nome, tipo, 9, 'aguardando', ${tx.json({ cartao_id: novo })} from passo_execucao where execucao_id = ${x.execucao_id} and tipo = 'aprovacao' limit 1`
+      await tx`update execucao set cartao_id = ${novo}, tentativa_passo = 9 where id = ${x.execucao_id}`
+      return novo
+    })
+    // O que a pessoa lê são os totais do primeiro arquivo; o segundo tem outros.
+    expect((await cartao(plantado)).resumo_humano).toMatch(/: 5 contas, débitos R\$\s135\.000,00/)
+    expect(ecd(x.s.cnpj, { plantar_adiantamento: true })).toMatchObject({ contas: { length: 6 }, total_debitos_centavos: 14_400_000 })
+    const r = await x.decidir(plantado)
+    expect(r, JSON.stringify(r)).toMatchObject({ resultado: 'erro', codigo: 'CARTAO_DESATUALIZADO' })
+    expect(JSON.stringify(r)).toMatch(/As contas ou os totais que o cartão mostra não são os do arquivo que seria enviado/)
+    expect((await cartao(plantado)).status).toBe('pendente')
+    expect((await x.decidir(plantado, { decisao: 'recusar' })).resultado).toBe('ok')
     expect(h.sped.envios).toBe(envios)
   })
 

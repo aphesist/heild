@@ -17,6 +17,30 @@ const DECLARAM: Record<string, string> = {
   'nfe_distribuicao nfe.manifestar': 'A SEFAZ recusa o mesmo evento com 573, e o conector pergunta pelo evento logo antes de repetir.',
 }
 
+/** Os campos do objeto que começa em `i`, um texto por campo: a vírgula dentro de outro par não separa. */
+function camposDe(t: string, i: number) {
+  const campos = ['']
+  for (let fundo = 0; i < t.length; i++) {
+    const c = t[i]!
+    if (')]}'.includes(c) && --fundo === 0) break
+    if (c === ',' && fundo === 1) campos.push('')
+    else if (fundo) campos[campos.length - 1] += c
+    if ('([{'.includes(c)) fundo++
+  }
+  return campos.map((x) => x.trim())
+}
+/** Os `conectores` entregues a `criarProcessos` que não são os da estrutura, em qualquer forma de escrever. */
+const feitosAMao = (t: string) => {
+  const s = t.replace(/^\s*\/\/.*$/gm, '')
+  return [...s.matchAll(/await criarProcessos\(\{/g)].flatMap((m) =>
+    camposDe(s, m.index + m[0].length - 1).filter((x) => /^(conectores|\[?['"]conectores['"]\]?)\s*(:|$)/.test(x) && x !== 'conectores: conectores.paraOMotor'))
+}
+/** Diz que repetir é seguro: por chave, campo de classe, atalho ou `get`. Ler o campo e escrever o tipo dele não contam. */
+const declara = (t: string) => {
+  const s = t.replace(/\brepetir_e_seguro\?: (readonly string\[\]|true)$/gm, '')
+  return /(?<![.\w])repetir_e_seguro\s*(:|=(?!=)|\(\)|[,}])|\['repetir_e_seguro'\]\s*=(?!=)|\.repetir_e_seguro\s*=(?!=)/.test(s)
+}
+
 describe('repetir é seguro', () => {
   const conectores = conectoresDeNotas()
 
@@ -53,13 +77,20 @@ describe('repetir é seguro', () => {
     const arquivos = pastas.flatMap((p) => readdirSync(new URL(p, raiz), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => p + f))
     const montam = arquivos.map((f) => [f, readFileSync(new URL(f, raiz), 'utf8')] as const).filter(([, t]) => /await criarProcessos\(/.test(t))
     expect(montam.length).toBeGreaterThan(4)
-    for (const [f, t] of montam) {
-      const partes = [...t.matchAll(/^\s*conectores: (.+?),?$/gm)].map((m) => m[1]!)
-      for (const x of partes) expect(x, f).toMatch(/^conectores\.paraOMotor$/)
-    }
+    for (const [f, t] of montam) expect(feitosAMao(t), f).toEqual([])
     // E quem declara no código é o conector (`definirConector`) ou a estrutura que o traduz.
-    const declaram = arquivos.filter((f) => /\brepetir_e_seguro: /.test(readFileSync(new URL(f, raiz), 'utf8')))
+    const declaram = arquivos.filter((f) => declara(readFileSync(new URL(f, raiz), 'utf8')))
     expect(declaram.sort()).toEqual(['pacotes/conectores/src/estrutura.ts', 'pacotes/notas/src/conectores/nfe.ts'])
+  })
+
+  it('e reconhece as outras formas de escrever o mesmo: o atalho `conectores,` e o campo de classe', () => {
+    const monta = (x: string) => `const p = await criarProcessos({ url, ${x} })\n`
+    for (const x of ['conectores', 'conectores, modo', 'conectores: { sped: new Sped() }', "['conectores']: feitos", 'conectores: feitos']) expect(feitosAMao(monta(x)), x).toHaveLength(1)
+    expect(feitosAMao(`const p = await criarProcessos({\n  url,\n  conectores,\n})\n`)).toHaveLength(1)
+    for (const x of ['conectores: conectores.paraOMotor', 'extensoes: [a, conectores, b], conectores: conectores.paraOMotor', 'extensoes: [conectores, notas({ conectores: () => conectores.conectores })]']) expect(feitosAMao(monta(x)), x).toEqual([])
+    for (const x of ['{ repetir_e_seguro: true }', "class C { repetir_e_seguro = ['enviar'] }", "class C { readonly repetir_e_seguro: readonly string[] = ['enviar'] }", "class C { get repetir_e_seguro() { return ['enviar'] } }", '{ nome, repetir_e_seguro }', "c['repetir_e_seguro'] = x"]) expect(declara(x), x).toBe(true)
+    // Ler, ou dizer o tipo, não é declarar.
+    for (const x of ['cap.repetir_e_seguro || cap.repetivel', '  repetir_e_seguro?: readonly string[]\n', '  repetir_e_seguro?: true\n', 'con?.repetir_e_seguro?.includes(m)', '!cap.repetir_e_seguro && x']) expect(declara(x), x).toBe(false)
   })
 
   it('todo conector escrito nos pacotes passa por ela', () => {

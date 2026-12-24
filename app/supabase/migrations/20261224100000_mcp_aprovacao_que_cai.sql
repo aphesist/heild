@@ -299,7 +299,8 @@ alter table public.entrega_obrigacao add constraint entrega_tem_autor
 -- O cartão que a execução espera ------------------------------------------------------------------------
 -- Quem liga a execução a um cartão é o motor, ao criar o passo que espera por ele. O papel do worker grava
 -- nas três tabelas, então o banco segura a troca: a execução não larga um cartão pendente, só passa a esperar
--- um cartão dela, pendente e citado pelo passo que espera, e esse passo não muda de cartão. O que a pessoa lê
+-- um cartão dela, pendente e citado pelo passo que espera, e esse passo não muda de cartão: nem direto, nem saindo
+-- da espera e voltando a ela com outro (o passo nasce esperando, e nunca volta a esperar). O que a pessoa lê
 -- é refeito e comparado pela API ao aprovar (`decidirCartao`), que não depende destas regras.
 create or replace function public.execucao_liga_cartao() returns trigger language plpgsql as $$
 begin
@@ -325,11 +326,12 @@ create trigger liga_cartao before insert or update of cartao_id on public.execuc
 
 create or replace function public.passo_que_espera_nao_muda() returns trigger language plpgsql as $$
 begin
+  if old.estado <> 'aguardando' then raise exception 'O passo % já saiu da espera, e não volta a ela', old.id using errcode = '42501'; end if;
   raise exception 'O passo % espera um cartão: o que ele espera não muda', old.id using errcode = '42501';
 end $$;
 create trigger espera_nao_muda before update on public.passo_execucao for each row
-  when (old.estado = 'aguardando' and (new.execucao_id is distinct from old.execucao_id or new.ordem is distinct from old.ordem or new.tentativa is distinct from old.tentativa
-        or (new.estado = 'aguardando' and new.saida is distinct from old.saida)))
+  when ((new.estado = 'aguardando' and (old.estado <> 'aguardando' or new.saida is distinct from old.saida))
+        or (old.estado = 'aguardando' and (new.execucao_id is distinct from old.execucao_id or new.ordem is distinct from old.ordem or new.tentativa is distinct from old.tentativa)))
   execute function public.passo_que_espera_nao_muda();
 
 -- Os cartões de ato que esperam decisão, de todos os escritórios: o worker, ao subir, refaz o texto dos que

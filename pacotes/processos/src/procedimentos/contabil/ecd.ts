@@ -7,7 +7,7 @@ import { concluirTarefas, entregueSemAutor, type CandidatoDaEntrega } from '../.
 import { definirProcedimento } from '../../motor/definicao.ts'
 import type { DesteEnvio, OrigemDoEnvio } from '../../motor/envio-externo.ts'
 import { definirContrato } from '../../operarios/contrato.ts'
-import { Conta } from '../../validadores/contabil.ts'
+import { lerEcd, type Conta } from '../../validadores/contabil.ts'
 import { contratoRevisar, linhaDaRevisao } from '../revisor.ts'
 
 /**
@@ -170,11 +170,12 @@ function doOutroEnvio(t: { recibo: string }, r: { este_envio?: DesteEnvio | null
         : `O recibo ${t.recibo} é ${de}, e é o que ficou registrado. O envio deste pedido também foi aceito, com ${recibo(este.recibo)}${r.outro_arquivo ? ' e outro arquivo' : r.outro_arquivo === false ? ' e o mesmo arquivo' : ''}. Confira no órgão qual vale. Se não for o arquivo certo, é preciso retificar.`,
     }
   }
-  if (este?.situacao === 'sem_resposta') return { titulo: 'ECD já estava transmitida, e falta conferir o envio deste pedido', aviso: 'Um envio ficou sem resposta', texto: `O recibo ${t.recibo} é ${r.enviou === undefined ? 'de outro envio deste pedido' : de}. Este também saiu${r.outro_arquivo ? ', com outro arquivo' : ''}, e o órgão não respondeu: confira lá se ele tem os dois e qual vale.` }
+  if (este?.situacao === 'sem_resposta') return { titulo: 'A ECD está no órgão, e falta conferir o envio deste pedido', aviso: 'Um envio ficou sem resposta', texto: `O recibo ${t.recibo} é ${r.enviou === undefined ? 'de outro envio deste pedido' : de}. Este também saiu${r.outro_arquivo ? ', com outro arquivo' : ''}, e o órgão não respondeu: confira lá se ele tem os dois e qual vale.` }
   if (r.enviou === undefined) return null
-  if (este?.situacao === 'recusado') return { titulo: 'ECD já estava transmitida', aviso: 'O órgão recusou este envio', texto: `Ele já tinha uma ECD deste exercício: o recibo ${t.recibo} é ${de}. Ao envio deste pedido, respondeu: ${este.resposta ?? 'recusado.'}${r.outro_arquivo ? ` O arquivo deste pedido é outro, e não ficou lá.${troca}` : ''}` }
+  // O que veio antes, e por que ele recusou, não se sabe: conta-se o que ele respondeu e o que está registrado.
+  if (este?.situacao === 'recusado') return { titulo: 'O órgão recusou o envio deste pedido, e a ECD registrada é de outro', aviso: 'O órgão recusou este envio', texto: `Ao envio deste pedido, o órgão respondeu: ${este.resposta ?? 'recusado.'} A ECD registrada deste exercício é a do recibo ${t.recibo}, ${de}.${r.outro_arquivo ? ` O arquivo deste pedido é outro, e não ficou lá.${troca}` : ''}` }
   if (!r.outro_arquivo) return null
-  if (este) return { titulo: 'ECD já estava transmitida, com outro arquivo', aviso: 'O órgão respondeu com o recibo de outro envio', texto: `O recibo ${t.recibo} é ${de}, com outro arquivo, e o órgão devolveu o mesmo ao envio deste pedido. Confira lá qual arquivo ele tem.${troca}` }
+  if (este) return { titulo: 'A ECD está no órgão, e falta conferir com qual arquivo', aviso: 'O órgão respondeu com o recibo de outro envio', texto: `O recibo ${t.recibo} é ${de}, com outro arquivo, e o órgão devolveu o mesmo ao envio deste pedido. Confira lá qual arquivo ele tem.${troca}` }
   return { titulo: 'ECD já estava transmitida, com outro arquivo', aviso: 'Este arquivo não foi enviado', texto: `O recibo é ${de}, com outro arquivo.${troca}` }
 }
 
@@ -201,22 +202,16 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
         if (!doc) throw new ErroRegra('DOCUMENTO_INEXISTENTE', 'O arquivo da ECD não foi encontrado.', 'documento_id')
         if (doc.cliente_id !== s.entrada.cliente_id) throw new ErroRegra('DOCUMENTO_DE_OUTRO_CLIENTE', 'O arquivo é de outro cliente.', 'documento_id')
         if (doc.tipo !== 'ecd') throw new ErroRegra('DOCUMENTO_NAO_E_ECD', `O documento é do tipo ${doc.tipo}, não ECD.`, 'documento_id')
-        const ecd = z
-          .object({ cnpj: z.string(), exercicio: z.string(), contas: z.array(Conta).min(1).max(5000), total_debitos_centavos: z.number().int(), total_creditos_centavos: z.number().int() })
-          .safeParse(doc.metadados?.ecd)
-        if (!ecd.success) throw new ErroRegra('ECD_ILEGIVEL', 'A leitura da ECD não está completa; reprocesse o arquivo.', 'documento_id')
+        const ecd = lerEcd(doc.metadados)
+        if (!ecd) throw new ErroRegra('ECD_ILEGIVEL', 'A leitura da ECD não está completa; reprocesse o arquivo.', 'documento_id')
         const [cli] = await tx`select documento, nome from cliente where id = ${s.entrada.cliente_id}`
         if (!cli) throw new ErroRegra('CLIENTE_INEXISTENTE', 'Cliente não encontrado.', 'cliente_id')
         return {
           documento_id: doc.id,
           hash: doc.hash_sha256,
-          cnpj_arquivo: ecd.data.cnpj,
           cnpj_cliente: cli.documento,
           cliente_nome: cli.nome,
-          exercicio_arquivo: ecd.data.exercicio,
-          contas: ecd.data.contas,
-          total_debitos_centavos: ecd.data.total_debitos_centavos,
-          total_creditos_centavos: ecd.data.total_creditos_centavos,
+          ...ecd,
         }
       },
     },
@@ -232,7 +227,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       tipo: 'deterministico',
       nome: 'separar_atipicas',
       executar: (s) => {
-        const contas = s.saidas.carregar.contas as z.infer<typeof Conta>[]
+        const contas = s.saidas.carregar.contas as Conta[]
         const atipicas = contas
           .map((c) => {
             const dif = Math.abs(c.saldo_final_centavos - c.saldo_inicial_centavos)
@@ -272,7 +267,8 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       ferramenta: 'contabil.ecd_ecf.transmitir',
       exigida: 'sempre',
       esquema: ArgumentosTransmissao,
-      revalidar: ['arquivo_aprovado_confere', 'registro_nao_mudou', 'competencias_fechadas', 'ainda_nao_entregue:ECD'],
+      // O conteúdo também: quem grava com o papel do worker pode apontar outro arquivo e manter os totais do cartão.
+      revalidar: ['arquivo_aprovado_confere', 'registro_nao_mudou', 'cnpj_confere_cliente', 'exercicio_confere', 'partidas_fecham', 'saldos_fecham_por_conta', 'competencias_fechadas', 'ainda_nao_entregue:ECD'],
       argumentos: (s) => ({ cliente_id: s.entrada.cliente_id, exercicio: s.entrada.exercicio, documento_id: s.saidas.carregar.documento_id, hash_arquivo: s.saidas.carregar.hash }),
       // Texto do cartão montado pelo sistema, com números do arquivo (nunca do modelo).
       resumo: (s) => resumoTransmissao(s) + (comRevisor ? linhaDaRevisao(s.saidas.revisar) : ''),
@@ -337,7 +333,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
           const outro = este_envio || outro_arquivo ? doOutroEnvio(t, dados) : null
           return {
             dados,
-            texto_evento: `ECD ${s.entrada.exercicio} já tinha sido transmitida (recibo ${t.recibo})${outro ? `. ${emFrase(outro)}` : ''}${registrou ? `. A entrega ficou registrada em nome do pedido que enviou${sem_prova ? SEM_PROVA : ''}` : falta_registrar ? '. A obrigação conta como entregue, e falta uma pessoa confirmar de quem é o envio' : ''}`,
+            texto_evento: `${este_envio ? `A ECD ${s.entrada.exercicio} está no órgão` : `ECD ${s.entrada.exercicio} já tinha sido transmitida`} (recibo ${t.recibo})${outro ? `. ${emFrase(outro)}` : ''}${registrou ? `. A entrega ficou registrada em nome do pedido que enviou${sem_prova ? SEM_PROVA : ''}` : falta_registrar ? '. A obrigação conta como entregue, e falta uma pessoa confirmar de quem é o envio' : ''}`,
           }
         }
         // Outro pedido pode ter descoberto este envio antes, e a entrega já está registrada em nome deste.
