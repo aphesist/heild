@@ -852,12 +852,54 @@ Cada correção foi retirada, uma por vez (97 retiradas: 35 antes da leitura do 
 
 - **Abrir o anexo antes de aprovar** (condição antes do piloto, pela coordenação): o visualizador da tela desenha uma página de exemplo, não o arquivo. Mostrá-la a quem vai aprovar seria pior do que não mostrar. O arquivo de verdade vem de `documento.obter_link`, da BE-E2 (#68); o botão entra no encaixe com ela.
 - **O botão do interesse** na tela de Serviços do cliente é da BE-SYNC.
-- **Responder pelo app e marcar como lida: condição do piloto, no PR seguinte desta trilha.** Hoje, com a porta genérica fechada (fora da demonstração), a equipe recebe a mensagem que o cliente escreve pelo app e não consegue responder por ele: `conversa.responder` recusa com `CANAL_DESLIGADO`. Também não há ferramenta que zere `naoLidas`. O PR seguinte traz: `conversa.responder` na conversa do app, que grava a mensagem do escritório com as mesmas regras das outras (do integrante, cartão e selo; cliente arquivado e endereço, as mesmas recusas), e uma ferramenta para marcar como lida. Ficou fora deste PR porque é ferramenta nova, com cartão e selo, e pede leitura própria.
-- **Para o mesmo PR seguinte, da releitura:**
-  - cadeia de transferência rompida antes da migração ganha o elo, mas a conversa antiga segue aberta e recebe o que escreverem nela;
-  - no WhatsApp com troca de número, quem escreve no número antigo abre conversa nova no setor antigo, sem sino;
-  - a tela ainda lista como aprovador o responsável bloqueado ou sem setor (`decisao.ts`, da BE-SYNC); o servidor recusa a decisão dele;
-  - o "+41 …" digitado querendo dizer o DDD 41 não é reconhecido quando a pessoa escreve do número certo, que entra como lead novo. Mostrar o país antes de gravar já está com a BE-SYNC.
+- **Responder pelo app, marcar como lida e os pontos da releitura:** em "Terceira parte", a seguir.
+
+## Terceira parte: responder pelo app
+
+Sem isto, com a porta genérica fechada (fora da demonstração), a equipe recebia a mensagem que o cliente escreve pelo app e não conseguia responder por ele. Não há migração nesta parte, nem mudança em `app/`.
+
+### Responder e marcar como lida
+
+| O que | Como ficou |
+| --- | --- |
+| `conversa.responder` na conversa do app | Grava a mensagem do escritório na própria conversa, com `canal = 'chat_app'`. Não há fila: a resposta traz `entrega: 'no_app'` no lugar de `na_fila`. A conversa é do app quando não tem número nem caixa, responde pelo app e tem empresa. Sem empresa, nenhum login a leria, e continua `CANAL_DESLIGADO`. |
+| Do integrante | Vira cartão, com a mesma assinatura e o mesmo selo. Aprovado, a mensagem é gravada na transação da decisão. O cartão mexido por fora é recusado (`CARTAO_ALTERADO`). |
+| Recusas | As mesmas: transferida ou resolvida (`CONVERSA_RESOLVIDA`); cliente arquivado, em que só sai o que uma pessoa escreve à mão; anexo de outro cliente; cliente, assunto ou anexo que mudou com o cartão esperando. Descadastro, ritmo, horário e janela são dos números, e não valem no app. |
+| Anexo | Tem de estar liberado ao cliente (`DOCUMENTO_NAO_LIBERADO`): senão apareceria na conversa e não abriria. A recusa vale já ao pedir o cartão, e de novo ao aprovar. Vão todos numa mensagem só. **Proposta:** recusar em vez de liberar o documento sozinho, porque liberar é decisão de quem anexa. |
+| `conversa.marcar_lida` (nova) | Zera `extras.tela.naoLidas`. É de pessoa da equipe que vê a conversa, e vale também na resolvida. Só deixa evento quando havia o que zerar. Responder à mão e assumir também zeram, como a tela já fazia. Aprovar o cartão de um integrante, não. |
+| O que a tela desenha | Toda mensagem do app nasce com `extras.item`, montado em `pacotes/crm/src/item-da-tela.ts`, e com `ordem` no fim da conversa. Vale também para o que a triagem e os procedimentos escrevem no app, que a tela mostrava como nota interna e o banco guardava como `whatsapp`. |
+
+### O que o login do cliente grava na conversa
+
+Quatro pontos anotados pela coordenação ao integrar o #91. O servidor montava o `item` e gravava o resto como veio. Agora há lista fechada, em `servidor/src/executor/cliente.ts`: coluna ou chave preenchida fora dela é recusada (`NEGADO`, com o campo).
+
+| Ponto | Como ficou |
+| --- | --- |
+| 1. A mensagem | Do cliente valem a conversa, o texto e, em `extras`, o `item` e os `anexos`. **A data e a ordem são sempre do servidor**, pelo relógio do banco, como canal, autor e nome. `transcricao` só entra com o áudio do item, e igual à dele. O anexo tem de ser um documento que esse login vê, e vai com o nome do cadastro. |
+| 2. O documento que cita uma mensagem | `documento.mensagem_id` confere a conversa da mensagem: de outra empresa, ou que não existe, é recusado. |
+| 3. A conversa que nasce pelo app | Valem o setor e o pedido a que ela se liga (`tarefa_id`, da mesma empresa). Responsável, resumo, etiquetas, lead e os demais são recusados. Situação, canal, pessoa, data e ficha (`extras.tela`) são do servidor. Com mensagem, nasce `nova`; sem nenhuma, `aguardando_cliente`. |
+| 4. Uma regra só para quem escreve pelo app | `itemDoCliente` é a fonte única do que a tela desenha da mensagem do cliente. A `conversa.escrever_no_app` da BE-E2 (#68) passa pela mesma conferência no executor, sem chamar nada: o que ela grava hoje (`anexos` com `documento_id` e `nome`, `tarefa_id` do pedido) cabe na lista. A junção é feita por ela, no #68. |
+
+**Apagar nas duas tabelas novas do #91.** O `api_executor` tem o privilégio de `delete` em `interesse_servico` e em `pessoa_nome_confirmado`, porque o esquema o dá por padrão a toda tabela. A migração escreve `grant select, insert, update` e não o retira. **A intenção é que nada se apague ali, e quem garante é a segurança de linha:** ela é forçada e não tem política de `delete`, então o comando não alcança linha nenhuma. Não falta `revoke`: ele repetiria a garantia, e as outras tabelas do esquema seguem a mesma forma. Um teste confere que a política não existe e que a segurança segue forçada.
+
+### Os quatro pontos da releitura
+
+| Ponto | Como ficou |
+| --- | --- |
+| Cadeia rompida antes da migração: a antiga seguia aberta e recebia o que escrevessem | A mensagem segue o elo, qualquer que seja o status da antiga. Pelo app, a antiga se encerra como transferida. No mesmo número, ela deixa de ser escolhida, também quando o cliente cita uma mensagem dela. Se a que continua já foi resolvida, é ela que volta. |
+| WhatsApp com troca de número: escrever no antigo abria conversa nova no setor antigo, sem sino | Abrir na origem é o desenho (3.1, regra 4). O que faltava era alguém saber: quem atende a continuação recebe "O cliente escreveu no número antigo", com o setor em que o assunto está. Se não abre a conversa nova, recebe quem gere o setor dela. |
+| A tela lista como aprovador o responsável bloqueado ou sem setor | É da BE-SYNC (`decisao.ts`). O servidor recusa a decisão dele. |
+| "+41 …" digitado querendo dizer o DDD 41 | É da BE-SYNC: mostrar o país antes de gravar. |
+
+**Limites desta parte:**
+- a pessoa ainda pode escrever pela conversa antiga de uma cadeia rompida, até o cliente escrever nela;
+- a transcrição do áudio é a que o app do cliente mandou. O servidor não tem o arquivo para conferir.
+
+**Para a BE-SYNC:** a tela da equipe passa a usar `conversa.responder` e `conversa.marcar_lida` na conversa do app, no lugar da porta de linhas.
+
+### Testes desta parte
+
+@@TESTES@@
 
 ## Decisões da coordenação já aplicadas
 

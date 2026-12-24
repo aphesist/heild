@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "4dd9bcc310ef8082",
+  "catalogo_hash": "5771ad1731ae5115",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4484,6 +4484,50 @@
         "required": [
           "conversa_id",
           "quem"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_marcar_lida",
+      "nome": "conversa.marcar_lida",
+      "description": "A pessoa leu a conversa: o contador de mensagens não lidas volta a zero para a equipe. Vale também na resolvida.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id"
         ],
         "additionalProperties": false
       },

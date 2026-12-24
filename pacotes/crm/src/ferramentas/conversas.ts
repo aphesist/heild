@@ -3,7 +3,7 @@ import { autorizarFerramenta, cancelarCartao, enfileirar, ErroPermissao, ErroReg
 import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, semDisfarce, type Destinatario } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from '../canal.ts'
-import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, nomeDeQuemFala, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, marcarLida, nomeDeQuemFala, peloApp, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { ctxSistema, Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { aQuem, destinatarioDaConversa, destinoMudou, mesmoDestinatario } from '../destino.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
@@ -90,6 +90,11 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
     return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256), sobre }
   })
 }
+/** No app o cliente abre o documento pelo login dele: o que o escritório não liberou apareceria na conversa e não abriria. */
+async function exigirLiberados(tx: Tx, c: Conversa, ids: string[]) {
+  const [x] = await tx`select nome_arquivo from documento where id = any(${ids}) and (cliente_id is distinct from ${c.cliente_id} or not visivel_ao_cliente and enviado_por_tipo is distinct from 'pessoa') limit 1`
+  if (x) throw new ErroRegra('DOCUMENTO_NAO_LIBERADO', `“${nomeComoTexto(String(x.nome_arquivo))}” não está liberado ao cliente, e ele não o abriria no app. Libere o documento antes de anexar.`, 'documento_ids')
+}
 type Anexos = Awaited<ReturnType<typeof conferirAnexos>>
 /** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo, com que nome e o que o distingue de outro igual. */
 export const anexosNoCartao = async (tx: Tx, c: DeQuemE, ids: string[]) => JSON.stringify(await conferirAnexos(tx, c, ids))
@@ -111,12 +116,12 @@ export async function quemEOque(tx: Tx, c: DeQuemE, ids: string[], texto: string
 }
 
 /**
- * Grava a saída com os anexos. No e-mail vão todos juntos; no WhatsApp, um arquivo por mensagem: o
+ * Grava a saída com os anexos. No e-mail e no app vão todos juntos; no WhatsApp, um arquivo por mensagem: o
  * primeiro leva o texto e os outros seguem na ordem, com o nome do arquivo como corpo.
  */
-export async function mandar(tx: Tx, c: Conversa, canal: Canal, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: ExtrasDeSaida, conferidos: Anexos) {
+export async function mandar(tx: Tx, c: Conversa, canal: Canal | null, quem: Parameters<typeof falar>[3], autor: Parameters<typeof falar>[4], texto: string, extras: ExtrasDeSaida, conferidos: Anexos) {
   const anexos = conferidos.map(({ sobre: _s, ...a }) => a)
-  const juntos = ehEmail(canal) ? anexos : anexos.slice(0, 1)
+  const juntos = !canal || ehEmail(canal) ? anexos : anexos.slice(0, 1)
   const id = await falar(tx, c, canal, quem, autor, texto, { ...extras, ...(juntos.length ? { anexos: juntos } : {}) })
   const { responde_a: _r, modelo: _m, ...resto } = extras
   for (const a of anexos.slice(juntos.length)) await falar(tx, c, canal, quem, autor, a.nome, { ...resto, anexos: [a], junto_de: id })
@@ -322,8 +327,22 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (c.responsavel_id === p.usuario_id && c.status === 'em_atendimento') return { conversa_id: c.id, responsavel_id: p.usuario_id, status: c.status }
         if (c.responsavel_id && c.responsavel_id !== p.usuario_id && c.status !== 'nova' && !gere(ctx, c.setor_id)) throw new ErroRegra('JA_ASSUMIDA', 'Outra pessoa já está atendendo esta conversa. Peça para ela repassar.', 'conversa_id')
         await assumir(tx, c, p.usuario_id)
+        await marcarLida(tx, c.id)
         await evento(daConversa(c, 'assumir', `${p.nome} assumiu a conversa`, { de: c.responsavel_id }))
         return { conversa_id: c.id, responsavel_id: p.usuario_id, status: 'em_atendimento' }
+      },
+    }),
+    ferramentaCrm(d, {
+      nome: 'conversa.marcar_lida',
+      descricao: 'A pessoa leu a conversa: o contador de mensagens não lidas volta a zero para a equipe. Vale também na resolvida.',
+      meta: { nivel: 'executar' },
+      entrada: z.object({ conversa_id: Id }),
+      carregar: umaConversa,
+      executar: async ({ tx, ctx, s: c, evento }) => {
+        const p = pessoaDe(ctx, 'conversa.marcar_lida')
+        const mudou = await marcarLida(tx, c.id)
+        if (mudou) await evento(daConversa(c, 'marcar_lida', `${p.nome} leu a conversa`))
+        return { conversa_id: c.id, nao_lidas: 0 }
       },
     }),
     ferramentaCrm(d, {
@@ -673,6 +692,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       carregar: async (tx, e, ctx) => {
         const r = await umaConversa(tx, e)
         if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, r.s.id)
+        if (peloApp(r.s) && e.documento_ids.length) await exigirLiberados(tx, r.s, e.documento_ids)
         return r
       },
       resumo: async (e, c, tx, { destino, assunto }) => {
@@ -686,8 +706,11 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       executar: async ({ tx, ctx, e, s: c, aprovada_por, congelado, evento }) => {
         aberta(c)
         conferirTexto(e.texto)
-        const canal = await canalParaResponder(tx, c)
-        const natureza = await conferirEnvio(d, tx, c, canal, { a_mao: ctx.ator.tipo === 'pessoa' && !aprovada_por })
+        // No app não há número, descadastro nem ritmo a conferir, e a mensagem chega ao ser gravada: sem fila, tudo se confere aqui.
+        const canal = peloApp(c) ? null : await canalParaResponder(tx, c)
+        const a_mao = ctx.ator.tipo === 'pessoa' && !aprovada_por
+        if (!canal && !a_mao) await exigirClienteAtivo(tx, c)
+        const natureza = canal ? await conferirEnvio(d, tx, c, canal, { a_mao }) : 'resposta'
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
         const assunto = await assuntoDaConversa(tx, c)
         conferirCongelado(congelado, { assunto, anexos, destino: await destinatarioDaConversa(tx, c) })
@@ -698,9 +721,10 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         // Responder é atender: conversa sem dono passa a ser de quem respondeu.
         if (ctx.ator.tipo === 'pessoa' && (!c.responsavel_id || c.status === 'nova')) await assumir(tx, c, c.responsavel_id ?? ctx.ator.perfil.usuario_id)
         else if (c.status === 'aguardando_cliente' || c.status === 'aguardando_interno') await tx`update conversa set status = ${c.responsavel_id ? 'em_atendimento' : c.status} where id = ${c.id}`
+        if (a_mao) await marcarLida(tx, c.id)
         await tx`update conversa set extras = extras - 'rascunho' where id = ${c.id} and extras ? 'rascunho'`
         await evento({ ...daConversa(c, 'responder', `${nomeDoAtor(ctx.ator)} respondeu ao cliente`, { mensagem_id, anexos: anexos.length, natureza, aprovada_por: aprovada_por?.usuario_id ?? null }), nome: 'mensagem.enviar' })
-        return { mensagem_id, conversa_id: c.id, entrega: 'na_fila' }
+        return { mensagem_id, conversa_id: c.id, entrega: canal ? 'na_fila' : 'no_app' }
       },
     }),
     ferramentaCrm(d, {

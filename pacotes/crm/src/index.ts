@@ -1,6 +1,7 @@
 export { extensaoCrm, adaptadoresPadrao, criarFilasDoCrm, FILAS_DO_CRM, registrarFilasDoCrm, type FilasRegistradas, type ExtensaoCrm, type OpcoesCrm } from './extensao.ts'
 export { gesEmailTriar } from './triar-email.ts'
 export { chegouPeloApp, naoLidasDe } from './chegada.ts'
+export { itemDaTela } from './item-da-tela.ts'
 export { receberWebhook, type RespostaWebhook } from './entrada.ts'
 export { cartaoDoCrm, comRequisicao, CONFIG_PADRAO, type AssinaturaDeCartao, type ConfigCrm, type DepsCrm, type Requisicao } from './nucleo.ts'
 export { segredosDoAmbiente, type PedidoWebhook, type PortaSegredos } from './externo.ts'
