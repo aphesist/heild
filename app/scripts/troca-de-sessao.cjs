@@ -2,7 +2,7 @@
 // escritório, sempre com leituras e escritas a caminho, e olha a memória da página a cada mudança (pelo depurador do
 // Chromium, sem porta nova no app), o armazenamento e o texto da tela.
 // Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
-// PARTES=caminhos,acesso roda só estas (caminhos, telas, portas, sair, rede, app, acesso, convite,
+// PARTES=caminhos,acesso roda só estas (cartoes, caminhos, telas, portas, sair, rede, app, acesso, convite,
 // confirmacao, escritorio, temporizador, assistente, recarregar, agora, abas, semrede, presa,
 // vinculo, decisao).
 // Nenhuma resposta volta por relógio: o roteiro solta as que segurou quando quem pediu não está mais na tela. Que o app
@@ -1105,6 +1105,86 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await p.screenshot({ path: `${out}/decisao-de-novo.png` })
     await aprovar.click()
     ok(await ate(async () => (await sql`select status from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = 's04-legado-t10'`)[0]?.status === 'aprovado'), 'decide de novo, e fica gravado')
+    await p.context().close()
+  }
+
+  // Na central: o lote com um recusado no meio, e a correção que não chegou ao servidor.
+  if (parte('cartoes')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    const canais = [['app', 'App do cliente'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail']].map(([valor, rotulo]) => ({ valor, rotulo }))
+    const criar = async (n, m) => {
+      const id = `s02-${m}-${n}`
+      const nome = `Arquivo ${m}-${n}`
+      await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+        values ('esc-andrade', ${id}, 'documento.enviar_cliente', ${sql.json({ tipo: 'documento.enviar_cliente', docId: 'nenhum', nome, cliente: 'Padaria', setor: 'fiscal', canal: 'app' })}, ${`Enviar ${nome} ao cliente`}, 'integrante', 'i-fiscal', ${['u1']}, 'pendente', ${sql.json({ setor: 'fiscal', argumentos_exibidos: [{ rotulo: 'Arquivo', valor: nome }, { rotulo: 'Canal', valor: 'App do cliente', campo: 'canal', bruto: 'app', editavel: { tipo: 'escolha', opcoes: canais, outra: false } }] })})`
+      return id
+    }
+    const status = async (id) => (await sql`select status, argumentos->>'canal' as canal from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = ${id}`)[0]
+    const efeitos = async (m) => (await sql`select e::text as texto from evento e where escritorio_id = 'esc-andrade'`).map((l) => /Aprovou o envio de Arquivo (\S+-\d)/.exec(l.texto)?.[1]).filter((x) => x?.startsWith(m)).sort()
+    const central = p.getByRole('dialog', { name: 'Aprovações' })
+    const doCartao = (id) => central.locator(`[id="aprovacao-${id}"]`)
+    const abrirCentral = async () => {
+      if (!(await central.count())) await p.getByRole('button', { name: /^Aprovações \(/ }).click()
+      await central.waitFor()
+    }
+    const fecharAvisos = () =>
+      ate(async () => {
+        for (const f of await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').all()) await f.click({ timeout: 1000 }).catch(() => {})
+        return !(await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').count())
+      })
+
+    for (const recusado of [1, 2, 3]) {
+      const m = randomUUID().slice(0, 6)
+      const lote = [await criar(1, m), await criar(2, m), await criar(3, m)]
+      await abrirCentral()
+      for (const id of lote) await doCartao(id).waitFor()
+      const recusar = (r) => ((r.request().postData() ?? '').includes(lote[recusado - 1]) && (r.request().postData() ?? '').includes('cartoes.decidir') || (/aprovacao\.decidir/.test(r.request().url()) && (r.request().postData() ?? '').includes(lote[recusado - 1])) ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ codigo: 'JA_DECIDIDO', mensagem: 'Outra pessoa já decidiu este cartão.' }) }) : r.continue())
+      await p.route('**/v1/**', recusar)
+      await central.locator('section', { has: p.locator(`[id="aprovacao-${lote[0]}"]`) }).locator('header').getByRole('button', { name: /^Aprovar os \d+/ }).click()
+      await p.getByRole('dialog', { name: /^Aprovar os \d+ cartões/ }).getByRole('button', { name: /^Aprovar os \d+/ }).click()
+      const valem = [1, 2, 3].filter((n) => n !== recusado).map((n) => `${m}-${n}`)
+      ok(await aviso(p, /Outra pessoa já decidiu/), `lote de três com o ${recusado}º recusado: a Heild diz qual não valeu`)
+      await ate(async () => (await efeitos(m)).length >= valem.length)
+      await p.waitForTimeout(1500)
+      const feitos = await efeitos(m)
+      const st = await Promise.all(lote.map(status))
+      ok(JSON.stringify(feitos) === JSON.stringify(valem) && st.every((x, i) => (x.status === 'pendente') === (i + 1 === recusado)), `e cada efeito segue a sua decisão (${feitos.join(', ')}; ${st.map((x) => x.status).join(', ')})`)
+      ok(await doCartao(lote[recusado - 1]).getByRole('button', { name: 'Aprovar', exact: true }).waitFor({ state: 'visible' }).then(() => true, () => false), 'o recusado volta a esperar a pessoa')
+      await p.unroute('**/v1/**', recusar)
+      if (recusado === 2) await p.screenshot({ path: `${out}/lote-com-recusado.png` })
+      await fecharAvisos()
+    }
+
+    const m = randomUUID().slice(0, 6)
+    const corrigido = await criar(1, m)
+    await abrirCentral()
+    const c = doCartao(corrigido)
+    await c.waitFor()
+    const trocarCanal = async (para) => {
+      await c.getByRole('button', { name: /Canal/ }).first().click()
+      await p.getByRole('option', { name: para }).or(p.getByRole('menuitemradio', { name: para })).or(p.getByRole('radio', { name: para })).first().click()
+    }
+    const correcoes = []
+    p.on('request', (q) => /cartao\.atualizar/.test(q.url()) && (q.postData() ?? '').includes(corrigido) && correcoes.push(q.url()))
+    await p.context().setOffline(true)
+    await trocarCanal('WhatsApp')
+    ok(await aviso(p, /sua correção não foi enviada .*Veja o cartão, que voltou ao que era/), 'corrigiu sem rede: a Heild diz que não foi enviada')
+    ok(await ate(async () => /App do cliente/.test(await c.innerText()) && !/WhatsApp|Você corrigiu/.test(await c.innerText())), 'e o cartão volta na hora ao que seria aprovado')
+    await p.screenshot({ path: `${out}/correcao-sem-rede.png` })
+    // Decidir ali, ainda sem rede: o cartão também não fica dizendo que foi aprovado.
+    await fecharAvisos()
+    await c.getByRole('button', { name: 'Aprovar', exact: true }).click()
+    ok(await aviso(p, /sua decisão sobre .* não foi enviada/), 'aprova sem rede: a decisão também não foi')
+    await p.context().setOffline(false)
+    ok(await c.getByRole('button', { name: 'Aprovar', exact: true }).waitFor({ state: 'visible', timeout: 70000 }).then(() => true, () => false), 'a rede volta: o cartão pede a decisão de novo')
+    await p.waitForTimeout(2000)
+    ok(!correcoes.length && (await status(corrigido)).canal === 'app' && (await status(corrigido)).status === 'pendente', `e nada foi por ela (${correcoes.length} pedidos)`)
+    await fecharAvisos()
+    await trocarCanal('E-mail')
+    await c.getByRole('button', { name: 'Aprovar com a correção' }).click()
+    ok(await ate(async () => (await status(corrigido)).status === 'editado_e_aprovado' && (await status(corrigido)).canal === 'email'), 'corrige de novo com rede e aprova: vale o que ela escreveu')
     await p.context().close()
   }
 

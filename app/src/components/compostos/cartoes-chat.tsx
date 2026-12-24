@@ -89,6 +89,13 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     setAlteracoes(alteracoesGuardadas(cartao.id))
   }, [doBanco, cartao.id])
   const [etapa, setEtapa] = useState<'botoes' | 'comentando' | 'recusando'>('botoes')
+  // A decisão que parou volta a ser pedida: o que este cartão lembrava dela não vale mais.
+  const noBanco = !!loja.estado.decisoes[cartao.id]
+  const estava = useRef(noBanco)
+  useEffect(() => {
+    if (estava.current && !noBanco) setDecidido(null)
+    estava.current = noBanco
+  }, [noBanco])
   const [nota, setNota] = useState('')
   const campoNota = useRef<HTMLInputElement>(null)
   useEffect(() => {
