@@ -22,7 +22,7 @@ const CertificadoDoFornecedor = z.union([z.object({ pfx_b64: b64(60_000), senha:
 const EntradaDeposito = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('a1_cliente'), cliente_id: id.optional(), pfx_b64: b64(120_000), senha: z.string().max(200) }).strict(),
   z.object({ tipo: z.literal('ecnpj_escritorio'), pfx_b64: b64(120_000), senha: z.string().max(200) }).strict(),
-  z.object({ tipo: z.enum(['token_api', 'oauth', 'chave_nuvem']), destino: z.string().min(1).max(40), campos: z.record(z.string().max(40), z.string().min(1).max(20_000)), valido_ate: z.iso.datetime({ offset: true }).optional(), certificado: CertificadoDoFornecedor.optional() }).strict(),
+  z.object({ tipo: z.enum(['token_api', 'oauth', 'chave_nuvem']), destino: z.string().min(1).max(40), campos: z.record(z.string().max(40), z.string().min(1).max(20_000)), ambiente: z.enum(['producao', 'teste']).optional(), valido_ate: z.iso.datetime({ offset: true }).optional(), certificado: CertificadoDoFornecedor.optional() }).strict(),
 ])
 
 /** `true` (padrão) escreve na saída do processo; os testes passam um destino para ler tudo o que sairia. */
@@ -80,7 +80,7 @@ export function criarCofrePublico(o: { cofre: Cofre; sql: Sql; logs?: Logs }): F
       const deposito: Deposito =
         'pfx_b64' in e
           ? { tipo: e.tipo, ...('cliente_id' in e ? { cliente_id: e.cliente_id } : {}), pfx: ler(e.pfx_b64), senha: e.senha }
-          : { tipo: e.tipo, destino: e.destino, campos: e.campos, valido_ate: e.valido_ate ? new Date(e.valido_ate) : null, ...(e.certificado ? { certificado: doFornecedor(e.certificado) } : {}) }
+          : { tipo: e.tipo, destino: e.destino, campos: e.campos, ambiente: e.ambiente, valido_ate: e.valido_ate ? new Date(e.valido_ate) : null, ...(e.certificado ? { certificado: doFornecedor(e.certificado) } : {}) }
       // 201: guardada e ainda sem uso. Só vale depois do termo (`credencial.vincular`, na API).
       return rep.code(201).send({ resultado: 'ok', dados: await o.cofre.depositar(ctx, deposito) })
     } finally {

@@ -15,14 +15,14 @@ const OTHER = (oid: string, valor: string) =>
   ])
 
 let serie = 1
-function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; chave: forge.pki.rsa.PrivateKey }; de?: Date; ate?: Date; bits?: number; extensoes: object[] }) {
+function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; chave: forge.pki.rsa.PrivateKey }; de?: Date; ate?: Date; bits?: number; org?: string; extensoes: object[] }) {
   const par = pki.rsa.generateKeyPair({ bits: o.bits ?? 2048 })
   const c = pki.createCertificate()
   c.publicKey = par.publicKey
   c.serialNumber = `0${(serie++).toString(16)}`
   c.validity.notBefore = o.de ?? new Date(Date.now() - 86_400_000)
   c.validity.notAfter = o.ate ?? new Date(Date.now() + 365 * 86_400_000)
-  const nome = [{ name: 'countryName', value: 'BR' }, { name: 'organizationName', value: 'ICP-Brasil' }, { name: 'commonName', value: o.cn }]
+  const nome = [{ name: 'countryName', value: 'BR' }, { name: 'organizationName', value: o.org ?? 'ICP-Brasil' }, { name: 'commonName', value: o.cn }]
   c.setSubject(nome)
   c.setIssuer(o.emissor ? o.emissor.cert.subject.attributes : nome)
   c.setExtensions(o.extensoes)
@@ -32,6 +32,10 @@ function certificado(o: { cn: string; emissor?: { cert: forge.pki.Certificate; c
 
 export const AC_TESTE = certificado({ cn: 'AC TESTE HEILD', extensoes: [{ name: 'basicConstraints', cA: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true }] })
 export const AC_TESTE_PEM = pki.certificateToPem(AC_TESTE.cert)
+
+/** A autoridade própria de um banco: não é da ICP-Brasil. */
+const AC_BANCO = certificado({ cn: 'AC BANCO DE TESTE', org: 'BANCO DE TESTE', extensoes: [{ name: 'basicConstraints', cA: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true }] })
+export const AC_BANCO_PEM = pki.certificateToPem(AC_BANCO.cert)
 
 /** A AC impostora: mesmo nome da boa, outra chave. É como sai um certificado feito em casa com o CNPJ alheio. */
 let impostora: ReturnType<typeof certificado> | null = null
@@ -47,17 +51,18 @@ export interface A1DeTeste {
   segredos: string[]
 }
 
-export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; senha?: string | null; bits?: number; impostor?: boolean; iteracoes?: number }): A1DeTeste {
-  const ac = o.impostor ? acImpostora() : AC_TESTE
+export function gerarA1(o: { cnpj: string; nome?: string; de?: Date; ate?: Date; algoritmo?: '3des' | 'aes256'; sem_icp?: boolean; /** O que um banco emite para a conta; `servidor` e `autoridade`, um dele que não serve para se apresentar. */ do_banco?: 'cliente' | 'servidor' | 'autoridade'; senha?: string | null; bits?: number; impostor?: boolean; iteracoes?: number }): A1DeTeste {
+  const ac = o.do_banco ? AC_BANCO : o.impostor ? acImpostora() : AC_TESTE
   const senha = o.senha === undefined ? `senha-secreta-${Math.random().toString(36).slice(2, 10)}` : o.senha
   const san = asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [OTHER('2.16.76.1.3.4', '01011980111111111110000000000000000000000000000SSPSP'), OTHER('2.16.76.1.3.3', o.cnpj)])
   const t = certificado({
-    cn: o.sem_icp ? (o.nome ?? 'servidor qualquer') : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
+    org: o.do_banco && 'CONTA DE TESTE',
+    cn: o.sem_icp || o.do_banco ? (o.nome ?? 'servidor qualquer') : `${o.nome ?? 'EMPRESA DE TESTE LTDA'}:${o.cnpj}`,
     emissor: ac,
     de: o.de,
     ate: o.ate,
     bits: o.bits,
-    extensoes: [{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true }, { name: 'extKeyUsage', clientAuth: true, emailProtection: true }, ...(o.sem_icp ? [] : [{ id: '2.5.29.17', value: san }])],
+    extensoes: [{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, keyEncipherment: true, keyCertSign: o.do_banco === 'autoridade' }, { name: 'extKeyUsage', clientAuth: o.do_banco !== 'servidor', ...(o.do_banco ? { serverAuth: true } : { emailProtection: true }) }, ...(o.do_banco === 'autoridade' ? [{ name: 'basicConstraints', cA: true }] : []), ...(o.sem_icp || o.do_banco ? [] : [{ id: '2.5.29.17', value: san }])],
   })
   const p12 = forge.pkcs12.toPkcs12Asn1(t.chave, [t.cert, ac.cert], senha as string, { algorithm: o.algoritmo ?? '3des', ...(o.iteracoes ? { count: o.iteracoes } : {}) })
   const pem = pki.privateKeyToPem(t.chave)
@@ -89,7 +94,7 @@ export interface RespostaSimulada {
 export async function servidorHttps(hosts: string[], atender: (p: PedidoRecebido) => RespostaSimulada, o: { mtls?: boolean } = {}) {
   const s = certificado({ cn: hosts[0]!, emissor: AC_TESTE, extensoes: [{ name: 'extKeyUsage', serverAuth: true }, { name: 'subjectAltName', altNames: hosts.map((h) => ({ type: 2, value: h })) }] })
   const recebidos: PedidoRecebido[] = []
-  const srv = https.createServer({ key: pki.privateKeyToPem(s.chave), cert: pki.certificateToPem(s.cert), ca: AC_TESTE_PEM, requestCert: o.mtls ?? false, rejectUnauthorized: o.mtls ?? false }, (req, res) => {
+  const srv = https.createServer({ key: pki.privateKeyToPem(s.chave), cert: pki.certificateToPem(s.cert), ca: [AC_TESTE_PEM, AC_BANCO_PEM], requestCert: o.mtls ?? false, rejectUnauthorized: o.mtls ?? false }, (req, res) => {
     const partes: Buffer[] = []
     req.on('data', (d: Buffer) => partes.push(d))
     req.on('end', () => {

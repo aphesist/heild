@@ -59,6 +59,8 @@ export function errosDaPolitica(id: string, p: PoliticaConector): string[] {
       if (q.autenticacao.filter((a) => a.forma === 'mtls').length > 1) erros.push(`${onde}: a conexão leva um certificado só`)
       if (!q.autenticacao.length) erros.push(`${onde}: pedido autenticado sem forma de autenticação`)
       for (const a of q.autenticacao) {
+        // Com `_`: é assim que o Asaas chama o dele (`access_token`).
+        if (a.forma === 'cabecalho' && !/^[A-Za-z0-9_-]{1,60}$/.test(a.nome)) erros.push(`${onde}: nome de cabeçalho inválido: ${a.nome}`)
         if (a.forma === 'mtls' && !c.tipos.some(doFornecedor(a) ? (t) => TIPOS_COM_CAMPOS.has(t) : eCertificado)) erros.push(`${onde}: certificado na conexão sem credencial ${doFornecedor(a) ? 'que o guarde' : 'de certificado'}`)
         if (!('url_token' in a)) continue
         const t = enderecoLimpo(a.url_token)
