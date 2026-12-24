@@ -369,6 +369,7 @@ Cada defesa foi retirada uma a uma, e em todas o teste dela falhou.
 **Para depois**, antes de um conector de verdade:
 
 - **Ganho e perda pela tela:** a tela troca o modo do vínculo excluindo um e criando outro, em duas operações. Promover alguém de execução a gestão por ali tira o vínculo por um instante, e as aprovações pendentes daquela pessoa caem: é preciso pedir de novo.
+- **Aprovação de antes da migração:** se quem aprovou já tinha perdido o acesso, o cartão não tem a marca. O motor recusa pelo acesso de agora; o cofre, sozinho, não vê. Vale só para os cartões abertos na hora da subida, que duram 48 h.
 - **O aviso da queda sai quando o ato ia sair**, e não na hora da perda. O gatilho do banco só marca o cartão.
 - **Prazo pedido pelo órgão** (`tentar_de_novo_em`): o motor ainda não o respeita ao perguntar de novo. Muitos envios incertos ao mesmo tempo podem gastar as cinco tentativas no teto de 60 perguntas por minuto; param com o envio guardado, e nada se repete.
 - **Condição do conector de verdade da ECD:** a consulta devolve o hash do arquivo entregue. Sem ele, com mais de um envio incerto, a autoria fica para uma pessoa confirmar.
@@ -384,19 +385,21 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 23/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `ef095cf` (com o #58, o #84, o #65 e o #83 dentro). Uma rodada completa, uma suíte por vez, verde, depois de três iguais e verdes sobre o `1e1bd11`, antes de juntar o #83.
+Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `db3729e` (com o #85 e o #86 dentro), uma suíte por vez, numa rodada completa.
 
-| Suíte | Resultado sobre o `ef095cf` |
+| Suíte | Resultado sobre o `db3729e` |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 552 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 595 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 22 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 80 passaram |
+| Motor (`npm run test:b2`) | 110 passaram |
 | Integrantes (`npm run test:b3`) | 79 passaram |
-| Cofre, conectores e notas (`npm run test:e4a`) | 82, 90 e 116 passaram |
-| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 19 de 19 roteiros, 891 checagens |
+| Cofre, conectores e notas (`npm run test:e4a`) | 128, 93 e 156 passaram |
+| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 21 de 21 roteiros, 962 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
+
+**Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 53 no total, incluídos os seis gatilhos do banco. Em todas, o teste dela caiu.
 
 O teste de ponta a ponta usa o cliente oficial (`@modelcontextprotocol/client`) por HTTP: descobre os metadados, autoriza com PKCE, entra com senha e segundo fator (Supabase falso, com o contrato do verdadeiro), consente, lista, lê, propõe e renova. No fim, confere que as tarefas não mudaram e que o cartão nasceu.
 

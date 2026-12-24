@@ -918,8 +918,13 @@ describe('CTB-ECD-TRANSMITIR', () => {
         await reescrever(a.cartao_id, { ...linha!.argumentos, exercicio: '1999' })
         await expect(conferir(a.cartao_id, false)).rejects.toMatchObject({ codigo: expect.stringMatching(/ARGUMENTOS_INVALIDOS|SEM_APROVACAO/) })
         await reescrever(a.cartao_id, linha!.argumentos)
-        await admin`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-ana'`
-        await expect(conferir(a.cartao_id, false)).rejects.toMatchObject({ codigo: 'APROVADOR_SEM_PERMISSAO' })
+        // Sem a marca (o acesso se perdeu antes de o banco marcar), vale o acesso de agora.
+        await admin.begin(async (tx) => {
+          await tx`set local session_replication_role = replica`
+          await tx`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-ana'`
+        })
+        expect((await admin`select decisao_revogada_em from cartao_aprovacao where id = ${a.cartao_id}`)[0]!.decisao_revogada_em).toBeNull()
+        await expect(conferir(a.cartao_id, false)).rejects.toMatchObject({ codigo: 'APROVADOR_SEM_PERMISSAO', message: expect.stringContaining('Quem aprovou não pode mais') })
       })
 
       it('desistido também é candidato: a marca o acha, e sem marca ele tira a certeza, e não a ganha', async () => {
