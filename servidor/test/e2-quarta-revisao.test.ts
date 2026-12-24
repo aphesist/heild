@@ -49,7 +49,7 @@ async function raiz() {
   return ok(await ferramenta(m.app, adm, 'armazenamento.configurar', { tipo: 'pasta_local', nome: 'Servidor', raizes: [{ localizacao: 'Quarta' }] })).raizes[0] as string
 }
 
-const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, avisos: [], extrato: null, miniatura: false } as never
+const VAZIA: Lido['leitura'] = { versao: 1, paginas: 1, paginas_lidas: 1, origem_texto: 'arquivo', tipo: null, confianca: 0, pessoal: null, sinal_de_pessoal: null, sinal_de_pessoa: null, faltou: [], campos: { cnpjs: [], cpfs: [], competencia: null, vencimento: null, data_emissao: null, valor_centavos: null, valor_conferir: null, codigo_barras: null, numero: null }, avisos: [], extrato: null, miniatura: false } as never
 
 beforeAll(async () => {
   m = await montarMundo()
@@ -325,6 +325,15 @@ describe('documento do escritório', () => {
     await varrer(base, { escritorio_id: ESC, raiz_id })
     expect((await doc(modelo)).arq.caminho_origem).toContain('Sem dono/')
     expect(await marca(modelo)).toBeUndefined()
+  })
+  it('duas varreduras da mesma pasta ao mesmo tempo (a do relógio e a pedida) não tropeçam uma na outra', async () => {
+    const raiz_id = await raiz()
+    const pasta = path.join(m.pasta, ESC, 'Quarta', '_escritorio', 'Juntas')
+    await mkdir(pasta, { recursive: true })
+    for (let i = 0; i < 40; i++) await writeFile(path.join(pasta, `junta-${i}.csv`), csv())
+    await Promise.all([1, 2, 3, 4].map(() => varrer(base, { escritorio_id: ESC, raiz_id })))
+    const [n] = await banco()`select count(*)::int as n from documento where escritorio_id = ${ESC} and nome_arquivo like 'junta-%'`
+    expect(n!.n).toBe(40)
   })
 })
 

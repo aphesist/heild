@@ -74,6 +74,8 @@ async function darCliente(tx: Tx, doc: L, cliente_id: string | null): Promise<bo
 
 export async function aplicarItens(b: Base, tx: Tx, escritorio_id: string, raiz: L, donos: Donos, itens: ItemOrigem[], r: Resumo, adiados: ItemOrigem[] | null = null) {
   if (!itens.length) return
+  // Duas varreduras da mesma raiz se encontram (a do relógio e a que alguém pediu): a segunda espera a página da primeira, e a vê.
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`armazenamento.varrer:${escritorio_id}:${raiz.id}`}, 0))`
   const doBanco = await tx`select a.id, a.id_externo, a.caminho_origem, a.versao_externa, a.bytes_ausentes_desde, a.gravacao, a.pasta, a.pasta_fixada, a.visibilidade_forcada, a.visibilidade_motivo, a.visibilidade_por, a.estado, a.conferencia, a.conferencia_detalhe, a.dono_confirmado, a.sha256_origem
     from documento_arquivo a where a.raiz_id = ${raiz.id} and (a.id_externo = any(${itens.map((i) => i.id_externo)}) or a.caminho_origem = any(${itens.map((i) => i.caminho)}))`
   const porId = new Map(doBanco.filter((x) => x.id_externo).map((x) => [String(x.id_externo), x as L]))
