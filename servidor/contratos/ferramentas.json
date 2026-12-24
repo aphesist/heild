@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "265b3d8947f337ac",
+  "catalogo_hash": "be74b36fb7aabab9",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -11254,7 +11254,7 @@
     {
       "name": "servico_avulso_autorizar",
       "nome": "servico_avulso.autorizar",
-      "description": "A pessoa do cliente autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor.",
+      "description": "O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11293,6 +11293,7 @@
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
+        "FORA_DO_APP_CLIENTE",
         "REGRA_DE_NEGOCIO",
         "VERSAO_DESATUALIZADA"
       ],
@@ -11301,7 +11302,7 @@
     {
       "name": "servico_avulso_recusar",
       "nome": "servico_avulso.recusar",
-      "description": "A pessoa do cliente recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.",
+      "description": "O sócio recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11338,6 +11339,7 @@
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [
         "NAO_ENCONTRADO",
+        "FORA_DO_APP_CLIENTE",
         "REGRA_DE_NEGOCIO"
       ],
       "x-heild-origem": "catalogo"

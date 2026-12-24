@@ -387,21 +387,22 @@ definirEscrita({
   },
 })
 
-/** O serviço que ainda espera a resposta de quem decide pela empresa: financeiro ou sócio. */
+/** O serviço que ainda espera a resposta. Quem decide pela empresa é o sócio, como na tela; o financeiro só o vê. */
 function avulsoProposto(c: ChamadaEscrita, id: string): Linha {
   const s = obter('servico_avulso', id)
   if (!s || s.cliente_id !== c.cliente!.cliente_id || !temArea(c.cliente!, 'financeiro')) throw naoEncontrei('esse serviço')
+  if (!ehSocio(c.cliente!)) throw erro('FORA_DO_APP_CLIENTE', 'Quem autoriza ou recusa um serviço avulso é o sócio da empresa.')
   if (s.situacao !== 'proposto') throw erro('REGRA_DE_NEGOCIO', s.situacao === 'cancelado' ? 'Essa proposta já foi encerrada.' : 'Esse serviço já foi autorizado.')
   return s
 }
 
 definirEscrita({
   nome: 'servico_avulso.autorizar',
-  descricao: 'A pessoa do cliente autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor.',
+  descricao: 'O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa.',
   entrada: z.object({ servico_avulso_id: Id, valor_centavos: z.number().int().positive().describe('O valor que apareceu na tela: se mudou, não autoriza.') }),
   meta: { modulo: 'financeiro' },
   so: 'cliente',
-  erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO', 'VERSAO_DESATUALIZADA'],
+  erros: ['NAO_ENCONTRADO', 'FORA_DO_APP_CLIENTE', 'REGRA_DE_NEGOCIO', 'VERSAO_DESATUALIZADA'],
   executar: (e, c) => {
     const s = avulsoProposto(c, e.servico_avulso_id)
     if (Math.round(Number(s.valor) * 100) !== e.valor_centavos) throw erro('VERSAO_DESATUALIZADA', 'O valor mudou desde que a tela abriu. Confira de novo.')
@@ -409,19 +410,23 @@ definirEscrita({
     const recibo = protocolo(quando, [s.id, String(e.valor_centavos), c.quem])
     return bancoAtual().transacao((tx) => {
       gravar(tx, 'servico_avulso', { ...s, situacao: 'aceito', aceite_ref: recibo, extras: { ...s.extras, aceite: { por: c.cliente!.nome, login_id: c.cliente!.login_id ?? null, em: quando } }, atualizado_em: quando })
+      // Só o pedido do próprio cliente que ninguém começou, ou que esperava por ele: o resto quem move é o escritório.
+      const t = s.tarefa_id ? obter('tarefa', s.tarefa_id) : undefined
+      const comeca = !!t && t.cliente_id === s.cliente_id && t.origem === 'pedido_cliente' && !t.arquivado_em && ['a_fazer', 'aguardando_cliente'].includes(t.status)
+      if (comeca) gravar(tx, 'tarefa', { ...t, status: 'em_andamento', status_desde: quando, aguardando_detalhe: null, atualizado_em: quando })
       c.evento(tx, { texto: `autorizou o serviço avulso "${s.descricao}"`, ref: s.id, cliente_id: s.cliente_id, setor_id: 'financeiro_escritorio', resumo: { valor_centavos: e.valor_centavos, protocolo: recibo } })
-      return { servico_avulso_id: s.id, situacao: 'aceito', protocolo: recibo }
+      return { servico_avulso_id: s.id, situacao: 'aceito', protocolo: recibo, pedido_iniciado: comeca }
     })
   },
 })
 
 definirEscrita({
   nome: 'servico_avulso.recusar',
-  descricao: 'A pessoa do cliente recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.',
+  descricao: 'O sócio recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.',
   entrada: z.object({ servico_avulso_id: Id, motivo: z.string().trim().min(3).max(280).optional() }),
   meta: { modulo: 'financeiro' },
   so: 'cliente',
-  erros: ['NAO_ENCONTRADO', 'REGRA_DE_NEGOCIO'],
+  erros: ['NAO_ENCONTRADO', 'FORA_DO_APP_CLIENTE', 'REGRA_DE_NEGOCIO'],
   executar: (e, c) => {
     const s = avulsoProposto(c, e.servico_avulso_id)
     const quando = agora()

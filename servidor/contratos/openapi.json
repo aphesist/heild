@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "265b3d8947f337ac",
+    "version": "be74b36fb7aabab9",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -152238,7 +152238,7 @@
     "/v1/ferramentas/servico_avulso.autorizar": {
       "post": {
         "operationId": "servico_avulso_autorizar",
-        "summary": "A pessoa do cliente autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor.",
+        "summary": "O sócio autoriza o serviço avulso pelo valor proposto. O aceite fica com nome, hora e valor, e o pedido que esperava por ele começa.",
         "tags": [
           "plataforma"
         ],
@@ -153130,6 +153130,7 @@
         "x-heild-exposta-mcp": false,
         "x-heild-erros": [
           "NAO_ENCONTRADO",
+          "FORA_DO_APP_CLIENTE",
           "REGRA_DE_NEGOCIO",
           "VERSAO_DESATUALIZADA"
         ],
@@ -153139,7 +153140,7 @@
     "/v1/ferramentas/servico_avulso.recusar": {
       "post": {
         "operationId": "servico_avulso_recusar",
-        "summary": "A pessoa do cliente recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.",
+        "summary": "O sócio recusa o serviço avulso proposto. A proposta se encerra; para voltar atrás, o escritório propõe de novo.",
         "tags": [
           "plataforma"
         ],
@@ -154029,6 +154030,7 @@
         "x-heild-exposta-mcp": false,
         "x-heild-erros": [
           "NAO_ENCONTRADO",
+          "FORA_DO_APP_CLIENTE",
           "REGRA_DE_NEGOCIO"
         ],
         "x-heild-origem": "catalogo"

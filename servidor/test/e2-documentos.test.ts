@@ -380,11 +380,25 @@ describe('visibilidade e app do cliente', () => {
     await banco()`insert into servico_avulso (escritorio_id, id, cliente_id, descricao, valor, origem, situacao) values (${ESC}, ${id}, 'c2', 'Declaração avulsa', 350, 'manual', 'proposto')`
     const recusar = (t: string, e: object = {}) => ferramenta(m.app, t, 'servico_avulso.recusar', { servico_avulso_id: id, ...e })
     expect((await recusar(rh.token)).corpo.codigo).toBe('NAO_ENCONTRADO')
+    // O financeiro o vê, mas quem decide é o sócio.
+    const { token: fin } = await convidarEAceitar(m, adm, { cliente_id: 'c2', nome: 'Félix Fictício', email: 'felix.avulso@exemplo.test', papel: 'financeiro' })
+    for (const t of ['servico_avulso.recusar', 'servico_avulso.autorizar']) expect((await ferramenta(m.app, fin, t, { servico_avulso_id: id, ...(t.endsWith('autorizar') ? { valor_centavos: 35000 } : {}) })).corpo.codigo, t).toBe('FORA_DO_APP_CLIENTE')
     const r = await recusar(socio.token, { motivo: 'Está caro' })
     expect(r.status, JSON.stringify(r.corpo)).toBe(200)
     expect((await banco()`select situacao, motivo, extras from servico_avulso where escritorio_id = ${ESC} and id = ${id}`)[0]).toMatchObject({ situacao: 'cancelado', motivo: 'Está caro', extras: { recusa: { por: 'Sofia Fictícia', login_id: expect.any(String) } } })
     expect((await recusar(socio.token)).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
     expect((await ferramenta(m.app, socio.token, 'servico_avulso.autorizar', { servico_avulso_id: id, valor_centavos: 35000 })).corpo.codigo).toBe('REGRA_DE_NEGOCIO')
+  })
+
+  it('o avulso autorizado começa o pedido que esperava por ele, e nenhum outro', async () => {
+    const casos = [['a_fazer', 'pedido_cliente', 'em_andamento'], ['aguardando_cliente', 'pedido_cliente', 'em_andamento'], ['aguardando_terceiro', 'pedido_cliente', 'aguardando_terceiro'], ['em_revisao', 'pedido_cliente', 'em_revisao'], ['a_fazer', 'pessoa', 'a_fazer']] as const
+    for (const [i, [status, origem, depois]] of casos.entries()) {
+      await banco()`insert into tarefa (escritorio_id, id, cliente_id, setor_id, atividade_id, titulo, origem, quem_conclui, status, status_desde, prioridade, risco, checklist, extras) values (${ESC}, ${`tk-av${i}`}, 'c2', 'fiscal', 'FIS-036', 'Declaração', ${origem}, 'agente_prepara_pessoa_conclui', ${status}, now(), 'normal', false, '[]', '{}')`
+      await banco()`insert into servico_avulso (escritorio_id, id, cliente_id, descricao, valor, origem, situacao, tarefa_id) values (${ESC}, ${`sa-av${i}`}, 'c2', 'Declaração avulsa', 350, 'pedido_app', 'proposto', ${`tk-av${i}`})`
+      const r = await ferramenta(m.app, socio.token, 'servico_avulso.autorizar', { servico_avulso_id: `sa-av${i}`, valor_centavos: 35000 })
+      expect(r.corpo.dados, JSON.stringify(r.corpo)).toMatchObject({ situacao: 'aceito', pedido_iniciado: status !== depois })
+      expect((await banco()`select status from tarefa where escritorio_id = ${ESC} and id = ${`tk-av${i}`}`)[0].status, `${status} ${origem}`).toBe(depois)
+    }
   })
 
   it('o contato de duas empresas só mexe na que está aberta', async () => {
