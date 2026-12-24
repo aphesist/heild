@@ -115,9 +115,43 @@ function desembrulhar(pfx: Buffer, senha: string | null): ConteudoDoPfx {
     return der ? [{ cert: b.cert ?? null, der }] : []
   })
   // O titular é o certificado cuja chave pública casa com a privada; os outros são a cadeia.
-  const titular = chave && certs.find((c) => (c.cert ? (c.cert.publicKey as forge.pki.rsa.PublicKey).n.equals(chave.n) : casa(c.der, chave)))
+  const destaChave = chave ? certs.filter((c) => (c.cert ? (c.cert.publicKey as forge.pki.rsa.PublicKey).n.equals(chave.n) : casa(c.der, chave))) : []
+  const titular = oQueVale(destaChave, (c) => c.der)
   if (!chave || !titular) throw new RecusaPfx('PFX_INVALIDO', 'O arquivo não traz a chave privada. Exporte o A1 de novo marcando "exportar a chave privada".')
-  return { chave, titular: titular.cert, ders: [titular, ...certs.filter((c) => c !== titular)].map((c) => c.der) }
+  return { chave, titular: titular.cert, ders: [titular, ...certs.filter((c) => !destaChave.includes(c))].map((c) => c.der) }
+}
+
+/** Renovado com a mesma chave, o arquivo traz o velho e o novo: fica o que vale hoje e, entre eles, o que dura mais. */
+function oQueVale<T>(candidatos: T[], der: (c: T) => Buffer): T | undefined {
+  const agora = Date.now()
+  const peso = (c: T): [number, number] => {
+    const x = new X509Certificate(der(c))
+    const [de, ate] = [Date.parse(x.validFrom), Date.parse(x.validTo)]
+    return [de <= agora && agora < ate ? 1 : 0, ate]
+  }
+  return candidatos.map((c) => ({ c, p: peso(c) })).sort((a, b) => b.p[0] - a.p[0] || b.p[1] - a.p[1])[0]?.c
+}
+
+/** Marcado como de quem emite certificados. `ca` do Node só responde sim se ele também puder assinar outros. */
+function eDeAutoridade(c: X509Certificate): boolean {
+  const { asn1 } = forge
+  const tbs = (asn1.fromDer(c.raw.toString('binary')).value as forge.asn1.Asn1[])[0]!.value as forge.asn1.Asn1[]
+  const extensoes = tbs.find((x) => x.tagClass === asn1.Class.CONTEXT_SPECIFIC && (x.type as number) === 3)
+  for (const e of ((extensoes?.value as forge.asn1.Asn1[] | undefined)?.[0]?.value ?? []) as forge.asn1.Asn1[]) {
+    const partes = e.value as forge.asn1.Asn1[]
+    if (asn1.derToOid(partes[0]!.value as string) !== '2.5.29.19') continue
+    const [ca] = asn1.fromDer(partes.at(-1)!.value as string).value as forge.asn1.Asn1[]
+    if (ca?.type === asn1.Type.BOOLEAN && (ca.value as string).charCodeAt(0) !== 0) return true
+  }
+  return c.ca
+}
+
+/** Um certificado para se apresentar: não é o de quem emite nem o que só serve a servidor. */
+function conferirFinalidade(c: X509Certificate, frases: { autoridade: string; servidor: string }) {
+  if (eDeAutoridade(c)) throw new RecusaPfx('PFX_INVALIDO', frases.autoridade)
+  // `keyUsage` do Node é a lista de usos estendidos; sem ela, o certificado serve para tudo.
+  const usos = c.keyUsage as string[] | undefined
+  if (usos?.length && !usos.some((u) => USOS_DE_CLIENTE.has(u))) throw new RecusaPfx('PFX_INVALIDO', frases.servidor)
 }
 
 function casa(der: Buffer, chave: forge.pki.rsa.PrivateKey): boolean {
@@ -137,6 +171,7 @@ export function abrir(pfx: Buffer, senha: string): { aberto: CertificadoAberto; 
   const { titular } = conteudo
   const documento = titular && documentoDoTitular(titular)
   if (!titular || !documento) throw new RecusaPfx('CERTIFICADO_NAO_E_ICP', 'O certificado não identifica um CNPJ ou CPF como a ICP-Brasil exige.')
+  conferirFinalidade(new X509Certificate(conteudo.ders[0]!), { autoridade: 'Este é o certificado de uma autoridade, e não o do titular. Envie o A1 que a certificadora entregou.', servidor: 'Este certificado é de servidor, e não serve para se apresentar aos órgãos. Envie o A1 da empresa ou da pessoa.' })
   return {
     aberto: paraPem(conteudo),
     dados: {
@@ -169,10 +204,11 @@ function doPar(certificado: Uint8Array, chave: Uint8Array): CertificadoAberto {
   try {
     const privada = createPrivateKey(Buffer.from(chave))
     const certs = [...Buffer.from(certificado).toString('latin1').matchAll(BLOCO)].slice(0, 10).map((m) => new X509Certificate(m[0]))
-    const titular = certs.find((c) => c.checkPrivateKey(privada))
+    const destaChave = certs.filter((c) => c.checkPrivateKey(privada))
+    const titular = oQueVale(destaChave, (c) => c.raw)
     if (!certs.length) throw torto
     if (!titular) throw new RecusaPfx('PFX_INVALIDO', 'A chave não é a deste certificado. Envie o par que o fornecedor gerou junto.')
-    return { chave_pem: privada.export({ type: 'pkcs8', format: 'pem' }) as string, certificados_pem: [titular, ...certs.filter((c) => c !== titular)].map((c) => c.toString()) }
+    return { chave_pem: privada.export({ type: 'pkcs8', format: 'pem' }) as string, certificados_pem: [titular, ...certs.filter((c) => !destaChave.includes(c))].map((c) => c.toString()) }
   } catch (e) {
     throw e instanceof RecusaPfx ? e : torto
   }
@@ -207,10 +243,7 @@ export function abrirDoFornecedor(a: ArquivoDoFornecedor): { aberto: Certificado
   const bits = detalhes?.modulusLength ?? 0
   if (tipo !== 'rsa' || bits < 2048 || bits > 4096) throw new RecusaPfx('PFX_INVALIDO', 'A chave deste certificado não é de um tipo aceito (RSA de 2048 a 4096 bits).')
   if (c.raw.includes(TITULAR_ICP) || NOME_ICP.test(c.issuer) || NOME_ICP.test(c.subject)) throw new RecusaPfx('PFX_INVALIDO', 'Este é um certificado da ICP-Brasil. Aqui vai o que o próprio fornecedor emitiu para a sua conta.')
-  if (c.ca) throw new RecusaPfx('PFX_INVALIDO', 'Este é o certificado de quem emite, e não o da sua conta. Envie o que o fornecedor gerou para ela.')
-  // `keyUsage` do Node é a lista de usos estendidos; sem ela, o certificado serve para tudo.
-  const usos = c.keyUsage as string[] | undefined
-  if (usos?.length && !usos.some((u) => USOS_DE_CLIENTE.has(u))) throw new RecusaPfx('PFX_INVALIDO', 'Este certificado não serve para se apresentar ao fornecedor. Envie o que ele gerou para acesso à API.')
+  conferirFinalidade(c, { autoridade: 'Este é o certificado de quem emite, e não o da sua conta. Envie o que o fornecedor gerou para ela.', servidor: 'Este certificado não serve para se apresentar ao fornecedor. Envie o que ele gerou para acesso à API.' })
   const emissor = new Map(c.issuer.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)] as const))
   return { aberto, dados: { emissor: (emissor.get('CN') ?? emissor.get('O') ?? '').slice(0, 200), valido_de: new Date(c.validFrom), valido_ate: new Date(c.validTo), impressao: createHash('sha256').update(c.raw).digest('hex') } }
 }

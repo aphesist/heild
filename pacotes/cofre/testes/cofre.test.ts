@@ -138,6 +138,16 @@ describe('receber o certificado', () => {
     expect(await enviar(outro.pfx, outro.senha)).toBe('TITULAR_NAO_CONFERE')
     const comum = gerarA1({ cnpj: s.cnpj, sem_icp: true })
     expect(await enviar(comum.pfx, comum.senha)).toBe('CERTIFICADO_NAO_E_ICP')
+    // Emitido por quem é confiável, com o CNPJ certo, mas que não é para se apresentar.
+    for (const como of ['autoridade', 'marcado', 'servidor'] as const) {
+      const x = gerarA1({ cnpj: s.cnpj, como })
+      expect(await enviar(x.pfx, x.senha), como).toBe('PFX_INVALIDO')
+    }
+    // Assinatura que dá para imitar não prova quem emitiu.
+    for (const resumo of ['sha1', 'md5'] as const) {
+      const x = gerarA1({ cnpj: s.cnpj, resumo })
+      expect(await enviar(x.pfx, x.senha), resumo).toBe('CERTIFICADO_NAO_E_ICP')
+    }
     expect(m.guarda.objetos.size).toBe(0)
     expect(await comEscritorio(sql, s.esc, (tx) => tx`select 1 from credencial`)).toHaveLength(0)
   })

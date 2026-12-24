@@ -75,15 +75,32 @@ PUBLICA=$(echo "$PRIVADA" | base64 -d | openssl pkey -inform DER -pubout -outfor
 
 1. No worker e no cofre, `HEILD_CARTAO_CHAVE_PUBLICA=nova,anterior`, e reiniciar os dois.
 2. Na API, a privada nova. O que for decidido daqui em diante leva o selo novo; o decidido antes segue valendo pela anterior.
-3. Tirar a anterior quando não houver execução nem envio na fila ou parado de antes da troca.
+3. Tirar a anterior quando nada decidido antes da troca ainda puder sair. As duas consultas têm de voltar vazias, com a hora do passo 2 no lugar de `:troca` e um papel que leia todos os escritórios:
+
+```sql
+-- Execuções com cartão decidido antes da troca: em andamento, ou paradas e ainda por retomar.
+select e.id, e.escritorio_id, e.estado from execucao e
+join cartao_aprovacao c on c.escritorio_id = e.escritorio_id and c.execucao_id = e.id
+where c.status in ('aprovado', 'editado_e_aprovado') and c.decidido_em < :troca and e.estado not in ('concluida', 'cancelada');
+-- Mensagens do CRM aprovadas por cartão e ainda na fila, também as agendadas: elas não têm execução esperando.
+select e.mensagem_id, e.escritorio_id, e.conversa_id, e.sair_em from entrega_mensagem e
+join mensagem m on m.id = e.mensagem_id and m.criado_em = e.criado_em
+join cartao_aprovacao c on c.escritorio_id = e.escritorio_id and c.id = m.extras #>> '{aprovada_por,cartao_id}'
+where e.estado in ('na_fila', 'enviando') and c.decidido_em < :troca;
+```
 
 **Se a ordem falhar** (a privada nova na API antes da pública nova no worker e no cofre, ou a anterior tirada cedo demais), o que for decidido ou estiver esperando nesse intervalo é recusado antes de sair, e **nada volta sozinho**, nem depois de a chave chegar: a mesma recusa é também o sinal de cartão adulterado.
 
 1. Pôr a pública que falta no worker e no cofre, e reiniciar os dois.
-2. Achar o que parou. No motor: `select id, cliente_id, erro from execucao where estado = 'falhou' and erro ->> 'codigo' in ('CARTAO_SEM_SELO', 'DA_CIENCIA')`. O primeiro código é do worker sem a chave; o segundo, do cofre ou dos conectores, e vale também para cartão que não serve por outro motivo. No CRM a mensagem não se retoma: alguém a escreve de novo (`BE-E6.md`).
+2. Achar o que parou. No motor: `select id, cliente_id, erro from execucao where estado = 'falhou' and erro ->> 'codigo' in ('CARTAO_SEM_SELO', 'DA_CIENCIA')`. O primeiro código é do worker sem a chave; o segundo, do cofre ou dos conectores, e vale também para cartão que não serve por outro motivo. No CRM: `select mensagem_id, conversa_id from entrega_mensagem where estado = 'falhou' and erro_codigo = 'CARTAO_SEM_SELO'`. A mensagem não se retoma: alguém a escreve de novo. A que ainda está na fila sai sozinha com a chave de volta, porque só é conferida na hora de sair.
 3. Em cada execução, `execucao.retomar`, por uma pessoa. A decisão já tomada passa por todas as conferências de novo e sai, sem outro cartão. Se ainda assim parar com `CARTAO_SEM_SELO`, a decisão não foi assinada por nenhuma das chaves da lista: não insistir, e investigar como adulteração.
 
-O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou. Se a privada anterior vazou, a pública dela sai na hora e não volta: o que ela assinou e ainda não saiu precisa de cartão novo.
+O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou.
+
+**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um: repete a recusa com o mesmo cartão. As mesmas consultas dizem o que é:
+
+- **Execução:** pedir de novo pela mesma ferramenta (na manifestação, `notas.manifestar`), com os mesmos dados. A recusa por falta de selo é definitiva e solta o envio: o pedido novo traz cartão novo, e a parada fica como está, sem ser retomada. Se ele responder `RETOMAR_ANTERIOR`, a parada já tinha tentado sair e ficou sem resposta: pedir com `desistir_da_parada: true`, que só é aceito se nada saiu. Se pode ter saído, retomar a parada pergunta à SEFAZ sem usar o cartão.
+- **Mensagem do CRM:** escrever de novo na conversa ou pedir outra ao integrante. A que está na fila é recusada quando chegar a vez dela.
 
 O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/credenciais` com o token da sessão e `{ tipo: 'a1_cliente', cliente_id, pfx_b64, senha }`. A resposta traz a credencial `a_vincular`. O aceite do termo é na API: `credencial.vincular` (equipe) ou `credencial.vincular_minha` (cliente), com `outro_sistema: 'nao' | 'sim' | 'nao_sei'`. Com "não", a captura começa no minuto seguinte. Nos outros casos, ou sem resposta, NF-e e CT-e ficam pausados com a explicação, e `notas.configurar_captura` recebe a decisão: `nao` ou `convive`.
 
@@ -434,10 +451,12 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 - A credencial vence com o certificado, inteira: na Efí, o boleto também para. O aviso sai em 30, 15 e 5 dias.
 - Para acrescentar ou renovar o certificado, envia-se a credencial toda de novo, porque o cofre não devolve o que guardou.
 - Só o worker o apresenta. Quem tomasse a API não emitiria Pix, mas emitiria e cancelaria o boleto da Efí, que não usa certificado: ver a prova de decisão, abaixo.
-- Há uma credencial ativa por conector. Vincular a da conta de teste troca a de produção, que volta em até 7 dias desfazendo a revogação.
+- Há uma credencial ativa por conector. Vincular a da conta de teste troca a de produção, que volta em até 7 dias com outro `credencial.vincular` dela. Desfazer a revogação não serve: ela foi trocada, e não revogada.
 - Trocar uma credencial com certificado por uma sem ele é aceito e avisa os Administradores na hora.
 - Quem confere o certificado é o próprio fornecedor, na conexão. O cofre exige que a chave seja a dele, RSA de 2048 a 4096 bits, e que esteja na validade. Um que ainda não começou a valer é recusado, com uma hora de folga para relógio adiantado.
-- São recusados o certificado que emite outros e o que só serve para servidor. **A confirmar com cada banco** que o dele não vem assim.
+- São recusados o certificado marcado como de autoridade, mesmo sem poder assinar outros, e o que só serve para servidor. **A confirmar com cada banco** que o dele não vem assim. As mesmas recusas valem para o A1.
+- Se o arquivo traz mais de um certificado da mesma chave (renovado sem trocar a chave), fica o que vale hoje e, entre eles, o que dura mais. Vale também para o A1.
+- Assinatura com MD5 ou SHA-1 é recusada no A1, no do titular e em qualquer intermediária, porque ali o cofre sobe a cadeia até a ICP-Brasil. No do banco o cofre não confere a assinatura, e por isso a aceita: quem a confere é o próprio banco.
 - Certificado da ICP-Brasil é recusado aqui: ele entra como A1, com titular e termo, e o cliente consegue revogá-lo.
 
 **O que está garantido, com teste**
@@ -449,7 +468,7 @@ Alguns bancos só atendem quem se apresenta com um certificado que **eles** emit
 | Só sai para o banco | O endereço do pedido e o do token estão na lista de hosts do conector, e são do mesmo ambiente. Redirecionamento não é seguido, e nenhuma variável de ambiente desliga a conferência do servidor |
 | A chave de produção não vai ao endereço de teste, nem o contrário | O ambiente dito no envio é comparado com o da conexão antes de abrir a rede |
 | Cartão | Na capacidade que declara `cartao`, ele é conferido antes de abrir o segredo: sem um que valha para este cliente e estes dados, nem o token é pedido |
-| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais, nem se a revogação for desfeita. Vale uma hora no máximo, diga o banco o que disser, e cai quando o banco responde 401 |
+| Troca e revogação | A credencial é conferida antes de olhar o token guardado, e o token é de uma credencial só. Trocada ou revogada, ele não serve mais, nem se a revogação for desfeita. Vale uma hora no máximo, diga o banco o que disser, e cai quando o banco responde 401, ou 403 duas vezes seguidas. Se a revogação, a troca ou a pausa da conexão chega enquanto o token é pedido, o pedido não sai. Depois que ele saiu para o banco, não há como parar |
 | O certificado chega ao banco como ele o emitiu | Os bytes originais são mantidos, também com assinatura RSA-PSS ou ECDSA |
 
 **Ligar a cobrança ao cofre com prova de decisão (depois do #64).** O cofre só exige cartão de quem o declara, e `cobranca.emitir` e `cobranca.cancelar` do Financeiro não o declaram. Um cartão do cofre vale para um envio, e a aprovação de um lote ou contrato vale para muitas cobranças. Sem mais nada, quem tomasse o worker emitiria cobrança sem aprovação, em qualquer provedor; e quem tomasse a API, onde não há certificado (Asaas e boleto da Efí). Por decisão da coordenação, **nenhuma conta do Asaas, da Efí ou do Inter é conectada antes disto**, em PR próprio desta trilha com a do Financeiro:

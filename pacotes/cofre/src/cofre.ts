@@ -79,6 +79,8 @@ export class Cofre {
   readonly #tokens = new Map<string, { token: string; ate: number }>()
   /** O pedido de token em andamento: quem chega no meio espera por ele, em vez de pedir outro. */
   readonly #pedindo = new Map<string, Promise<string>>()
+  /** Quantas vezes seguidas o fornecedor respondeu 403 a cada credencial. */
+  readonly #negados = new Map<string, number>()
 
   constructor(o: OpcoesCofre) {
     const erros = [...o.politicas].flatMap(([id, p]) => errosDaPolitica(id, p))
@@ -215,13 +217,13 @@ export class Cofre {
     try {
       const segredo = await this.#abrir(p, aut.ref)
       // Quem escreve a conexão não escolhe para onde vai a credencial: a de produção não sai para o endereço de teste.
-      if (segredo.forma === 'campos' && (segredo.ambiente ?? 'producao') !== aut.ambiente) throw new ErroCofre('CREDENCIAL_INCOMPATIVEL', `Esta credencial é da conta de ${segredo.ambiente === 'teste' ? 'teste' : 'produção'}, e a conexão está em ${aut.ambiente === 'teste' ? 'teste' : 'produção'}.`)
+      if (segredo.forma === 'campos' && (segredo.ambiente ?? 'producao') !== aut.ambiente) throw new NegadoNoUso('CREDENCIAL_INCOMPATIVEL', `Esta credencial é da conta de ${segredo.ambiente === 'teste' ? 'teste' : 'produção'}, e a conexão está em ${aut.ambiente === 'teste' ? 'teste' : 'produção'}.`)
       const { resultado, status } = await this.#executar(p, segredo, aut)
       await this.fechar(p, quem, aut, 'ok', null, status)
       return resultado as ResultadoUso<U>
     } catch (e) {
       const erro = limpo(e)
-      await this.fechar(p, quem, aut, 'erro', erro.codigo, erro.status_http)
+      await this.fechar(p, quem, aut, erro instanceof NegadoNoUso ? 'negado' : 'erro', erro.codigo, erro.status_http)
       throw erro
     }
   }
@@ -322,10 +324,10 @@ export class Cofre {
       const veio = Buffer.from(u.assinatura, h.codificacao)
       return { resultado: { confere: veio.length === calculado.length && timingSafeEqual(veio, calculado) }, status: null }
     }
-    const { pedido, material, segredos } = await this.#montar(p, u.pedido, s, c)
+    const { pedido, material, segredos, esperou } = await this.#montar(p, u.pedido, s, c)
+    if (esperou) await this.#aindaVale(p, c)
     const r = await pedirHttps(pedido, material, this.#o.rede)
-    // O fornecedor não aceita mais o token: o próximo uso pede outro.
-    if (r.status === 401) this.#esquecer(p)
+    this.#ouvir(p, r.status)
     return { resultado: limpar(r, segredos), status: r.status }
   }
 
@@ -338,6 +340,7 @@ export class Cofre {
     }
     let corpo = base.corpo
     let material: CertificadoAberto | null = null
+    let esperou = false
     const segredos: string[] = []
     const ler = (nome: string) => {
       const v = campo(s, nome)
@@ -359,12 +362,31 @@ export class Cofre {
           cabecalhos['content-type'] ??= 'application/x-www-form-urlencoded'
         }
       } else {
-        const token = await this.#token(p, f, s, c, segredos)
+        const { token, guardado } = await this.#token(p, f, s, c, segredos)
+        esperou ||= !guardado
         segredos.push(token)
         cabecalhos.authorization = `Bearer ${token}`
       }
     }
-    return { pedido: { ...base, url: url.toString(), cabecalhos, corpo }, material, segredos }
+    return { pedido: { ...base, url: url.toString(), cabecalhos, corpo }, material, segredos, esperou }
+  }
+
+  /** Pedir o token leva tempo, e nesse meio alguém pode ter revogado ou trocado a credencial, ou parado a conexão: aí nada mais sai. */
+  async #aindaVale(p: PedidoUso, c: Autorizado) {
+    const [l] = await comEscritorio(this.#o.sql, p.escritorio_id, (tx) => tx`select k.situacao, k.versao, x.situacao as conexao from credencial k join conexao x on x.id = ${p.conexao_id} where k.id = ${p.credencial_id}`)
+    if (l?.situacao !== 'ativa' || l.versao !== c.versao) throw new NegadoNoUso('CREDENCIAL_REVOGADA', 'A credencial não está mais ativa.')
+    if (CONEXAO_PARADA.has(l.conexao)) throw new NegadoNoUso('CREDENCIAL_INCOMPATIVEL', 'A conexão deste pedido foi parada.')
+  }
+
+  /** O 401 diz que o token não vale mais: o próximo uso pede outro. O 403 pode ser só falta de permissão; dois seguidos também o derrubam. */
+  #ouvir(p: PedidoUso, status: number) {
+    const dela = `${p.escritorio_id}|${p.credencial_id}`
+    const negados = status === 403 ? (this.#negados.get(dela) ?? 0) + 1 : 0
+    if (status === 401 || negados >= 2) this.#esquecer(p)
+    if (negados === 1) {
+      if (this.#negados.size > 5_000) this.#negados.clear()
+      this.#negados.set(dela, 1)
+    } else this.#negados.delete(dela)
   }
 
   /** Os tokens guardados desta credencial, em qualquer versão, deixam de valer. */
@@ -374,14 +396,14 @@ export class Cofre {
   }
 
   /** Troca de token de OAuth dentro do cofre. O token fica em memória, por credencial e versão. */
-  async #token(p: PedidoUso, f: Extract<Autenticacao, { url_token: string }>, s: Segredo, c: Autorizado, segredos: string[]): Promise<string> {
+  async #token(p: PedidoUso, f: Extract<Autenticacao, { url_token: string }>, s: Segredo, c: Autorizado, segredos: string[]): Promise<{ token: string; guardado: boolean }> {
     const escopo = f.forma === 'oauth2_cliente' ? (f.escopo ?? '') : ''
     const chave = [p.escritorio_id, p.credencial_id, c.versao, f.forma, f.url_token, escopo].join('|')
     const guardado = this.#tokens.get(chave)
-    if (guardado && guardado.ate > this.agora().getTime()) return guardado.token
+    if (guardado && guardado.ate > this.agora().getTime()) return { token: guardado.token, guardado: true }
     const emCurso = this.#pedindo.get(chave) ?? this.#pedirToken(p, f, s, c, chave, segredos).finally(() => this.#pedindo.delete(chave))
     this.#pedindo.set(chave, emCurso)
-    return emCurso
+    return { token: await emCurso, guardado: false }
   }
 
   async #pedirToken(p: PedidoUso, f: Extract<Autenticacao, { url_token: string }>, s: Segredo, c: Autorizado, chave: string, segredos: string[]): Promise<string> {
@@ -459,7 +481,7 @@ export class Cofre {
   }
 
   /** Fecha o que `autorizar` abriu, com o que o outro lado respondeu. */
-  private async fechar(p: PedidoUso, quem: Chamador, a: Autorizado, resultado: 'ok' | 'erro', codigo: string | null, status: number | null) {
+  private async fechar(p: PedidoUso, quem: Chamador, a: Autorizado, resultado: 'ok' | 'negado' | 'erro', codigo: string | null, status: number | null) {
     const agora = this.agora()
     await this.insistir(p, () =>
       comEscritorio(this.#o.sql, p.escritorio_id, async (tx) => {
@@ -556,6 +578,8 @@ interface Autorizado {
 }
 
 const NEGADOS = new Set(['SERVICO_NAO_AUTORIZADO', 'HOST_NAO_PERMITIDO', 'CREDENCIAL_INCOMPATIVEL', 'SEM_CARTAO', 'CHAMADOR_NAO_AUTORIZADO', 'AGUARDANDO_ENSAIO'])
+/** Recusa do próprio cofre depois de o uso começar: na trilha é `negado`, e não falha do outro lado. */
+class NegadoNoUso extends ErroCofre {}
 /** Fora do tipo próprio nada sai: a causa poderia trazer material. */
 const limpo = (e: unknown) => (e instanceof ErroCofre ? e : new ErroCofre('COFRE_INDISPONIVEL', 'O cofre não conseguiu usar a credencial.'))
 
