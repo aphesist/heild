@@ -80,9 +80,13 @@ create or replace function public.mensagem_guarda_quem_falou() returns trigger
 language plpgsql as $$
 begin
   new.autor_nome := old.autor_nome;
+  -- A tela regrava a linha com os `extras` que ela conhece: a chave que falta volta. A que vem mudada, `nao_se_reescreve` recusa.
+  if new.direcao = 'entrada' and old.extras ? 'cliente_id' and not coalesce(new.extras ? 'cliente_id', false) then
+    new.extras := coalesce(new.extras, '{}'::jsonb) || jsonb_build_object('cliente_id', old.extras->'cliente_id', 'cliente_certo', old.extras->'cliente_certo');
+  end if;
   return new;
 end $$;
-create trigger guarda_quem_falou before update on public.mensagem for each row when (new.autor_nome is distinct from old.autor_nome) execute function public.mensagem_guarda_quem_falou();
+create trigger guarda_quem_falou before update on public.mensagem for each row execute function public.mensagem_guarda_quem_falou();
 
 -- 3. O cartão segue a conversa ------------------------------------------------------------
 -- A lista de quem aprova é assinada no dia do pedido. Se a conversa muda de setor com o cartão esperando, quem a

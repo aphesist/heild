@@ -383,6 +383,21 @@ describe('com a leva 3 da fundação', () => {
     expect(m!.autor_nome).not.toBe('Quem eu quiser')
   })
 
+  it('a tela regrava a mensagem que chegou sem saber de quem ela é: grava, e o que o banco guardou fica; trocar o cliente dela é recusado', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-regrava', 'contabil', 'nova', 'c1', 'chat_app', now())`
+    const linha = { id: 'zz-regrava-m1', conversa_id: 'zz-regrava', ordem: 1, direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', corpo: 'Oi', origem_externa: false, extras: { item: { texto: 'Oi' } } }
+    expect((await operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha }], remover: [] })).status).toBe(200)
+    const daLinha = async () => (await adm`select * from mensagem where escritorio_id = ${ESC} and id = 'zz-regrava-m1'`)[0]!
+    const guardada = await daLinha()
+    const regravar = (extras: object) => operacao(app, admin, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { ...JSON.parse(JSON.stringify(guardada)), extras } }], remover: [] })
+    const r = await regravar({ item: { texto: 'Oi', lida: true } })
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    expect(await daLinha()).toMatchObject({ autor_nome: guardada.autor_nome, extras: { item: { lida: true }, cliente_id: 'c1', cliente_certo: true } })
+    expect((await regravar({ item: {}, cliente_id: 'c2', cliente_certo: true })).status).toBeGreaterThanOrEqual(400)
+    expect((await daLinha()).extras.cliente_id).toBe('c1')
+  })
+
   it('o interesse em serviço extra, com o token do cliente: pede, lê de volta, repete e recebe o mesmo; o do escritório não pede', async () => {
     const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
     const pedir = (token: string) => ferramenta(app, token, 'servico_extra.registrar_interesse', { servico_id: 'licitacao' })

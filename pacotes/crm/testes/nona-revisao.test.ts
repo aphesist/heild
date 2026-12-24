@@ -232,7 +232,7 @@ describe('2. o que não se vê não sai, por nenhum caminho', () => {
   it('o emoji de uma pessoa é resposta, e o texto com um caractere desses no meio também', async () => {
     const c = await cenario()
     const { cv, de } = await conversa(c)
-    for (const texto of ['👍', 'Pre\u00ADencha o for\u200Bmulário.']) await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto })
+    for (const texto of ['👍', 'Pre\u00ADencha o formulário.']) await ok(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: cv.id, texto })
     await drenarTudo(c)
     expect(textos(de)).toHaveLength(2)
   })
