@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ContextoExec, Envelope } from '@heild/processos'
 import { comA1, esperar, montar, notas, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
-import { procNFe } from './documentos.ts'
+import { chaveNFe, procNFe } from './documentos.ts'
 import { simulador, type Simulador } from './simulador.ts'
 
 /** O roteiro da chave do selo que vazou (BE-E4A.md), passo a passo, para a manifestação que pode ter saído. */
@@ -55,12 +55,16 @@ const aprovar = async (x: Awaited<ReturnType<typeof pedir>>) => {
   await a.motor.decidirCartao(s.admin, { cartao_id: (await x.ver()).cartao_id, decisao: 'aprovar' })
 }
 /** Aprovada com a chave velha, saiu, a resposta se perdeu e a SEFAZ não respondeu às perguntas: parada. `chegou`: ela registrou assim mesmo. */
-const parada = async (chegou: boolean) => {
-  m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe({ destinatario: s.cnpj, numero: 1, em: `${new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 11)}10:00:00-03:00`, valor: 70_000 }))
+const DOIS_DIAS_ATRAS = `${new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 11)}10:00:00-03:00`
+const chegaNota = async (numero = 1) => {
+  m.publicar('nfe', s.cnpj, 'procNFe_v4.00.xsd', procNFe({ destinatario: s.cnpj, numero, em: DOIS_DIAS_ATRAS, valor: 70_000 }))
   await comA1(a, s)
   await rodar(a, s.esc)
   await esperar(async () => (await notas(a, s.esc)).length === 1)
-  const n = (await notas(a, s.esc))[0]!.id as string
+  return (await notas(a, s.esc))[0]!.id as string
+}
+const parada = async (chegou: boolean) => {
+  const n = await chegaNota()
   m.estado.derrubar_evento = chegou
   m.estado.antes = (p) => (eConsulta(p) && envios() ? { status: 503 } : !chegou && p.caminho.includes('RecepcaoEvento') ? { derrubar: true } : null)
   const x = await pedir(n)
@@ -111,6 +115,13 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
   it('a que não chegou: a pessoa diz que não saiu, desiste da parada, e o cartão novo sai', async () => {
     const { n, x } = await parada(false)
     vazou()
+    // Logo depois do vazamento a última pergunta é recente: nada é perguntado, e a resposta diz a partir de quando.
+    const recentes = perguntas()
+    const cedo = await pedir(n)
+    await cedo.em('falhou')
+    expect((await cedo.ver()).erro).toMatchObject({ codigo: 'MANIFESTACAO_EM_DUVIDA', mensagem: expect.stringMatching(/um pedido novo depois das \d\d:\d\d pergunta de novo/) })
+    expect(perguntas()).toBe(recentes)
+
     a.relogio.passar(700)
     const antes = perguntas()
     const y = await pedir(n)
@@ -121,6 +132,7 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
 
     a.relogio.passar(700)
     const { parados } = await dados(a.registro.chamar(s.admin, 'conector.ver', {}))
+    expect(parados[0].referencia).toBe(`NF-e 1, série 1, chave ${chaveNFe({ destinatario: s.cnpj, numero: 1, em: DOIS_DIAS_ATRAS, valor: 70_000 })}`)
     await dados(a.registro.chamar(s.admin, 'rotina.reprocessar', { id: parados[0].id, confirmo_que_nao_saiu: true, motivo: 'conferi no portal' }))
     await esperar(async () => (await linha()).pode_ter_saido === false)
     const saidas = envios()
@@ -129,5 +141,28 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     await aprovar(z)
     await z.em('concluida')
     expect([envios(), m.eventos.size, await manifestacao(), (await x.ver()).estado]).toEqual([saidas + 1, 1, 'confirmada', 'cancelada'])
+  }, 90_000)
+
+  it('a chave saiu com a anterior ainda nas tentativas: o pedido devolve ela mesma, e o seguinte diz o que fazer', async () => {
+    const n = await chegaNota()
+    // A SEFAZ não responde nada: a execução fica nas tentativas, sem nada ter saído.
+    m.estado.antes = (p) => (eConsulta(p) || p.caminho.includes('RecepcaoEvento') ? { status: 503 } : null)
+    const x = await pedir(n)
+    await aprovar(x)
+    await esperar(async () => (await a.sql`select 1 from pgboss.job where state = 'retry' and data ->> 'execucao_id' = ${x.id}`).length === 1, 30_000)
+    vazou()
+    m.estado.antes = () => null
+    const y = await pedir(n)
+    expect(y.id).toBe(x.id)
+    await a.sql`update pgboss.job set start_after = now() where state = 'retry' and data ->> 'execucao_id' = ${x.id}`
+    await x.em('falhou')
+    expect((await x.ver()).erro).toMatchObject({ codigo: 'CARTAO_SEM_SELO' })
+    const z = await pedir(n)
+    await z.em('falhou')
+    expect((await z.ver()).erro).toMatchObject({ codigo: 'RETOMAR_ANTERIOR' })
+    const w = await pedir(n, { desistir_da_parada: true })
+    await aprovar(w)
+    await w.em('concluida')
+    expect([await manifestacao(), (await x.ver()).estado]).toEqual(['confirmada', 'cancelada'])
   }, 90_000)
 })

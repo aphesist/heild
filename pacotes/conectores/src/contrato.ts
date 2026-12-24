@@ -199,6 +199,8 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   saida: S
   /** Chave natural do efeito (id da mensagem, da cobrança, do evento). Única por conexão e capacidade. */
   chave: (entrada: z.output<E>) => string
+  /** De que é este envio, para a pessoa que olha a lista dos parados não responder pelo errado (a nota, a cobrança). */
+  referencia?: (entrada: z.output<E>) => string
   executar: (entrada: z.output<E>, x: ContextoConector & { chave: string; anotarEnvio: (marca: string) => Promise<void> }) => Promise<z.input<S>>
   /**
    * O que identifica, na resposta, qual envio o órgão tem: o digest do evento, o hash do arquivo. Nulo quando

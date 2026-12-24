@@ -109,11 +109,12 @@ O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a 
 
 1. Pedir `notas.manifestar` de novo, com os mesmos dados. O que ele responde diz em que caso a nota está:
    - **Veio cartão novo:** a anterior não segurava envio. Aprovar, e pronto.
+   - **`CARTAO_SEM_SELO`:** a anterior ainda estava nas tentativas quando a chave saiu, e o pedido devolveu ela mesma. Pedir outra vez: agora vem uma das outras respostas.
    - **`RETOMAR_ANTERIOR`:** a anterior ficou presa sem ter saído. Pedir com `desistir_da_parada: true` e aprovar o cartão novo.
-   - **`MANIFESTACAO_EM_DUVIDA`:** a anterior pode ter saído. Este pedido já fez a Heild perguntar à SEFAZ, sem usar o cartão: seguir no passo 2.
-2. Esperar a resposta, que aparece na nota em instantes. Se ela ficou manifestada, o envio tinha chegado: acabou.
-3. Se não ficou, conferir a nota no portal da NF-e. Se a manifestação está lá, informar o protocolo: `rotina.reprocessar` com o `id` que `conector.ver` lista em `parados` e `saiu: { protocolo }`.
-4. Se não está no portal: `rotina.reprocessar` com o mesmo `id`, `confirmo_que_nao_saiu: true` e o motivo. A SEFAZ é perguntada mais uma vez e, sem o evento lá, a dúvida acaba. Ela não aceita a mesma pergunta em seguida: a Heild espera cerca de dez minutos entre uma e outra. Se `conector.ver` mostrar uma recusa do órgão, ela vai junto em `recusa_vista`.
+   - **`MANIFESTACAO_EM_DUVIDA`:** a anterior pode ter saído. Ela se resolve perguntando à SEFAZ, o que não usa o cartão: seguir no passo 2.
+2. Seguir o que a própria resposta diz. A SEFAZ não aceita a mesma pergunta em seguida, e a Heild espera dez minutos entre uma e outra. Se a última é recente, que é o normal logo depois do vazamento, nada foi perguntado agora: a resposta traz a hora a partir da qual pedir de novo pergunta. Se já dá para perguntar, ela diz que está perguntando, e a nota mostra em instantes. Se a nota ficou manifestada, o envio tinha chegado: acabou.
+3. Se não ficou, conferir a nota no portal da NF-e. Se a manifestação está lá, informar o protocolo: `rotina.reprocessar` com `saiu: { protocolo }` e o `id` que `conector.ver` lista em `parados`. Com mais de uma nota em dúvida, `referencia` diz o número, a série e a chave de cada uma: o protocolo no `id` errado deixa a outra presa.
+4. Se não está no portal: `rotina.reprocessar` com o mesmo `id`, `confirmo_que_nao_saiu: true` e o motivo. A SEFAZ é perguntada mais uma vez e, sem o evento lá, a dúvida acaba. Vale o mesmo intervalo de dez minutos. Se `conector.ver` mostrar uma recusa do órgão, ela vai junto em `recusa_vista`.
 5. Pedir `notas.manifestar` com `desistir_da_parada: true` e aprovar o cartão novo. A parada antiga fica cancelada.
 
 **Outra ferramenta com cartão:** pedir de novo por ela, e aprovar o cartão novo.
@@ -130,7 +131,7 @@ O app envia o certificado direto ao cofre, sem passar pela API: `POST /cofre/v1/
 | --- | --- |
 | Cofre | 112 |
 | Conectores | 90 |
-| Notas | 158 |
+| Notas | 159 |
 | API, com a ponta a ponta da E4A (13) | 659, mais 2 que só rodam na nuvem |
 | Motor (B2), com os do selo, da desistência e do órgão fora do ar | 60 |
 | Integrantes (B3), sem mudança | 214 |

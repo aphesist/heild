@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { captura, definirConector, envio, ErroConector, quemCuida, type ContextoConector, type DefinicaoConector, type FacilidadesProcessamento, type ItemGuardado } from '@heild/conectores'
 import { avisar, CHAVE_NFE, EVENTOS_NFE, NS_NFE as NS, type NomeEventoNfe } from '@heild/cofre'
 import { anunciarLote, avisarContrario, avisarDeOutro, conclusivasContrarias, NOME_CONCLUSIVA, processarDocumento, recalcularManifestacao, type DepositarOriginal } from '../gravar.ts'
+import { daChave } from '../documentos.ts'
 import { dataHora, digestDe, foraDoFormato, lerXml, texto, type No } from '../xml.ts'
 import { avisarPrazos, diaEmBrasilia, limiteDe, PRAZO_CIENCIA_DIAS, PRAZO_PASSOU } from '../prazo.ts'
 import { HOSTS_CONSULTA, notaNaSefaz, PEDIDOS_CONSULTA } from './protocolo.ts'
@@ -184,6 +185,7 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
           if (e.evento === 'nao_realizada' && !e.justificativa) throw new ErroConector('ENTRADA_INVALIDA', 'Operação não realizada pede uma justificativa.')
           return registrarEvento(x, e.chave, e.evento, e.justificativa)
         },
+        referencia: (e) => `NF-e ${daChave(e.chave).numero}, série ${daChave(e.chave).serie}, chave ${e.chave}`,
         excludentes: (e) => ['confirmada', 'desconhecida', 'nao_realizada'].map((x) => `${e.chave}:${x}`),
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
         marca: (r) => r.marca ?? null,

@@ -11,6 +11,10 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
     const def = d.conectores.get(conector)
     return { conector, conector_nome: def?.nome ?? conector, capacidade, descricao: def?.capacidades[capacidade]?.descricao ?? capacidade }
   }
+  const referencia = (l: { conector_id?: string; capacidade?: string; entrada?: unknown }) => {
+    const cap = d.conectores.get(l.conector_id!)?.capacidades[l.capacidade!]
+    return cap?.tipo === 'envio' && l.entrada ? (cap.referencia?.(l.entrada as never) ?? null) : null
+  }
   return comEscritorio(d.sql, ctx.escritorio_id, async (tx) => {
     const conector = f.conector ?? null
     const cliente = f.cliente_id ?? null
@@ -25,12 +29,12 @@ export async function listarParados(d: Dependencias, ctx: ContextoExec, f: { con
       from conexao_item i join conexao x on x.escritorio_id = i.escritorio_id and x.id = i.conexao_id
       where i.situacao = 'morta' and (${conector}::text is null or x.conector_id = ${conector}) and (${cliente}::text is null or i.cliente_id = ${cliente}) and ${daCarteira('i.cliente_id')} order by i.ordem desc limit ${LIMITE}`
     const pedidos = await tx`
-      select id, conector_id, capacidade, cliente_id, situacao, pode_ter_saido, erro_codigo as codigo, erro_texto as texto, codigo_externo, criado_em from conexao_execucao
+      select id, conector_id, capacidade, cliente_id, situacao, pode_ter_saido, erro_codigo as codigo, erro_texto as texto, codigo_externo, entrada, criado_em from conexao_execucao
       where (situacao in ('morta', 'em_duvida') or (situacao in ('na_fila', 'em_andamento') and pode_ter_saido and (resolucao ->> 'so_perguntar')::boolean)) and (${conector}::text is null or conector_id = ${conector}) and (${cliente}::text is null or cliente_id = ${cliente}) and ${daCarteira('cliente_id')} order by criado_em desc limit ${LIMITE}`
     return [
       ...capturas.map((l) => ({ tipo: 'captura' as const, id: `captura:${l.conexao_id}:${l.capacidade}:${l.alvo}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: null as Date | null, proxima_sondagem: l.proxima_em as Date })),
       ...itens.map((l) => ({ tipo: 'documento' as const, id: `documento:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.codigo as string, texto: l.texto as string, desde: l.recebido_em as Date | null })),
-      ...pedidos.map((l) => ({ tipo: 'envio' as const, id: `envio:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.situacao === 'em_duvida' || l.pode_ter_saido ? 'EM_DUVIDA' : (l.codigo as string), texto: l.texto as string, codigo_externo: l.codigo_externo as string | null, desde: l.criado_em as Date | null })),
+      ...pedidos.map((l) => ({ tipo: 'envio' as const, id: `envio:${l.id}`, ...nome(l.conector_id, l.capacidade), cliente_id: l.cliente_id as string | null, codigo: l.situacao === 'em_duvida' || l.pode_ter_saido ? 'EM_DUVIDA' : (l.codigo as string), texto: l.texto as string, codigo_externo: l.codigo_externo as string | null, referencia: referencia(l), desde: l.criado_em as Date | null })),
     ]
   })
 }

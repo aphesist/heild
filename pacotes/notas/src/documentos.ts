@@ -68,7 +68,7 @@ function exigir(oque: string, chave: string | null | undefined, forma: RegExp, e
 }
 
 /** Número e série saem da própria chave (44 posições), iguais no resumo e no documento inteiro. */
-const daChave = (chave: string) => ({ serie: String(Number(chave.slice(22, 25))), numero: String(Number(chave.slice(25, 34))) })
+export const daChave = (chave: string) => ({ serie: String(Number(chave.slice(22, 25))), numero: String(Number(chave.slice(25, 34))) })
 
 function resumoNFe(r: No): NotaLida {
   const b = exigir('O resumo da NF-e', texto(r.chNFe), CHAVE_DFE, r.dhEmi)
