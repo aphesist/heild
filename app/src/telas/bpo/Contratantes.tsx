@@ -23,7 +23,7 @@ import { BlocoAssinatura, margemPorDepto, nomeUnidade, qtdUnidade } from './Gest
 import { rotuloBola, slaDe, useAcoesFila } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
-import { semPlural, concorda } from '@/lib/plural'
+import { concorda, faltam, semPlural } from '@/lib/plural'
 
 export const rotuloDepto: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 const rotuloModoContato: Record<Subinquilino['modo_contato'], string> = { invisivel: 'invisível (o cliente final não vê o BPO)', marca: 'com a marca do contratante', direto: 'direto (o BPO fala em nome próprio)' }
@@ -677,7 +677,7 @@ function FilaContratante({ c }: { c: ContratanteVista }) {
                   {f.faltando.length > 0 ? (
                     f.faltando.map((x) => (
                       <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
-                        <CheckIcon /> Chegou {x}
+                        <CheckIcon /> {faltam(x, ['Chegou', 'Chegaram'])}
                       </Button>
                     ))
                   ) : f.bola === 'bpo' && rev && rev !== 'aprovada' ? (
@@ -706,7 +706,7 @@ function FilaContratante({ c }: { c: ContratanteVista }) {
 export function PedidoContratante({ c, onFechar, canal, comoConvidado }: { c: ContratanteVista; onFechar: () => void; canal: BpoItemFila['canal']; comoConvidado?: (f: () => void) => void }) {
   const executar = useAcao()
   const [r, setR] = useState({ empresa: c.clientes_finais[0]?.nome ?? '', depto: c.escopo_mae[0] ?? 'dp', texto: '', prazo: '', documentos: false, revisao: false })
-  const faltando = r.documentos ? [] : ['documentos do cliente final']
+  const faltando = r.documentos ? [] : ['os documentos do cliente final']
   return (
     <GavetaFormulario
       aberta
@@ -718,7 +718,7 @@ export function PedidoContratante({ c, onFechar, canal, comoConvidado }: { c: Co
       onAcao={() => {
         const criar = () =>
           repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: r.empresa, departamento: r.depto, tipo: r.revisao ? 'revisao' : 'pedido', texto: r.texto.trim(), codigo: r.depto === 'dp' ? 'DP-001' : r.depto === 'fiscal' ? 'FIS-009' : 'CTB-001', canal, prazo: r.prazo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando, sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada', ...(r.revisao ? { extras: { revisao: 'preparando' } } : {}) })
-        const ok = comoConvidado ? (comoConvidado(() => void executar(criar, { sucesso: 'Pedido enviado ao BPO' })), true) : executar(criar, { sucesso: faltando.length ? 'Pedido aberto: falta documento do cliente final' : 'Pedido completo: o SLA começou' })
+        const ok = comoConvidado ? (comoConvidado(() => void executar(criar, { sucesso: 'Pedido enviado ao BPO' })), true) : executar(criar, { sucesso: faltando.length ? `Pedido aberto: ${faltam(faltando)}` : 'Pedido completo: o SLA começou' })
         if (ok) onFechar()
       }}
     >

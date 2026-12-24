@@ -727,8 +727,25 @@ function detectar(opcoes) {
   // "São 1", "Faltam 1" e mais nada; "Nenhum itens", "Nenhuma pendências".
   const VERBO_E_UM = /(?:^|[\s(“])(?:[Ss]ão|[Ff]altam|[Rr]estam|[Ss]obram|[Ff]oram|[Ee]xistem|[Cc]hegaram|[Ee]ntraram|[Ss]aíram|[Ee]stão) 1(?=$|[.;!?)”]| [·—])/u
   const NENHUM = /(?:^|[\s(“])[Nn]enhuma? (?!(?:status|bônus|ônus|lápis|mês|país|viés|atlas|vírus|campus|dos|das|mais|gás)(?!\p{L}))(?:\p{Ll}+-)?\p{Ll}{2,}s(?!\p{L})/u
+  // "falta documentos do cliente", "faltam o recibo": o verbo concorda com o que vem depois dele, com ou sem número.
+  // Fica de fora o que termina em "s" e é um só, e a lista ("faltam CPF, RG"; "faltam o nome e o valor").
+  const FALTA_VARIOS = /(?:^|[\s(“·:])(?:[Ff]alta|[Cc]hegou|[Rr]esta|[Ss]obra) (?:(?:os|as) |(?!(?:às|mas|nas|nos|dos|das|aos|mais|menos|após|atrás|depois|antes|lápis|ônibus|atlas|vírus|status|bônus|ônus|campus|dias|horas|semanas|meses|simples|todos|todas)(?!\p{L}))(?:\p{Ll}*[^\P{Ll}éêíáú]|\p{Lu}{2,})s(?!\p{L}))/u
+  const FALTAM_UM = /(?:^|[\s(“·:])(?:[Ff]altam|[Cc]hegaram|[Rr]estam|[Ss]obram) (?:o|a|um|uma) [^,.;:·()]*(?=$|[.;:·()])/u
+  const faltaErrada = (t) => {
+    const um = t.match(FALTAM_UM)
+    return t.match(FALTA_VARIOS) || (um && !/ e /.test(um[0]) ? um : null)
+  }
+  // "falta aguardando o cliente": situação no lugar do que falta.
+  const FALTA_SITUACAO = /(?:^|[\s(“·:])[Ff]altam? (?:aguardando|esperando|parad[oa]s?|vencid[oa]s?|atrasad[oa]s?|desconectad[oa]s?)(?!\p{L})/u
+  // "2 em implantação ainda não conta": o verbo no meio da frase também é do número.
+  const VERBO_ADIANTE = /(?<![\d.,:/\-+−]|\d |\p{L})(?:0|[2-9]|[1-9]\d{1,2}) (?!(?:de|do|da|h|min|x|vezes)(?!\p{L}))(?:(?!que |e |ou |se )\p{Ll}[\p{L}-]* ){0,5}?(?:ainda|já|também)(?: não)? (?:conta|vence|falta|espera|precisa|entra|passa|fica|chega|existe|volta|muda|está|vai|tem|foi|ficou|chegou|venceu|entrou|saiu|passou|falhou)(?!\p{L})/u
+  const adiante = (t) => {
+    const m = t.match(VERBO_ADIANTE)
+    // O número que é nome da coisa ("a etapa 3 ainda não conta") não é quantidade.
+    return m && !new RegExp(`(?:^|[^\\p{L}])(?:${E_NOME}) $`, 'iu').test(t.slice(0, m.index)) ? m : null
+  }
   const naoConcorda = (t) => {
-    const m = t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE) || t.match(UM_SIGLA) || t.match(UM_DE) || t.match(UM_LISTA) || t.match(ARTIGO_UM) || t.match(ARTIGO_A) || t.match(VERBO_ANTES) || t.match(VERBO_E_UM) || t.match(NENHUM) || (VARIOS && t.match(VARIOS))
+    const m = faltaErrada(t) || t.match(FALTA_SITUACAO) || adiante(t) || t.match(PARENTESES) || t.match(UM) || t.match(UM_VERBO) || t.match(VARIOS_DE_UM) || t.match(UM_FRASE) || t.replace(/ \([^()]*\)/g, '').match(UM_FRASE) || t.match(UM_SIGLA) || t.match(UM_DE) || t.match(UM_LISTA) || t.match(ARTIGO_UM) || t.match(ARTIGO_A) || t.match(VERBO_ANTES) || t.match(VERBO_E_UM) || t.match(NENHUM) || (VARIOS && t.match(VARIOS))
     return m ? m[0].trim() : null
   }
   for (const el of document.querySelectorAll('p, span, td, th, li, button, a, dd, dt, h1, h2, h3, h4, label, option, div, strong, em, text, caption, legend, b')) {

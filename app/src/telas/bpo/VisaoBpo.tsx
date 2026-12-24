@@ -16,7 +16,7 @@ import { agoraBpo, contaAberta, corAudit, dataHora, diasAte, hora, ordemCor, qua
 import { BarraCaixa, FichaEmpresa, NovaEmpresaBpo, useEquipeBpo } from './FichaEmpresa'
 import { explicarAudit, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { gravarS08a } from './perfil-s08a'
-import { concorda, plural } from '@/lib/plural'
+import { concorda, faltam, plural } from '@/lib/plural'
 
 interface Decisao {
   id: string
@@ -46,7 +46,7 @@ export function decisoesDe(lista: EmpresaVista[], podeConfig: boolean): Decisao[
     if (prontas.length) ds.push({ id: `ml-${e.clienteId}`, cor: 'amarelo', texto: `${plural(prontas.length, 'conta conferida', 'contas conferidas')} esperando lote`, detalhe: `${e.nome} · ${brl(prontas.reduce((s, c) => s + c.valor, 0))}`, empresa: e.clienteId, aba: 'aprovacoes', rotulo: 'Montar' })
     if (e.proposta) ds.push({ id: `al-${e.clienteId}`, cor: 'amarelo', texto: 'Alçadas propostas esperando o aceite do sócio', detalhe: `${e.nome} · proposta por ${e.proposta.proposta_por_nome}`, empresa: e.clienteId, aba: podeConfig ? 'configuracao' : 'visao', rotulo: 'Ver' })
     const incompletos = e.fila.filter((f) => f.faltando.length)
-    if (incompletos.length) ds.push({ id: `pi-${e.clienteId}`, cor: 'amarelo', texto: `${plural(incompletos.length, 'pedido', 'pedidos')} sem o que precisa (o SLA não começou)`, detalhe: `${e.nome} · falta ${incompletos[0].faltando.join(', ')}`, empresa: e.clienteId, aba: 'fila', rotulo: 'Ver' })
+    if (incompletos.length) ds.push({ id: `pi-${e.clienteId}`, cor: 'amarelo', texto: `${plural(incompletos.length, 'pedido', 'pedidos')} sem o que precisa (o SLA não começou)`, detalhe: `${e.nome} · ${faltam(incompletos[0].faltando)}`, empresa: e.clienteId, aba: 'fila', rotulo: 'Ver' })
   }
   return ds.sort((a, b) => (a.cor === b.cor ? 0 : a.cor === 'vermelho' ? -1 : 1))
 }

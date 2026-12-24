@@ -13,6 +13,7 @@ import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
+import { comMilhar } from '@/lib/plural'
 import { linhasDoMes } from './cartoes'
 import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
@@ -154,7 +155,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
                         </span>
                       </span>
                       <span className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">
-                        {plural(servicosLinha, 'serviço', 'serviços')}, {plural(notas.filter((n) => n.situacao === 'emitida').length, 'NFS-e', 'NFS-e')}
+                        {plural(servicosLinha, 'serviço', 'serviços')}, <SemQuebra>{comMilhar(notas.filter((n) => n.situacao === 'emitida').length)} NFS-e</SemQuebra>
                         {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> <SemQuebra>· NFS-e rejeitada</SemQuebra></span>}
                         {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
                       </span>

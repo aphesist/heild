@@ -6,6 +6,7 @@ import { ItemMenu, Menu } from '@/components/ui/menu'
 import { rotuloSetor } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { concorda } from '@/lib/plural'
 import { opcoesSetor } from './CartaoNumero'
 import { blocoDe, DESTINO_PESSOA, idNovo, ligar, MAX_OPCOES, nomeDoBloco, rotuloBloco, rotuloDado, semSoltos, trocarBloco, type BlocoFluxo, type DadoColetado, type EscolhaDestino, type FluxoAtendimento, type OpcaoFluxo, type ProblemaFluxo, type TipoBloco } from './fluxo'
 
@@ -315,7 +316,7 @@ export function ProblemasDoFluxo({ problemas }: { problemas: ProblemaFluxo[] }) 
             </button>
           </li>
         ))}
-        {problemas.length > 6 && <li className="text-muted-foreground py-1">e mais {problemas.length - 6}, marcados no fluxo.</li>}
+        {problemas.length > 6 && <li className="text-muted-foreground py-1">e mais {problemas.length - 6}, {concorda(problemas.length - 6, 'marcado', 'marcados')} no fluxo.</li>}
       </ul>
     </div>
   )

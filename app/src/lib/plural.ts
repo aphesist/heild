@@ -37,12 +37,21 @@ export const unidadeDe = (valor: number, unidade?: Unidade) => (!unidade ? '' : 
 /** Contagem com o ponto do milhar; o que já é texto ou elemento passa como está. */
 export const comMilhar = <T,>(valor: T) => (typeof valor === 'number' ? valor.toLocaleString('pt-BR') : valor)
 
+/** O item é plural pela gramática, e não pela contagem da lista: "documentos do cliente final" é um item só, no plural. */
+const DOIS_OU_MAIS = /^(?:[ao]s|dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez|\p{L}*(?:[^\P{L}éêíáú]|[A-Z])s)(?!\p{L})/u
+const TERMINA_EM_S = /^(?:lápis|status|bônus|ônus|vírus|ônibus|atlas|campus|menos|mais|simples|ao menos)(?!\p{L})/iu
+const ehPlural = (item: string) => {
+  const numero = item.match(/^\d[\d.]*(?![\d,])/)?.[0]
+  return numero ? Number(numero.replace(/\./g, '')) > 1 : DOIS_OU_MAIS.test(item) && !TERMINA_EM_S.test(item)
+}
+
 /**
- * O que falta, com o verbo concordando: `faltam('3 compras sem XML')` = "faltam 3 compras sem XML", `faltam('o recibo')`
- * = "falta o recibo", `faltam(['CPF', 'RG'])` = "faltam CPF, RG".
+ * O que falta, com o verbo concordando com o item: `faltam('3 compras sem XML')` = "faltam 3 compras sem XML",
+ * `faltam('o recibo')` = "falta o recibo", `faltam(['documentos do cliente'])` = "faltam documentos do cliente",
+ * `faltam(['CPF', 'RG'])` = "faltam CPF, RG". Só o que falta: uma situação ("aguardando o cliente") não entra aqui.
+ * Com outro verbo: `faltam('os documentos', ['Chegou', 'Chegaram'])`.
  */
-export const faltam = (oQue: string | readonly string[], verbo: Par = ['falta', 'faltam']) => {
+export const faltam = (oQue: string | readonly string[], verbo: Par = ['falta', 'faltam'], juntar = (itens: readonly string[]) => itens.join(', ')) => {
   const itens = typeof oQue === 'string' ? [oQue] : oQue
-  const varios = itens.length > 1 || /^(?:os|as|dois|duas|[2-9]|[1-9]\d)(?!\p{L})/u.test(itens[0] ?? '')
-  return `${varios ? verbo[1] : verbo[0]} ${itens.join(', ')}`
+  return `${itens.length > 1 || ehPlural(itens[0] ?? '') ? verbo[1] : verbo[0]} ${juntar(itens)}`
 }

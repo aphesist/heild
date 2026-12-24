@@ -2,6 +2,7 @@
 // apontada; a com "passa", não. Este arquivo não entra no app nem no build do Vite.
 import type { ReactNode } from 'react'
 import { comArtigo, comMilhar, concorda, plural } from '@/lib/plural'
+import { comModelo, comReturn, emTexto as deFora, Palavra, quantosHa, total, totalEmTexto } from './outro'
 
 declare const n: number
 declare const talvez: number | undefined
@@ -12,7 +13,8 @@ declare const elemento: ReactNode
 const fmt = (v: number) => v.toLocaleString('pt-BR')
 const emTexto = n.toString()
 const colado = '' + n
-const Kpi = (p: { valor: ReactNode; rotulo: string }) => <b>{p.rotulo}</b>
+const Kpi = (p: { valor?: ReactNode; quantos?: number; rotulo?: string; titulo?: string }) => <b>{p.rotulo}</b>
+const Realce = (p: { children?: ReactNode; texto?: string }) => <b>{p.children}</b>
 const falso = { plural: (v: number, _um: string, varios: string) => `${v} ${varios}` } // plural: acusa? não: é a função errada, usada abaixo
 
 export const acusa = [
@@ -47,6 +49,53 @@ export const acusa = [
   ['lidas', n], // acusa
   { v: n, r: 'lidas' }, // acusa
   <p>{falso.plural(n, 'item', 'itens')} {n} itens</p>, // acusa
+  // A releitura do 31c7fc60.
+  <Kpi quantos={n} titulo="vencidas" />, // acusa
+  <Kpi valor={n} rotulo="Vencidas" />, // acusa
+  <Kpi valor={n} rotulo={talvez ? 'vencidas' : 'abertas'} />, // acusa
+  ['Há', n, 'itens'].join(' '), // acusa
+  <p>{['Há', n, 'itens'].join(' ')}</p>, // acusa
+  <p>{deFora(n)} itens</p>, // acusa
+  <p>{comModelo(n)} itens</p>, // acusa
+  <p>{comReturn(n)} itens</p>, // acusa
+  <p>{quantosHa()} itens</p>, // acusa
+  <p>{total} itens</p>, // acusa
+  <p>{totalEmTexto} itens</p>, // acusa
+  <p>{n} <Realce>itens</Realce></p>, // acusa
+  <p>{n} <Realce texto="itens" /></p>, // acusa
+  <p>{n} <Palavra /></p>, // acusa
+  <p>{n}, itens</p>, // acusa
+  <p>{n} (itens)</p>, // acusa
+  <p>{n} "itens"</p>, // acusa
+  `${n} “itens”`, // acusa
+  <p>Restou {n}</p>, // acusa
+  <p>Chegam {n}</p>, // acusa
+  <p>Sobraram {n}</p>, // acusa
+  <p>{n} se perderam</p>, // acusa
+  <p>{n} não chegou</p>, // acusa
+  <p>{n} já foram</p>, // acusa
+  <p>{plural(n, 'guia', 'guias')} enviada</p>, // acusa
+  <p>{plural(n, 'guia', 'guias')} enviadas</p>, // acusa
+  `${plural(n, 'guia', 'guias')} vence amanhã`, // acusa
+  plural(n, 'itens', 'item'), // acusa
+  plural(n, 'item', 'item'), // acusa
+  plural(n, 'guia', 'contas'), // acusa
+  plural(n, 'guia enviada', 'guias enviada'), // acusa
+  <p>Os {concorda(n, 'item', 'itens')}</p>, // acusa
+  <p>estão {concorda(n, 'pronta', 'prontas')}</p>, // acusa
+  <p>{n} comando</p>, // acusa
+  <p>{n} memorandos</p>, // acusa
+  <p>{n} memorando</p>, // acusa
+  <p>{n}+ itens</p>, // acusa
+  <p>{n === 1 ? `${n} itens` : 'vários'}</p>, // acusa
+  <p>{n > 1 ? `${n} item` : 'um'}</p>, // acusa
+  <p>Expira em {n} dia</p>, // acusa
+  <p>Expira em {n} dias</p>, // acusa
+  <p>até o dia {n} guias</p>, // acusa
+  <p>{n}<br />itens</p>, // acusa
+  `${n} em implantação ainda não conta`, // acusa
+  <p>{n} em implantação ainda não contam</p>, // acusa
+  <p>{n} sem cliente já vencem</p>, // acusa
   <div>
     <span className="tabular-nums">
       {n /* acusa */}
@@ -71,6 +120,22 @@ export const passa = [
   <p>{quando} · {n}</p>, // passa
   <p><span>{n}</span> {elemento}</p>, // passa
   <p>{n}</p>, // passa
+  <p>{n} só</p>, // passa
+  <p>{n} hoje</p>, // passa
+  <p>{n} agora, {n} depois</p>, // passa
+  <p>{n} cada</p>, // passa
+  <p>{n} <span>{quando}</span></p>, // passa
+  <p>dia {n} vence a guia</p>, // passa
+  <p>em {n} de novembro</p>, // passa
+  <p>{plural(n, 'dia', 'dias')} parado</p>, // passa
+  <p>{plural(n, 'cliente', 'clientes')} com guia enviada</p>, // passa
+  <p>{n} {concorda(n, 'foi', 'foram')} para a fila</p>, // passa
+  <p>{concorda(n, 'é', 'são')} {n}</p>, // passa
+  plural(n, 'guia com prazo vencido', 'guias com prazo vencido'), // passa
+  plural(n, 'mês', 'meses'), // passa
+  <p>{n > 1 && `${n} itens`}</p>, // passa
+  <p>{n}<br />Total</p>, // passa
+  <p>{n} de novembro já conta</p>, // passa
   <p>3 itens</p>, // passa
   `x${n.toString(36)}abc`, // passa
   [<li key="a">{n}</li>, <li key="b">itens</li>], // passa

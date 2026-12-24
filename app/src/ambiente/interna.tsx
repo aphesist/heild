@@ -10,7 +10,7 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useLoja, usePersistente } from './loja'
 import { useSessao } from './sessao'
-import { plural } from '@/lib/plural'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * Comunicação interna (subplano 11), o que as outras sessões usam (contrato C8
@@ -219,7 +219,7 @@ export function respostaDoIntegrante(setor: string, pergunta: string): string {
     const pendentes = repos.cartoes.listar((c) => c.status === 'pendente').length
     return pendentes ? `Há ${plural(pendentes, 'cartão esperando', 'cartões esperando')} aprovação. Quem decide é uma pessoa; eu só preparo.` : 'Nenhum cartão esperando aprovação agora.'
   }
-  return `Vi a pergunta. Hoje ${doSetor} há ${plural(abertas.length, 'tarefa aberta', 'tarefas abertas')}, ${plural(abertas.filter((t) => t.status === 'aguardando_cliente').length, 'esperando o cliente', 'esperando o cliente')}. Se for algo para fazer, posso propor uma tarefa; para falar com o cliente, use o CRM (por aqui eu não escrevo a cliente).`
+  return `Vi a pergunta. Hoje ${doSetor} há ${plural(abertas.length, 'tarefa aberta', 'tarefas abertas')}, ${comMilhar(abertas.filter((t) => t.status === 'aguardando_cliente').length)} esperando o cliente. Se for algo para fazer, posso propor uma tarefa; para falar com o cliente, use o CRM (por aqui eu não escrevo a cliente).`
 }
 
 /** Resumo da manhã do canal do setor (gatilho que o escritório liga, 11, 4 e P6). */

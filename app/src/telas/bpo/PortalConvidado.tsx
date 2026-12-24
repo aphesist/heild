@@ -175,7 +175,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                             className="rounded-full"
                             disabled={!pedido.texto.trim()}
                             onClick={() => {
-                              const ok = como(() => executar(() => repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: pedido.empresa, departamento: c.escopo_mae[0], tipo: 'pedido', texto: pedido.texto.trim(), codigo: 'BPO-009', canal: 'portal', prazo: pedido.prazo || hojeBpo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando: pedido.anexos ? [] : ['documentos do cliente final'], sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada' }), { sucesso: pedido.anexos ? 'Pedido completo: o prazo começou a contar.' : 'Pedido enviado. Falta o documento: o prazo começa quando estiver completo.' }))
+                              const ok = como(() => executar(() => repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: pedido.empresa, departamento: c.escopo_mae[0], tipo: 'pedido', texto: pedido.texto.trim(), codigo: 'BPO-009', canal: 'portal', prazo: pedido.prazo || hojeBpo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando: pedido.anexos ? [] : ['os documentos do cliente final'], sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada' }), { sucesso: pedido.anexos ? 'Pedido completo: o prazo começou a contar.' : 'Pedido enviado. Falta o documento: o prazo começa quando estiver completo.' }))
                               if (ok) {
                                 avisarBpo(`${g.nome} enviou um pedido pelo portal`, 'fila')
                                 setPedido((x) => ({ ...x, texto: '', prazo: '', anexos: false }))

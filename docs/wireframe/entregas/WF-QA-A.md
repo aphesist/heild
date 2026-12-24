@@ -239,7 +239,7 @@ Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido c
 
 | # | Ponto | Como ficou | O que pega a classe |
 | --- | --- | --- | --- |
-| 1 | Editar o fluxo, publicar e "Desfazer" dizia "Já estava como antes." com a mudança no ar | depois de publicar, enviar, aprovar ou fechar, o Desfazer recusa, diz o ato e não mexe em nada. O núcleo descobre pelo estado da própria coisa, ou pela linha onde o ato mora (tema publicado, mês fechado) | `nucleo/banco/consumo.ts`; a vigia do `qa-desfazer.cjs` envia a coisa depois de toda ação; dez pares feitos em tela, exigidos pelo inventário (`depois`) |
+| 1 | Editar o fluxo, publicar e "Desfazer" dizia "Já estava como antes." com a mudança no ar | depois de publicar, enviar, aprovar ou fechar, o Desfazer recusa, diz o ato e não mexe em nada. O núcleo descobre pelo estado da própria coisa, ou pela linha onde o ato mora (tema publicado, mês fechado) | `nucleo/banco/consumo.ts`; a vigia do `qa-desfazer.cjs` envia a coisa depois de toda ação em linha com `situacao`, `status` ou `etapa`; dez pares feitos em tela, exigidos pelo inventário (`depois`) |
 | 2 | O teto do mês dizia um conector a mais | o aviso conta conectores; a linha do teto vai junto sem contar (`coisa` e `acompanha`) | `nucleo-desfazer.cjs` grava o teto de verdade, em cinco casos |
 | 3 | "1200 itens" sem o ponto | `Numero`, `Contagem`, `Kpi`, unidade e `plural` escrevem o milhar | detector, regra `milhar` |
 | 4 | Contagem com palavra fixa escondida atrás de uma variável | a regra pergunta ao TypeScript o tipo de cada expressão ao lado de um texto; `Kpi` só aceita o par ou `semPlural` | `regra-concordancia.mjs`, no build, com os seus próprios casos; a régua das telas roda com 0, 1 e 2 itens por padrão |
@@ -257,6 +257,18 @@ Quatro impedimentos, todos de classe, e uma lista de pontos pequenos. O pedido c
 **O que a prova nova achou, além do pedido:** "faltam 1", "empresas ativas 1" e "revisões do responsável técnico 1" no BPO; "em 0 dias" no lugar de "hoje" nas obrigações; e, dentro da própria regra nova, uma pergunta reaprovada que se lia como "aprovada depois" quando alguém desfazia a segunda aprovação.
 
 **Depois do `31c7fc60`,** antes da releitura terminar: o ato consumia também o que era de outra coisa na mesma linha de estado. Marcar a guia como paga, enviar o resumo do mês e desfazer a guia recusava com "já foi enviado". Agora a situação com nome (`resumo`, `pacote`, `cct`, `previa`) vale só para o que leva o mesmo nome, e o carimbo com nome (`termo_aceito_em`) também. Cinco casos novos no `nucleo-desfazer.cjs` e um fluxo em tela no `qa-desfazer.cjs`. A regra `pisca` passou a contar por peça: acusava lista ao vivo que trocava a linha antiga pela nova (caso trazido pela WF-CRM).
+
+### 12. Releitura do `31c7fc60`
+
+Sem achado no Desfazer. Três frases visíveis erradas, que as três regras deixavam passar:
+
+| # | Ponto | Como ficou | O que pega a classe |
+| --- | --- | --- | --- |
+| 1 | "falta documentos do cliente final" | `faltam()` concorda com o número gramatical do item ("documentos do cliente" é um item só, no plural) e com o da lista. Vale também para "Chegou documentos…" nos botões da fila e dos contratantes, para "Falta os dados do banco" no Financeiro e para os textos do histórico do BPO | `prova-plural.cjs`; detector: "falta" e "chegou" antes de plural, "faltam" antes de um só |
+| 2 | "falta aguardando 3 notas sem XML" | o botão do Fiscal tem `parado`, separado de `falta`: "parado: aguardando 3 notas sem XML". O conector fora do ar, que dizia "falta" seguido da situação dele, também | detector: "falta" seguida de situação |
+| 3 | "2 em implantação ainda não conta" | `plural(…)` na frase inteira | `regra-concordancia.mjs` e detector: verbo no meio da frase |
+
+**A regra pelo tipo** foi de 50 para 112 casos provados. Passou a ler: a legenda em propriedade com outro nome, condicional ou com maiúscula; `[…].join`; a função de outro arquivo que devolve o número escrito; a palavra dentro de um componente; a pontuação e o `<br />` entre o número e a palavra; o verbo antes, depois e adiante; a palavra solta ao lado de `plural()`; o par errado (formas trocadas, iguais ou de palavras diferentes); "comando" e "memorando"; o ramo de quem já perguntou pelo 1 e escreveu a outra forma. Deixou de acusar "3 só", "3 hoje", "3 cada" e o texto de outro elemento. Achou mais um no código: "e mais 1, marcados no fluxo", no construtor do chatbot.
 
 ## Contagem
 
@@ -385,6 +397,12 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 
 - **Frente de widgets inteira** com as regras novas (ver Testes).
 - **Proposta:** levar a `ListaRolavel` da WF-QA-B (com o rodapé "8 de 200") para o kit. Hoje ela vive no Financeiro e no BPO; a régua não acusa falta dela em outro módulo.
+- **Registrado na releitura do `31c7fc60`, para depois:**
+  - a regra `milhar` do detector não vê contagem de 2000 a 2099 nem número depois de "de", "em", "(", "conta" ou "documento" ("de 2466", "Todas (2466)");
+  - `botoes-decisao.tsx`, "Aprovar os N", ainda sem o ponto do milhar;
+  - em `consumo.ts`, a situação `nao_conciliado` diz "já foi conciliado"; o ato gravado como texto solto (`irpf.transmitido`, `transmitidas[id]`) não é visto; e "conferido", "devolvido" e "recusado" estão fora da lista;
+  - a vigia só "envia depois" em linha com `situacao`, `status` ou `etapa` em texto;
+  - a `regra-siglas` não lê texto passado por propriedade.
 - **BE-SYNC:** o "hoje" único e a ligação das telas aos dados vêm depois desta junção.
 
 ## Como testar

@@ -258,7 +258,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
                         nivel="executar com aprovação"
                         ferramenta="fiscal.caixa_postal.abrir"
                         setor="fiscal"
-                        falta={parado}
+                        parado={parado}
                         onClick={() =>
                           postar({
                             setor: 'fiscal',
@@ -390,7 +390,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
           const recibo = tx?.recibo ?? d.recibo
           const pend = estado.pendentes[`transmitir:${d.id}`]
           const falha = estado.falhas[d.id]
-          const falta = !estado.conferido && !recibo ? 'conferência FIS-004' : d.falta ?? parado
+          const falta = !estado.conferido && !recibo ? 'conferência FIS-004' : d.falta
           return (
             <li key={d.id} className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -411,7 +411,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
                 ) : pend ? (
                   <Rotulo tom="atencao">cartão aguardando</Rotulo>
                 ) : (
-                  <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.declaracao.transmitir" setor="fiscal" falta={falta} onClick={() => transmitir(d)}>
+                  <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.declaracao.transmitir" setor="fiscal" falta={falta} parado={d.parado ?? parado} onClick={() => transmitir(d)}>
                     Transmitir
                   </BotaoNivel>
                 )}

@@ -390,6 +390,7 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
     const candidatas = todasContas.filter(({ c }) => ['aguardando_cliente', 'aprovada', 'liberada', 'paga', 'conferida'].includes(c.etapa))
     const ids = [...candidatas].sort(() => Math.random() - 0.5).slice(0, 3).map((x) => x.c.id)
     setAmostra({ ids, resultado: {}, por: usuario.nome, em: agoraBpo() })
+    // plural: "sorteada" é a amostra, uma só, e não as contas.
     eventoBpo(banco, `Auditoria de qualidade (BPO-013): amostra de ${plural(ids.length, 'conta', 'contas')} sorteada por ${usuario.nome}`, lista.length === 1 ? lista[0].clienteId : null)
   }
   const marcar = (id: string, r: { ok: boolean; motivo?: string }) => {
@@ -514,7 +515,7 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
             <dd>
               {plural(incluidas.length, 'empresa incluída', 'empresas incluídas')} · {brl(390)} + {incluidas.length} × {brl(65)} = <span className="tabular-nums">{brl(390 + incluidas.length * 65)}</span>
             </dd>
-            <dd className="text-muted-foreground text-xs">Conta a partir do paralelo{implantando ? `; ${implantando} em implantação ainda não conta` : ''}. Empresa com BPO e contabilidade conta uma vez na faixa de clientes.</dd>
+            <dd className="text-muted-foreground text-xs">Conta a partir do paralelo{implantando ? `; ${plural(implantando, 'em implantação ainda não conta', 'em implantação ainda não contam')}` : ''}. Empresa com BPO e contabilidade conta uma vez na faixa de clientes.</dd>
           </div>
         )}
         {contratantes.length > 0 && (

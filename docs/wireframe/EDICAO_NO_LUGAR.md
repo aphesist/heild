@@ -119,7 +119,7 @@ O script lê do código todo `<ValorEditavel>` e `<EdicaoEmLinha>` e **falha se 
 4. se a ação muda um campo novo, dê o nome dele em `nucleo/repositorios/rotulos.ts`: é o que a recusa diz;
 5. se na mesma tela há um ato que consome a edição (publicar, enviar, aprovar, concluir), escreva-o em `depois`, no inventário, e o fluxo em `PARES`, no `qa-desfazer.cjs`. Um sem o outro falha.
 
-Além dos pares em tela, a vigia muda a situação da coisa para "enviado" depois de toda ação e confere que o "Desfazer" recusa sem mexer.
+Além dos pares em tela, a vigia muda a situação da coisa para "enviado" depois de toda ação que mexe em linha com `situacao`, `status` ou `etapa` em texto, e confere que o "Desfazer" recusa sem mexer.
 
 Para conferir um roteiro qualquer com a mesma vigia: `QA_DESFAZER=/tmp/provas.jsonl node --require ./scripts/lib/vigia-desfazer.cjs scripts/<roteiro>.cjs`.
 

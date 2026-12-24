@@ -21,13 +21,14 @@ const icone: Record<Nivel, ReactNode> = {
 /**
  * Botão de ação com o nível no rótulo (03, 5 E; mapa 1.3). Some quando a conta
  * não pode chamar a ferramenta (03, 9.1); com pré-requisito faltando vira
- * "falta X" e não deixa clicar.
+ * "falta X", e parado, "parado: X"; nos dois não deixa clicar.
  */
 export function BotaoNivel({
   nivel,
   ferramenta,
   setor,
   falta,
+  parado,
   onClick,
   children,
   compacto,
@@ -38,7 +39,10 @@ export function BotaoNivel({
   nivel: Nivel
   ferramenta?: string
   setor?: string
+  /** O que falta, em sintagma: "a conferência", "3 notas sem XML". */
   falta?: string
+  /** O que segura a ação agora, como situação: "aguardando o cliente", "Integra Contador desconectado". */
+  parado?: string
   onClick: () => void
   children: ReactNode
   compacto?: boolean
@@ -48,12 +52,12 @@ export function BotaoNivel({
 }) {
   const d = usePermissao(ferramenta ?? 'tarefa.listar', { setor_id: setor })
   if (ferramenta && !d.permitido) return null
-  if (falta)
+  if (falta || parado)
     return (
-      <Tooltip conteudo={faltam(falta, ['Falta', 'Faltam'])}>
+      <Tooltip conteudo={falta ? faltam(falta, ['Falta', 'Faltam']) : `Parado: ${parado}`}>
         <span>
           <Button size="sm" variant="outline" disabled className={cn('rounded-full', className)}>
-            <WarningIcon /> {faltam(falta)}
+            <WarningIcon /> {falta ? faltam(falta) : `parado: ${parado}`}
           </Button>
         </span>
       </Tooltip>

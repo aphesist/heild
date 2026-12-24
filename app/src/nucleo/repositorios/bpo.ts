@@ -4,7 +4,7 @@ import { ErroRegra } from '../permissoes/autorizar'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
-import { plural } from '@/lib/plural'
+import { faltam, plural } from '@/lib/plural'
 
 /**
  * Repositórios do BPO (S08; subplano 10, 3.5 a 3.12 e 4). As regras que o
@@ -341,7 +341,7 @@ export class RepositorioFilaBpo extends Repositorio<'bpo_item_fila'> {
     const completo = dados.faltando.length === 0
     return this.criar(
       { ...dados, situacao: 'aberto', sla_inicio: completo ? agora() : null, bola: completo ? dados.bola : dados.subinquilino_id ? 'contratante' : 'cliente' },
-      { ...op, ferramenta: 'fila.criar', texto: `${nomeDoAtor(ctx.ator)} abriu o pedido “${dados.texto}”${completo ? '' : ` (falta: ${dados.faltando.join(', ')})`}` },
+      { ...op, ferramenta: 'fila.criar', texto: `${nomeDoAtor(ctx.ator)} abriu o pedido “${dados.texto}”${completo ? '' : ` (${faltam(dados.faltando)})`}` },
     )
   }
 
@@ -364,7 +364,7 @@ export class RepositorioFilaBpo extends Repositorio<'bpo_item_fila'> {
 
   resolver(id: Id, op: OpcoesEscrita = {}) {
     const f = this.exigir(id)
-    if (f.faltando.length) throw new ErroRegra(`Ainda falta: ${f.faltando.join(', ')}.`)
+    if (f.faltando.length) throw new ErroRegra(`Ainda ${faltam(f.faltando)}.`)
     return this.atualizar(id, { situacao: 'resolvido' }, { ...op, ferramenta: 'fila.atualizar', texto: `Resolvido: ${f.texto}` })
   }
 

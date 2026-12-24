@@ -203,6 +203,8 @@ export interface DeclaracaoS03 {
   prazo: string
   /** Pré-requisitos além da conferência (FIS-004). */
   falta?: string
+  /** O que segura a transmissão agora, como situação ("aguardando 3 notas sem XML"): aparece como "parado: …". */
+  parado?: string
   /** Já transmitida no começo da demonstração. */
   recibo?: string
 }
@@ -325,7 +327,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
   }
 
   const declaracoes: DeclaracaoS03[] = []
-  if (simples) declaracoes.push({ id: id('pgdas'), nome: 'PGDAS-D', competencia: COMPETENCIA, valor: simples.das, prazo: '2026-11-20', falta: simples.parado }, { id: id('defis'), nome: 'DEFIS', competencia: '2025', prazo: '2026-03-31', recibo: protocoloDe(`defis${p.id}`) })
+  if (simples) declaracoes.push({ id: id('pgdas'), nome: 'PGDAS-D', competencia: COMPETENCIA, valor: simples.das, prazo: '2026-11-20', parado: simples.parado }, { id: id('defis'), nome: 'DEFIS', competencia: '2025', prazo: '2026-03-31', recibo: protocoloDe(`defis${p.id}`) })
   if (mei) declaracoes.push({ id: id('dasn'), nome: 'DASN-SIMEI', competencia: '2025', prazo: '2026-05-31', recibo: protocoloDe(`dasn${p.id}`) })
   if (p.tipo === 'presumido' || p.tipo === 'real') {
     declaracoes.push({ id: id('dctfweb'), nome: 'DCTFWeb', competencia: COMPETENCIA, valor: Math.round(p.folhaMensal * 0.268), prazo: '2026-11-14', falta: p.id === 'c1' ? undefined : undefined })

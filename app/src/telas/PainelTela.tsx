@@ -81,6 +81,7 @@ export function PainelTela({ abaId, cliente, clientesNaCarteira, tarefas, integr
     return [
       ...perfilBase.filter((c) => c.rotulo === 'Regime' || c.rotulo === 'UF'),
       { rotulo: 'Obrigações abertas', valor: String(abertas.length) },
+      // plural: nome do campo na ficha ("Atrasadas: 1"), como "Obrigações abertas", e não a legenda da contagem.
       { rotulo: 'Atrasadas', valor: String(atrasadas), alerta: atrasadas > 0 },
       { rotulo: 'Em risco ou vence hoje', valor: String(risco), alerta: risco > 0 },
     ]

@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, ImportarFinanceiro, PlanoContas, PoliticaInadimplencia, TabelaAvulsos } from './configuracao'
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
 import { rotuloSituacao, type SituacaoTela } from './dominio'
-import { plural } from '@/lib/plural'
+import { faltam, plural } from '@/lib/plural'
 
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
@@ -133,7 +133,7 @@ export function Falta({ itens }: { itens: (string | false | null | undefined)[] 
   const falta = itens.filter((x): x is string => !!x)
   return (
     <p role="status" className="text-muted-foreground text-xs empty:hidden">
-      {falta.length > 0 && `Falta ${new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(falta)}.`}
+      {falta.length > 0 && `${faltam(falta, ['Falta', 'Faltam'], (xs) => new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(xs))}.`}
     </p>
   )
 }

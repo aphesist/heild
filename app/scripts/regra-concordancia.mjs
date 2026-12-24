@@ -27,7 +27,7 @@ const errados = fs
     provados++
     return apontadas.has(i + 1) === (deve === 'acusa') ? [] : [`  casos.tsx:${i + 1}: devia ser "${deve}": ${l.trim()}`]
   })
-if (errados.length || provados < 40) {
+if (errados.length || provados < 90) {
   console.error(`Regra da concordância: a prova não passou (${provados} casos):\n${errados.join('\n')}`)
   process.exit(1)
 }
