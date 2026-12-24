@@ -633,7 +633,7 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 | --- | --- | --- |
 | Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 236 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.382 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.388 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 No CI, os três últimos rodam no trabalho `leitor`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `conectores` e `leitor`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
