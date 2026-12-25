@@ -1,6 +1,6 @@
 import { autorizar, ErroPermissao, ErroRegra, veCustoHora, type Contexto, type Perfil } from '@heild/dominio'
 import { buracos } from './derivar.ts'
-import { competenciasFechadas, escritorioDoTimesheet, podeVerCliente, vinculoVigente, type Escritorio_, type Tx } from './base.ts'
+import { competenciasFechadas, escritorioDoTimesheet, hojeDoTimesheet, podeVerCliente, vinculoVigente, type Escritorio_, type Tx } from './base.ts'
 import { calcularFechamento, contaComoReal } from './operacoes.ts'
 import { competenciaIso, diaLocal, diasEntre, fimDaCompetencia, inicioDaCompetencia, instante, somarDias, util } from './tempo.ts'
 
@@ -141,6 +141,7 @@ export async function relatorioCobertura(tx: Tx, ctx: Contexto, q: { de: string;
   const ausencias = await tx`select usuario_id as u, inicio, fim from ausencia where usuario_id in ${tx(ids)} and inicio <= ${q.ate} and fim >= ${q.de} and arquivado_em is null`
 
   const hoje = diaLocal(agora, e.fuso)
+  const passado = hojeDoTimesheet(agora, e.fuso)
   const dias = diasEntre(q.de, q.ate < hoje ? q.ate : hoje).filter(util)
   const minutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3))
   const jornada = (minutos(e.cfg.jornada_fim) - minutos(e.cfg.jornada_inicio) - (minutos(e.cfg.intervalo_fim) - minutos(e.cfg.intervalo_inicio))) / 60
@@ -154,7 +155,7 @@ export async function relatorioCobertura(tx: Tx, ctx: Contexto, q: { de: string;
     const meus = ocupacao.filter((o) => o.u === id).map((o) => ({ inicio: Date.parse(String(o.inicio)), fim: Date.parse(String(o.fim)) }))
     const comRegistro = new Set(meus.map((m) => diaLocal(m.inicio, e.fuso)))
     // Sem classificação: buraco na jornada de dia passado em que houve registro (05, 11).
-    const semClassificacao = dias.filter((d) => d < hoje && comRegistro.has(d) && !ausente(d)).reduce((t, d) => t + buracos(meus, d, e).reduce((x, b) => x + b.fim - b.inicio, 0), 0) / 1000
+    const semClassificacao = dias.filter((d) => d < passado && comRegistro.has(d) && !ausente(d)).reduce((t, d) => t + buracos(meus, d, e).reduce((x, b) => x + b.fim - b.inicio, 0), 0) / 1000
     const registradas = horas(s?.registradas)
     const sem = horas(semClassificacao)
     const automaticas = horas(s?.automaticas)

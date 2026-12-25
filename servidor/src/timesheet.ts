@@ -7,10 +7,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { decodeProtectedHeader } from 'jose'
 import { z } from 'zod'
-import { autorizar, codigoDaNegacao, comBanco, ErroPermissao, ferramentaTipada, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type Registro } from '@heild/dominio'
+import { autorizar, codigoDaNegacao, comBanco, ErroPermissao, ferramentaTipada, HOJE_TS, nomeDoAtor, registrarEvento, type ComandoValidado, type Contexto, type Registro } from '@heild/dominio'
 import {
   assinarAcesso,
   derivarPendentes,
+  fixarHoje,
   ferramentasDiretas,
   hashDoSegredo,
   lerAcesso,
@@ -445,6 +446,10 @@ export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, c
 }
 
 /* ---------- relógio da derivação ---------- */
+
+// Um relógio só para "o dia já passou": na demonstração a tela está parada em HOJE_TS, e a derivação
+// (no relógio do processo, no fechar e no reconstruir) tem de concordar com ela.
+if (config.demonstracao) fixarHoje(HOJE_TS)
 
 const comEscritorioDe =
   (sql: Sql): ComEscritorio =>
