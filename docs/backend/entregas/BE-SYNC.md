@@ -286,6 +286,7 @@ Quem pediu não decide: isso já vale para esse cartão.
 | `20261223140000_sync_restaurar_sem_impasse` | falta aplicar | **nunca** | refaz a restauração da `20261223090000` |
 | `20261223140001_sync_cartao_e_fila` | falta aplicar | **nunca** | refaz o gatilho da `20261222090000` e o alvo da fila da `20261223090000` |
 | `20261223140002_sync_delta_e_documento` | falta aplicar | não | a coluna `transacao` só serve ao delta do servidor; o índice do CNPJ mudaria o que o PROD aceita |
+| `20261225090000_sync_encerrar_pedido` | falta aplicar | não | só o servidor encerra pedidos; deixa a API apagar encerramentos com mais de 7 dias, e mais nada de `idempotencia` |
 | `20261222120000_e4b_agente`, `20261222170000_abertos_fontes` | aplicadas | não | são do agente local e das fontes públicas, que só o servidor usa |
 
 As aplicadas entraram pela coordenação, com a autorização do dono, a partir do `backend` em d7025fc4.
@@ -477,7 +478,7 @@ As conversas de cliente ficaram fora do resumo: mudariam a cada conversa nova. A
 
 ### O trabalho simulado
 
-A tela só simula quando o servidor diz `simulacao: true`, o que ele não faz com a porta genérica fechada. Sem isso, nada é gravado sem ação da pessoa, e o pedido que só a simulação atende diz para usar o Assistente. O teste é `app/scripts/api-simulacao.cjs`. Cada aba conclui só o trabalho que ela começou.
+A tela só simula quando o servidor diz `simulacao: true`, o que ele não faz com a porta genérica fechada. Sem isso, nada é gravado sem ação da pessoa, e o pedido que só a simulação atende diz para usar o Assistente. O teste é `app/scripts/api-simulacao.cjs`. Cada aba conclui só o trabalho que ela começou, e só com a conta que o começou (ver "O trabalho simulado é de quem o começou", na seção "Entre uma pessoa e outra").
 
 ### Cartões
 
@@ -692,7 +693,8 @@ Prioridade zero, num PR só dela. Começou por uma falha rara do `identidade-da-
 
 - **Todo pedido do app passa por `irAoServidor`,** em `app/src/nucleo/banco/api.ts`. Ela recebe a sessão em que a chamada nasceu, anotada antes de qualquer espera, e a confere antes de pegar a credencial e de novo antes de mandar. Se mudou, nada sai (`SessaoAcabou`), com ou sem a pessoa dita, pela fila ou não.
 - **Antes de o escritório abrir,** ela confere também se a pessoa saiu por outra aba.
-- **O build para se aparecer outra saída.** Em `app/src`, fora de `nucleo/banco/api.ts`, os nomes `fetch`, `XMLHttpRequest`, `sendBeacon`, `EventSource` e `WebSocket` não aparecem, nem como identificador ou propriedade, nem como texto entre aspas (`saidasParaARede`, em `regra-continuacao.mjs`). Em `api.ts`, só há uma chamada de `fetch`, a de `irAoServidor`.
+- **O build para se aparecer outra saída.** Em `app/src`, fora de `nucleo/banco/api.ts`, os nomes `fetch`, `XMLHttpRequest`, `sendBeacon`, `EventSource`, `WebSocket`, `Worker` e `SharedWorker` não aparecem, nem como identificador ou propriedade, nem como texto entre aspas (`saidasParaARede`, em `regra-continuacao.mjs`). Vale para `.ts`, `.tsx` e `.js`, e também para o núcleo. Em `api.ts`, só há uma chamada de `fetch`, a de `irAoServidor`.
+- **O que essa regra não vê.** Das 20 formas de falar com a rede que a releitura experimentou, 11 passam: endereço em `new Image().src`; `src` de img, iframe e script; `action` de formulário; `location` e `window.open`; service worker; WebTransport e WebRTC; nome montado aos pedaços; `eval` e `new Function`. Nenhuma leva a credencial sozinha: o token fica numa variável de `api.ts`, e o servidor não usa cookie. Quem as barra é a revisão, não o build.
 
 | Quem pede ao servidor | Função em `api.ts` | O que pode esperar antes de sair |
 | --- | --- | --- |
@@ -723,12 +725,12 @@ O adaptador do Supabase (`supabase.ts`), que não é usado no modo `api`, fala c
 | Forma de adiar | Quantas | Regra do build | Embrulho na compilação |
 | --- | --- | --- | --- |
 | `setTimeout`, `setInterval`, `new Promise`, `import()` soltos | 9 | Para o build | Sim, na espera |
-| `await`, `then`, `catch` e `finally` de qualquer promessa da tela (arquivo, `crypto`, função própria) | 9 | Não vê | Morre com a sessão |
-| Retorno do navegador: `requestAnimationFrame`, `addEventListener`, `onmessage`, observadores; apelido de `setTimeout` | 27 | Não vê | Não pega |
+| `await`, `then`, `catch` e `finally` de qualquer promessa da tela (arquivo, `crypto`, função própria, `document.fonts?.ready`) | 10 | Não vê | Morre com a sessão |
+| Retorno do navegador: `requestAnimationFrame`, `addEventListener`, `onmessage`, observadores; apelido de `setTimeout` | 26 | Não vê | Não pega |
 
-**O limite, declarado.** Nas 27 últimas, nada sai com a credencial de quem saiu (saída única), e a loja não escreve. **A escrita feita direto no repositório, sim, pode sair em nome da pessoa errada:** uma função da sessão da Fernanda que acorda sem `await`, depois da troca, e chama `repos.tarefas.atualizar` grava o texto dela como a Ana, com a credencial da Ana. A autora é lida na hora da escrita, e não na hora em que a função nasceu. Não há caminho para isso na tela hoje: a releitura examinou os 54 retornos do navegador que existem nas telas, e só um chama o servidor, para ler. Trilha que cria tela nova e grava num retorno do navegador passa pela loja, ou guarda `sessaoDaTela()` ao nascer e a confere antes de gravar.
+**O limite, declarado.** Nas 26 últimas, nada sai com a credencial de quem saiu (saída única), e a loja não escreve. **A escrita feita direto no repositório, sim, pode sair em nome da pessoa errada:** uma função da sessão da Fernanda que acorda sem `await`, depois da troca, e chama `repos.tarefas.atualizar` grava o texto dela como a Ana, com a credencial da Ana. A autora é lida na hora da escrita, e não na hora em que a função nasceu. Não há caminho para isso na tela hoje: a releitura examinou os 54 retornos do navegador que existem nas telas, e só um chama o servidor, para ler. Trilha que cria tela nova e grava num retorno do navegador passa pela loja, ou guarda `sessaoDaTela()` ao nascer e a confere antes de gravar.
 
-**O plano que fecha as 27 formas e a escrita direta** é recarregar a página ao encerrar a sessão, quando houver rede. Vem no PR seguinte. Com o armazenamento cheio, a fila só existe na memória e se perderia: nesse caso, grava antes ou não recarrega. Sem rede, continua como está: a tela de entrada precisa aparecer.
+**O plano que fecha as 26 formas e a escrita direta** é recarregar a página ao encerrar a sessão, quando houver rede. Vem no PR seguinte. Com o armazenamento cheio, a fila só existe na memória e se perderia: nesse caso, grava antes ou não recarrega. Sem rede, continua como está: a tela de entrada precisa aparecer.
 
 **A aba que ainda não tem tela.** Quem saía por outra aba deixava logada a que estava em erro ou ainda abrindo: ela não ouvia o aviso. João saía numa aba, a Ana tocava em "Tentar de novo" na outra, e o escritório abria como João. Agora a aba confere ao montar, ao começar cada leitura e antes de cada pedido enquanto o escritório não abriu. Vale também para "Tentar de novo".
 
@@ -753,13 +755,14 @@ O adaptador do Supabase (`supabase.ts`), que não é usado no modo `api`, fala c
 | Conta desativada | Fica guardada, com o prazo abaixo, e vai se a conta for reativada. Se o servidor chegou a recusá-la, vira aviso para a dona. O app pode saber da desativação pela resposta da escrita ou pela da leitura; o `troca-de-sessao` confere as duas ordens |
 | Outro escritório aberto | Espera, e só vai para o escritório em que foi feita |
 
-- **Prazo:** 7 dias depois de feita, o que está numa fila sem aba aberta é apagado. Fica um aviso sem o conteúdo, só para a dona. O prazo é conferido quando o app abre: num navegador que ninguém abre, nada se apaga.
-- **"Apagar agora"**, na tela de entrada, apaga o que ficou guardado, com confirmação. A tela diz quantas coisas são e de quantas pessoas, e que não tem volta; não diz de quem nem o quê. Cada dona lê, quando voltar, que algo foi apagado nesta máquina, em que dia e hora.
+- **Prazo do efeito de uma decisão: 24 horas** depois dela. Passado isso ele não vai, e quem decidiu lê o que faltou, pelo nome (ver "O efeito guardado", abaixo).
+- **Prazo do resto:** 7 dias depois de feita, o que está numa fila sem aba aberta é apagado. Fica um aviso sem o conteúdo, só para a dona. O prazo é conferido quando o app abre: num navegador que ninguém abre, nada se apaga.
+- **"Apagar agora"**, na tela de entrada, apaga o que ficou guardado, com confirmação. A tela diz quantas coisas são e de quantas pessoas, e que não tem volta; não diz de quem nem o quê. Cada dona lê, quando voltar, que algo foi apagado nesta máquina, em que dia e hora. Se era efeito de um cartão aprovado, ela lê qual.
 - **Por enviar ou já enviado.** A entrada separa o que nunca saiu do que foi mandado e ficou sem resposta: "pode já ter sido gravada; ao entrar, a Heild confere".
 - **Recusa do que foi feito no app do cliente:** quem estava com ele aberto a lê no sistema. Antes ninguém lia.
 - **Escrita trazida de outra aba** aparece na tela antes de ir. Um envio comum podia recolhê-la e mandá-la sem mostrar. O caso 24 do `fila-da-tela` monta essa ordem.
 - **Decisão de cartão não vai depois, por nenhum caminho.** Vale para o cartão do servidor, para o que só a tela tem e para o lote de pagamento. Dias depois, o cartão pode ser outro. Se a sessão acaba, a rede cai, a página fecha ou a decisão espera em outra aba, ela sai da fila e vira aviso: "a sua decisão sobre o cartão … não foi enviada. Veja o cartão e decida de novo." Se já tinha sido mandada e a resposta não veio, o aviso diz isso, e a dúvida se resolve sozinha (ver "A decisão sem resposta", abaixo). A decisão feita no app do cliente aberto pelo sistema segue a mesma regra. Antes, a decisão feita na tela ficava guardada e ia dias depois. Sem rede, o cartão continua aparecendo como decidido até a conexão voltar; aí ele pede a decisão de novo, sem recarregar.
-- **O efeito segue a sua decisão.** O que a tela faz por causa dela só vale se ela valer: a escrita do mesmo toque, a que ela adiou ("Cliente aceitou no app", a assinatura do aditivo), a que espera um serviço (a parcela da cobrança, a transmissão, o envio ao core) e a do trabalho simulado que ela pôs para andar. Em "Aprovar os N", cada efeito segue o seu cartão; antes, todos seguiam o primeiro. O efeito de uma decisão já confirmada é uma escrita comum, e pode ir depois. `efeitoDaDecisao` confere a sessão por conta própria: não depende de quem chamou ter usado a espera da sessão.
+- **O efeito segue a sua decisão.** O que a tela faz por causa dela só vale se ela valer: a escrita do mesmo toque, a que ela adiou ("Cliente aceitou no app", a assinatura do aditivo), a que espera um serviço (a parcela da cobrança, a transmissão, o envio ao core) e a do trabalho simulado que ela pôs para andar. Em "Aprovar os N", cada efeito segue o seu cartão; antes, todos seguiam o primeiro. O efeito de uma decisão já confirmada pode ir depois, sob a mesma conta, por até 24 horas, e só se a linha ainda está como a decisão a viu. `efeitoDaDecisao` confere a sessão por conta própria: não depende de quem chamou ter usado a espera da sessão.
 - **A correção de um cartão também não vai depois.** Sem rede, a pessoa lê "a sua correção não foi enviada", e o cartão volta na hora ao que valia: decidir em seguida não aprova um valor que o servidor não tem. Se a correção é recusada, a decisão do mesmo cartão que vinha atrás também não vai. Quem escreve efeito novo que espera um serviço usa `efeitoDaDecisao`, em `nucleo/continuar.ts`.
 - **Pedido e resposta ao Assistente** que esperavam a fila quando a sessão acabou também não vão depois. A pessoa lê quais não foram (o começo do pedido) e refaz. Se já tinham ido, ela lê que podem ter sido gravados.
 - **Navegador sem `navigator.locks`:** uma aba pode adotar a fila de outra que ainda está aberta. As duas mandam a mesma chave, e o servidor grava uma vez só.
@@ -781,10 +784,44 @@ Um cartão decidido passa por até três estados que a tela não pode chamar de 
 Quando a resposta se perde, a decisão não vai de novo, e os efeitos dela ficam guardados, com a conta que decidiu. Na leitura seguinte com rede, a tela pergunta ao servidor pela **chave de idempotência do pedido** (`POST /v1/pedidos/encerrar`), nunca pelo conteúdo do cartão:
 
 - **Aquele pedido gravou:** os efeitos vão, uma vez.
+- **A chave é de quem a criou.** Só a mesma conta, no mesmo escritório, pergunta por ela e a encerra. Para outra conta a resposta é a de uma chave desconhecida, "não gravou", sem dizer que ela existe, e o pedido da dona segue valendo.
 - **Não gravou:** os efeitos são descartados, e a pessoa lê por quê. Se outra pessoa decidiu antes: "João Pereira já tinha aprovado o cartão … A sua decisão não valeu, e nada do que ela faria foi feito." Se o cartão segue pendente, ele volta a pedir a decisão.
 - **Ainda está gravando:** a tela espera, e pergunta de novo.
 
 A pergunta também encerra a chave. Se o pedido ainda estava no caminho e chega depois dela, o servidor o recusa (`CHAVE_REUSADA`): a resposta "não gravou" não muda depois de dada. Quem aprova o mesmo cartão em outra aba usa outra chave, e o efeito da primeira não vai por causa da segunda. O aviso "pode ter sido gravado ou não" sai da tela quando chega o que diz o que valeu.
+
+**A rota `POST /v1/pedidos/encerrar`**
+
+| Situação | Resposta |
+| --- | --- |
+| O pedido gravou | `gravado: true` |
+| Não gravou, ou a chave é desconhecida | `gravado: false`, e a chave fica encerrada para esta conta por 7 dias |
+| A chave é de outra conta ou de outro escritório | A mesma de uma chave desconhecida |
+| O pedido original ainda está gravando depois da espera | 409 `PEDIDO_EM_ANDAMENTO`: "ainda não sei". Nada é encerrado, e a tela pergunta de novo |
+
+- **Só um dos dois ganha.** O pedido e o encerramento pegam a mesma trava do banco (escritório, conta e chave), dentro da transação de cada um. Se o pedido chega antes, a resposta é "gravou". Se o encerramento chega antes, o pedido é recusado. O teste corre os dois lados em 24 casos: nunca as duas coisas, nunca nenhuma.
+- **Vale igual para a conta do cliente e para o integrante,** com a autenticação e o limite de chamadas das outras rotas.
+- **Trilha:** cada encerramento grava o evento `pedidos.encerrar`, com quem e qual chave.
+
+**O efeito guardado não passa por cima do que mudou.** Uma conta a pagar já paga por outra pessoa voltava para "agendada" quando o efeito de uma decisão anterior chegava. Agora:
+
+- **O efeito leva a versão de cada linha que a decisão viu** (`vistas`, no pedido). Se a linha mudou, o servidor recusa com 409 `VERSAO_DESATUALIZADA`, dentro da mesma transação, e nada daquele efeito é gravado. A pessoa lê quem mudou e o quê: "João Pereira já tinha mudado a conta a pagar Energia (“João Pereira pagou Energia”), e o que a sua decisão … faria ali não foi feito. A decisão valeu: confira …". O nome só aparece se a conta dela pode ler aquele evento.
+- **Dois efeitos da mesma decisão na mesma linha** passam: o segundo parte de onde o primeiro a deixou.
+- **Depois de 24 horas ele não vai.** O aviso diz de que cartão era e o que faltou.
+- **Efeito que cria linha** (cobrança, excedente, ajuste de conciliação, tarefa) não tem versão a conferir. A chave de idempotência impede o mesmo efeito duas vezes. **Não impede a duplicata por outro caminho:** se outra pessoa criar à mão a mesma cobrança antes de o efeito chegar, ficam as duas.
+- **Ferramentas que gravam fora do executor** (as dos módulos, por `porta`): a conferência é feita logo antes, e não na mesma transação. Entre as duas cabe outra gravação.
+- **Edição comum, sem cartão,** continua sem conferência: vale a última. **Para depois:** duas abas da mesma conta na mesma linha. A tentativa nova de uma aba pode sobrescrever o que a outra gravou.
+
+**Cada efeito é de um cartão.** O cartão que a própria tela recusa (outra pessoa já o decidiu, ou ele espera o servidor) não tem efeito nenhum, e os vizinhos do lote ficam com os seus. O clique que decide dois cartões (`dk0` e `dk1`) são duas decisões, cada uma com os seus.
+
+**A correção sem resposta segura o cartão.** A tela mostrava 100 e o servidor podia já ter 80: decidir ali aprovava 80 vendo 100. Agora ela pergunta pela chave, como a decisão. Até a resposta, e até reler o cartão, ele diz "O servidor ainda não respondeu à sua correção" e não aceita decisão nem outra correção, em nenhum lugar da tela (chat, central, sino e lote).
+
+**O trabalho simulado é de quem o começou.** A lista fica na aba, e quem entrasse depois nela terminava o trabalho da anterior, com a própria credencial. Agora:
+
+- Outra conta na mesma aba o vê andando, como um colega, e não o termina nem grava nada dele.
+- Quando a dona volta, ele segue de onde estava. Se dependia de uma decisão ou já estava entregando o resultado, aparece "Interrompido", e ela lê "Parou no meio: …", uma vez.
+- Se a decisão que o pôs para andar não valeu, ele não termina.
+- O "pensando" que ele deixou na conversa sai sozinho em até 75 segundos.
 
 Os efeitos são de dois tipos:
 
@@ -801,7 +838,7 @@ Para o segundo tipo:
 **Condições do piloto**
 
 - **Nenhum efeito de decisão pode depender da página aberta quando o serviço for de verdade.** Antes de ligar um serviço de verdade no lugar de um dos cinco acima, o efeito dele passa para o servidor. Os cinco se acham no código por `faltaDaDecisao(`.
-- **Limpeza de `idempotencia`.** Hoje nada apaga linhas dela. Se um dia apagar, tem de guardar pelo menos 7 dias, o prazo da fila: sem a linha, a tela concluiria que uma decisão gravada não gravou.
+- **Limpeza de `idempotencia`.** Só se apagam os encerramentos com mais de 7 dias (`20261225090000`). As linhas dos pedidos que gravaram, nada apaga. Se um dia apagar, tem de guardar pelo menos 7 dias, o prazo da fila: sem a linha, a tela concluiria que uma decisão gravada não gravou.
 - **O aviso guardado leva o título do cartão, em claro.** A decisão que não foi confirmada fica no `localStorage` como "o cartão …", com o título inteiro, que pode ter valor, cliente, competência e contato. Sai quando a pessoa lê, em 7 dias ou por "Apagar agora". Vale a recomendação da escrita pendente, logo abaixo.
 - **Escrita antiga do app do cliente.** A que ficou guardada antes desta versão, sem dizer com que conta foi feita, nunca sai nem é mostrada, e some em 7 dias. Não há usuário com fila antiga: a versão anterior só rodou na demonstração.
 - **Sair sem rede não desliga a extensão;** não usar em computador compartilhado. A extensão pode seguir registrando em nome de quem saiu. Fecha em dois passos, num PR logo depois deste, os dois da BE-SYNC (a trilha da EXT está encerrada):
@@ -830,7 +867,7 @@ IndexedDB e cache do navegador ficam vazios, e não há service worker.
 
 **A conta seguinte viu algo da anterior?** Resposta: não vi acontecer na tela, mas os dados estavam na memória dela (a do navegador). Percorri sete telas no código anterior, na troca direta: início, painel, clientes, CRM, tempo, financeiro e arquivos. Procurei 87 textos que só a Administradora lê, e nenhum apareceu para um Membro. Não percorri BPO, configurações nem o app do cliente. Agora a memória é esvaziada, e a resposta não depende mais da tela.
 
-O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e as solta com a outra pessoa já na tela, em todas as partes; nenhuma volta por tempo fixo. Cobre também o que a tela deixou para depois, a volta ao Assistente, recarregar saindo, "Sair agora", as abas (inclusive a que está em erro e a que está abrindo), sair sem rede, a tela de erro, o vínculo da extensão preso na fila, a decisão de cartão sem rede, a correção sem rede, o lote de três com um recusado em cada posição, a decisão cuja resposta se perde e o "Sair" com um efeito por concluir. E confere:
+O teste de tela é `app/scripts/troca-de-sessao.cjs`. Ele prende as respostas e as solta com a outra pessoa já na tela, em todas as partes; nenhuma volta por tempo fixo. Cobre também o que a tela deixou para depois, a volta ao Assistente, recarregar saindo, "Sair agora", as abas (inclusive a que está em erro e a que está abrindo), sair sem rede, a tela de erro, o vínculo da extensão preso na fila, a decisão de cartão sem rede, a correção sem rede, o lote de três com um recusado em cada posição, a decisão cuja resposta se perde, o "Sair" com um efeito por concluir, o efeito que chega depois de outra pessoa mudar a linha, o cartão do chat que corrige e decide sem rede e sem resposta, e o trabalho simulado com outra conta na mesma aba. E confere:
 
 - cada mudança da memória do app: nenhuma linha que a pessoa da vez não leia, inclusive as que chegam depois da troca;
 - a memória inteira da página, depois da coleta de lixo: nem o texto privado que a anterior leu, nem o que escreveu, nem o token dela;
@@ -915,6 +952,12 @@ Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 
   - `servidor/src/executor/executor.ts`: usa `ocuparChave`, sem mudar o que faz.
   - `servidor/src/executor/aprovacao.ts`: a decisão do cartão do executor passa a gravar a chave na mesma transação. Antes, ela não ficava registrada. Os cartões do motor, da memória e do CRM ainda não a gravam: a tela não os decide pela fila, e por isso não pergunta por eles.
   - Testes: `idempotencia.test.ts` (5) e `aprovacao-executor.test.ts` (2).
+- **Nas condições da rota e na conferência da linha** (pedido da coordenação):
+  - `app/supabase/migrations/20261225090000_sync_encerrar_pedido.sql` (nova).
+  - `servidor/src/executor/chaves.ts`: a trava por conta, a validade e o evento. Substitui a regra anterior, que respondia `NAO_ENCONTRADO` à chave de outra pessoa.
+  - `servidor/src/executor/vistas.ts` (novo), com uma chamada em `executor.ts` e outra em `app.ts`.
+  - **`pacotes/dominio`:** `src/contrato.ts` (`VersoesVistas`, `PedidoOperacao.vistas`) e `src/ferramentas-entidade.ts` (`EnvelopeTela.vistas`). Campo opcional: quem não o manda não muda em nada.
+  - Testes: `idempotencia.test.ts` (21) e `lote-de-cartoes.test.ts` (novo, 15).
 - `servidor/contratos/*`: regenerados pelo script.
 - `servidor/src/banco/semear.ts` e `servidor/test/semear.test.ts` (novo): a semente repete a transação no impasse.
 - `servidor/test/aprovacao-executor.test.ts`: um teste a mais, da regra do desvio 2.

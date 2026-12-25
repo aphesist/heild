@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { loadConfigFromFile, type Plugin } from 'vite'
 import { beforeAll, expect, it, vi } from 'vitest'
@@ -105,8 +106,22 @@ it.each([
   ['XMLHttpRequest entre colchetes', "new window['XMLHttpRequest']()"],
   ['EventSource', "new EventSource('/x')"],
   ['WebSocket', "new WebSocket('/x')"],
+  ['Worker', "new Worker('/x.js')"],
+  ['SharedWorker', "new window.SharedWorker('/x.js')"],
 ])('acusa a rede fora da saída única: %s', (_nome, fonte) => {
   expect(naRede(fonte)).toEqual([1])
+})
+it('a regra lê também o que está em `.js`, e o núcleo', () => {
+  const alvo = path.join(APP, 'src/nucleo/zz-regra-da-rede.js')
+  const rodarRegra = () => spawnSync(process.execPath, [path.join(APP, 'scripts/regra-continuacao.mjs')], { encoding: 'utf8' })
+  expect(rodarRegra().status).toBe(0)
+  try {
+    writeFileSync(alvo, "export const f = () => new Worker('/x.js')\n")
+    const r = rodarRegra()
+    expect([r.status, r.stderr]).toEqual([1, expect.stringContaining('src/nucleo/zz-regra-da-rede.js:1')])
+  } finally {
+    rmSync(alvo, { force: true })
+  }
 })
 it('não confunde com a rede quem só fala dela', () => {
   expect(naRede("const texto = 'A busca (fetch) falhou'\nbuscar('fetches')")).toEqual([])

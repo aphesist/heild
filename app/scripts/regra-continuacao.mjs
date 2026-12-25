@@ -14,7 +14,10 @@
 // `addEventListener`, `onmessage`, observadores e `setTimeout` com outro nome.
 //
 // E em todo o src/, um `fetch` só: o de `irAoServidor`, em `nucleo/banco/api.ts`, que confere a sessão no instante de pôr
-// a credencial. Nos outros arquivos, os nomes de quem fala com a rede não aparecem, nem como texto entre aspas.
+// a credencial. Nos outros arquivos (`.ts`, `.tsx` e `.js`, o núcleo também), os nomes de quem fala com a rede e o `Worker`
+// não aparecem, nem como texto entre aspas. Não vê, porque não há nome a procurar: endereço posto em `src` (de `new
+// Image()`, img, iframe, script), `action` de formulário, `location` e `window.open`, service worker, WebTransport e WebRTC,
+// nome montado aos pedaços, `eval` e `new Function`.
 //
 // O que é do navegador e não da pessoa leva, na linha ou na de cima, `não é da sessão: <motivo>`.
 //
@@ -80,7 +83,8 @@ export function esperasSoltas(fonte, tsx = true) {
 }
 
 const isenta = (linhas, linha) => /não é da sessão: \S/.test(`${linhas[linha - 2] ?? ''}\n${linhas[linha - 1]}`)
-const daTela = (a) => /\.tsx?$/.test(a) && !/\.(stories|test)\.tsx?$/.test(a) && !/^(nucleo|lab|vendor)\//.test(a)
+const ehCodigo = (a) => /\.[cm]?[jt]sx?$/.test(a)
+const daTela = (a) => ehCodigo(a) && !/\.(stories|test)\.tsx?$/.test(a) && !/^(nucleo|lab|vendor)\//.test(a)
 const temOpcional = (bruto) => {
   const n = bruto?.type === 'ParenthesizedExpression' ? null : bruto
   return !!n && (n.optional === true || temOpcional(n.type === 'MemberExpression' ? n.object : n.type === 'CallExpression' ? n.callee : n.type === 'TSNonNullExpression' ? n.expression : null))
@@ -119,7 +123,7 @@ export const esperasDaSessao = () => ({
   },
 })
 
-const DA_REDE = new Set(['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket', 'sendBeacon'])
+const DA_REDE = new Set(['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket', 'sendBeacon', 'Worker', 'SharedWorker'])
 /** Onde um arquivo diz o nome de quem fala com a rede, seja como for: identificador, propriedade ou texto entre aspas. */
 export function saidasParaARede(fonte, tsx = true) {
   const achadas = []
@@ -149,7 +153,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const todos = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).map((a) => a.split(path.sep).join('/'))
   const arquivos = todos.filter(daTela)
   const ler = (a) => readFileSync(path.join(SRC, a), 'utf8')
-  const fora = todos.filter((a) => /\.tsx?$/.test(a) && a !== SAIDA).flatMap((a) => saidasParaARede(ler(a), a.endsWith('x')).map((linha) => `src/${a}:${linha}`))
+  const fora = todos.filter((a) => ehCodigo(a) && a !== SAIDA).flatMap((a) => saidasParaARede(ler(a), a.endsWith('x')).map((linha) => `src/${a}:${linha}`))
   // Na saída, o nome aparece duas vezes: na chamada e no `typeof` de quem só pergunta se o navegador tem `fetch`.
   const naSaida = saidasParaARede(ler(SAIDA), false)
   const chamadas = chamadasDeFetch(ler(SAIDA))

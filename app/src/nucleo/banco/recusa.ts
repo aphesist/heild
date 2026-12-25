@@ -27,7 +27,7 @@ export const desistiu = (oque?: string) => `o servidor tentou várias vezes e n�
 export const SESSAO_ACABOU_ANTES = 'a sua sessão terminou neste navegador antes de isto ser enviado. Confira e faça de novo.'
 /** A decisão de um cartão não espera a rede nem a pessoa voltar. */
 export const decisaoParada = (oque = 'um cartão', talvez = false) =>
-  talvez ? `a resposta sobre a sua decisão não chegou (${oque}). Não decida de novo: assim que o servidor responder, o cartão mostra o que valeu.` : `a sua decisão sobre ${oque} não foi enviada. Veja o cartão e decida de novo.`
+  talvez ? `a resposta sobre a sua decisão não chegou (${oque}). Não decida de novo: assim que o servidor responder, o cartão mostra o que valeu. O que a decisão faz espera junto, e só vai se ela tiver valido.` : `a sua decisão sobre ${oque} não foi enviada. Veja o cartão e decida de novo.`
 /** A correção de um cartão vale para a decisão que vem depois dela: também não espera. */
 export const correcaoParada = (oque = 'um cartão', talvez = false) =>
   talvez ? `a resposta sobre a sua correção não chegou (${oque}). Assim que o servidor responder, o cartão mostra o que valeu, e você decide.` : `a sua correção não foi enviada (${oque}). Veja o cartão, que voltou ao que era, e corrija de novo.`
