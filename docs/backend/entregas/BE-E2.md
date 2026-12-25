@@ -735,7 +735,7 @@ O que os quadros dizem:
 - **`RENDIMENTO APLICACAO 10,00` lido como −10,00**, com o saldo fechando e sem aviso nenhum. O extrato já veio alterado, e só a descrição denuncia. Marcar quando o lado que a conta deduz contradiz a descrição fica para depois.
 - **`CPF n. 12 do item 34 do anexo`** segura o papel à toa: parece um CPF pela metade.
 - **Guia e recibo fotografados esperam sempre uma pessoa**, porque o tipo e o valor saíram de uma imagem. A confirmação em lote é o que torna isso leve.
-- **A equipe não responde à conversa do app fora da demonstração.** A resposta do escritório (`conversa.responder`) é da BE-E6 e só sai por canal de WhatsApp ou e-mail, que a conversa do app não tem.
+- **O app do cliente, fora da demonstração, ainda não mostra a resposta do escritório.** `conversa.escrever_no_app` grava, e a equipe vê. Neste PR a equipe só responde por WhatsApp ou e-mail (`conversa.responder`, da BE-E6); a resposta pelo app vem no #97. Mesmo com ela, o login do cliente recebe a conversa sem mensagem nenhuma, porque a sincronização não as manda e as ferramentas de leitura o recusam. A leitura é a entrega seguinte da BE-E6, com a BE-SYNC na sincronização.
 
 ## 3. Como rodar
 
@@ -755,9 +755,9 @@ O worker cria as filas. Suba o worker antes da API na primeira vez. Isso muda qu
 
 | Suíte | Comando | Cenários |
 | --- | --- | --- |
-| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 262 |
+| Ponta a ponta, índice, vazamento, produção e extensão | `npm test` (arquivos `servidor/test/e2-*.test.ts`) | 263 |
 | Assinatura, objetos locais, CORS, CNPJ nas pastas, isolamento e serviço do leitor | `npm run test:e2` | 27 |
-| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.833 como root; sem root entram menos, porque só um modo de isolamento é possível |
+| Leitor e serviço de leitura em Python | `npm run test:leitor` (também dentro do `test:e2`) | 1.858 como root; sem root entram menos, porque só um modo de isolamento é possível |
 | O mesmo, na imagem de produção (precisa de Docker) | `bash trabalhadores/documentos/testes/conteiner.sh` | Os mesmos, com um só modo de isolamento, mais a subida do serviço e a leitura de uma guia por ele |
 
 No CI, os três últimos rodam nos trabalhos `leitor` e `leitor-imagem`, em todo PR para o `backend`, sem filtro de arquivo. Os trabalhos do `backend.yml` são `verificar`, `crm`, `conectores`, `leitor` e `leitor-imagem`, lado a lado: na mesma fila, a soma passou dos 30 minutos e o `verificar` foi cortado antes do fim. O mesmo aconteceu com o `leitor` quando ele rodava a suíte duas vezes, na máquina e dentro da imagem (23 minutos numa rodada, 30 na outra). **O PR só está pronto com todos verdes, e isso se confere à mão:** o `backend` não tem proteção de branch.
