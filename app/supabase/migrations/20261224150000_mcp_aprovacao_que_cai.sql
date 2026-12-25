@@ -296,6 +296,24 @@ alter table public.entrega_obrigacao alter column aprovado_por drop not null;
 alter table public.entrega_obrigacao add constraint entrega_tem_autor
   check (atestada_por is not null or (hash_arquivo is not null and execucao_id is not null and cartao_id is not null and aprovado_por is not null));
 
+-- O ato registrado com uma aprovação que não se garante ---------------------------------------------------
+-- O ato está no órgão, e o selo do cartão não confere com nenhuma chave em uso (a que assinou saiu por vazamento, por
+-- exemplo). O registro fica, e o motivo vai ao lado de quem aprovou em cada lugar que o diz: quem lê a coluna nunca
+-- lê uma aprovação comum. Nulo, não é o caso. Na nota, é o da manifestação que vale, lido da linha do envio dela (o
+-- evento é o que o órgão mandou, e não muda). Na execução, vai em `saida`. No cartão a marca não se tira nem muda.
+alter table public.cartao_aprovacao add column aprovacao_a_conferir text;
+alter table public.entrega_obrigacao add column aprovacao_a_conferir text;
+alter table public.conexao_execucao add column aprovacao_a_conferir text;
+create index conexao_execucao_a_conferir on public.conexao_execucao (escritorio_id, chave) where aprovacao_a_conferir is not null;
+alter table public.nota add column aprovacao_a_conferir text;
+create or replace function public.cartao_a_conferir_fica() returns trigger language plpgsql as $$
+begin
+  raise exception 'A aprovação do cartão % está a conferir, e essa marca não se tira', old.id using errcode = '42501';
+end $$;
+create trigger a_conferir_fica before update on public.cartao_aprovacao for each row
+  when (old.aprovacao_a_conferir is not null and new.aprovacao_a_conferir is distinct from old.aprovacao_a_conferir)
+  execute function public.cartao_a_conferir_fica();
+
 -- O cartão que a execução espera ------------------------------------------------------------------------
 -- Quem liga a execução a um cartão é o motor, ao criar o passo que espera por ele. O papel do worker grava
 -- nas três tabelas, então o banco segura a troca: a execução não larga um cartão pendente, só passa a esperar

@@ -263,7 +263,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date; envio?: { cartao_id: string | null } } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null; so_pergunta: boolean; automatica: boolean; aprovada: boolean; pedido: Pedido; desde: Date | null; pessoa_id: string | null; ultima: Resposta | null; antes: Linha }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date; envio?: { cartao_id: string | null }; aprovacao_a_conferir?: string } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null; so_pergunta: boolean; automatica: boolean; aprovada: boolean; pedido: Pedido; desde: Date | null; pessoa_id: string | null; ultima: Resposta | null; antes: Linha }
 
 /** O que está sendo enviado, ou perguntado: na pergunta, é o que a linha do envio guarda. */
 type Pedido = { entrada: Record<string, unknown>; cliente_id: string | null; cartao_id: string | null }
@@ -390,7 +390,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
     await exigirReserva(tx, p, chave)
-    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora), ...(linha.resposta?.envio ? { envio: linha.resposta.envio as { cartao_id: string | null } } : {}) } }
+    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora), ...(linha.resposta?.envio ? { envio: linha.resposta.envio as { cartao_id: string | null } } : {}), ...(linha.aprovacao_a_conferir ? { aprovacao_a_conferir: linha.aprovacao_a_conferir as string } : {}) } }
     // Uma pessoa conferiu no portal que entrou. Sem a quem perguntar, conclui com o protocolo dela; havendo,
     // o órgão é perguntado, e só ele conclui. De um jeito ou de outro, não sai de novo.
     const informado = linha.resolucao?.saiu ? String(linha.resolucao.protocolo ?? 'sem número') : null
@@ -458,7 +458,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
     if (posse.pronto.dados === EM_DUVIDA) throw new ErroConector('EM_DUVIDA', `O envio anterior pode ter chegado a ${def.nome} e não há como conferir daqui. Confira lá e decida.`)
-    return { dados: posse.pronto.dados, cache: false, obtido_em: posse.pronto.em, vencido: null, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id, ...(posse.pronto.envio ? { envio: posse.pronto.envio } : {}) }
+    return { dados: posse.pronto.dados, cache: false, obtido_em: posse.pronto.em, vencido: null, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id, ...(posse.pronto.envio ? { envio: posse.pronto.envio } : {}), ...(posse.pronto.aprovacao_a_conferir ? { aprovacao_a_conferir: posse.pronto.aprovacao_a_conferir } : {}) }
   }
   const { x, pedido } = posse
   // Só conta como enviado quando o pedido que tem efeito começa a sair: se a assinatura ou o cofre
@@ -546,13 +546,13 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
       bruto = await cap.executar(entrada as never, Object.assign({}, cc, { chave, anotarEnvio: anotar }))
     }
     const dados = conferirSaida(x, bruto)
-    const envio = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
+    const registrado = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
       const r = await concluirEnvio(d, tx, { def, cap, conexao: x.conexao, entrada: pedido.entrada, cartao_id: pedido.cartao_id, cliente_id: x.cliente?.id ?? null, execucao_id: x.execucao_id, pessoa_id: posse.pessoa_id, dados, duracao_ms: Date.now() - inicio, por_cima_de: posse.vista && cap.recusaVencivel?.(posse.vista) ? posse.vista : null })
       await anotarSucesso(d, tx, def, x.conexao)
       return r
     })
     await confirmar(d, x)
-    return { dados, cache: false, obtido_em: d.agora(), vencido: null, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id, ...envio }
+    return { dados, cache: false, obtido_em: d.agora(), vencido: null, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id, ...registrado }
   } catch (e) {
     const erro = traduzirErro(e)
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo })
@@ -614,9 +614,15 @@ async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConecto
   const f = facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) })
   // Quem perguntou pode não ser o motor (o pedido feito de novo, a pergunta de todo dia): o aviso sai daqui também.
   const numero = (o.dados as { protocolo?: unknown } | null)?.protocolo
-  if (o.cap.cartao) await f.conferirAprovacao({ de: aprovacoesDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never), o.cartao_id), nome: o.cap.descricao, numero: typeof numero === 'string' ? numero : null })
+  let a_conferir: string | null = null
+  if (o.cap.cartao) {
+    a_conferir = await f.conferirAprovacao({ de: aprovacoesDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never), o.cartao_id), nome: o.cap.descricao, numero: typeof numero === 'string' ? numero : null })
+    // Na linha do envio, antes do efeito: quem grava o ato lê daqui se a aprovação dele se garante.
+    await tx`update conexao_execucao set aprovacao_a_conferir = ${a_conferir} where id = ${o.execucao_id}`
+    await f.contarQueEstaNoOrgao({ ferramenta: o.cap.cartao.ferramenta, chave: o.cap.chave(o.entrada as never), numero: typeof numero === 'string' ? numero : null })
+  }
   await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, f)
-  return envio ? { envio } : {}
+  return { ...(envio ? { envio } : {}), ...(a_conferir ? { aprovacao_a_conferir: a_conferir } : {}) }
 }
 
 /** O que fazer com um pedido da fila que falhou: esperar, tentar de novo com espera crescente, ou parar. */

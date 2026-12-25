@@ -158,7 +158,7 @@ export class Conectores {
       throw new ((await emDuvida(o.escritorio_id, o.capacidade, o.chave)) ? ErroEnvioEmDuvida : ErroRegra)(erro.codigo, erro.message)
     }
     // `envio.cartao_id`: o cartão do pedido cujo envio o órgão tem. Nulo, veio de fora; sem `envio`, não se sabe.
-    const daResposta = (r: RespostaChamada<Record<string, unknown>>) => ({ ...r.dados, repetido: r.repetido, ...(r.envio ? { envio: r.envio } : {}) })
+    const daResposta = (r: RespostaChamada<Record<string, unknown>>) => ({ ...r.dados, repetido: r.repetido, ...(r.envio ? { envio: r.envio } : {}), ...(r.aprovacao_a_conferir ? { aprovacao_a_conferir: r.aprovacao_a_conferir } : {}) })
     return {
       ...comoOMotorTrata(this.d.conectores.get(conector)),
       executar: async (metodo, argumentos, o) => {

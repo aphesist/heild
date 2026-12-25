@@ -146,7 +146,11 @@ async function gravarEvento(f: FacilidadesProcessamento, item: ItemGuardado, c: 
         update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', resolucao = null, ultima_resposta = null, erro_codigo = null, erro_texto = null, codigo_externo = null, proxima_em = null, em_execucao_ate = null, terminado_em = ${f.agora()},
           resposta = ${tx.json({ protocolo: e.protocolo, registrado_em: e.registrado_em?.toISOString() ?? null, repetido: true, marca: e.marca, justificativa: e.justificativa, ...(envio ? { envio } : {}) })}
           ${chegou ? tx`, cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)}` : tx``} where id = ${l.id}`
-    if (l) await f.conferirAprovacao({ de: (l.saidas as unknown[]).length ? aprovacoesDoEnvio(l.saidas, e.marca, null) : { cartoes: [l.cartao_id as string | null], incerto: true }, cliente_id: c.id, nome: 'Manifestação conclusiva do destinatário', numero: e.protocolo })
+    if (l) {
+      const a_conferir = await f.conferirAprovacao({ de: (l.saidas as unknown[]).length ? aprovacoesDoEnvio(l.saidas, e.marca, null) : { cartoes: [l.cartao_id as string | null], incerto: true }, cliente_id: c.id, nome: 'Manifestação conclusiva do destinatário', numero: e.protocolo })
+      if ((await tx`update conexao_execucao set aprovacao_a_conferir = ${a_conferir} where id = ${l.id} and aprovacao_a_conferir is distinct from ${a_conferir}::text returning id`).length) await recalcularManifestacao(tx, c.id, e.chave)
+      await f.contarQueEstaNoOrgao({ ferramenta: 'notas.manifestar', chave: `${e.chave}:${conclusiva}`, numero: e.protocolo })
+    }
     if (l && envio) await avisarDeOutro({ chave: e.chave, tipo: e.tipo, cliente_id: c.id, envio, registrada: e.justificativa, pedido: { cartao_id: l.cartao_id as string | null, justificativa: (l.entrada?.justificativa as string | undefined) ?? null } }, f)
   }
   // O contrário do que saiu daqui entrou depois, e é ele que vale agora.
@@ -179,7 +183,8 @@ export async function recalcularManifestacao(tx: Tx, cliente_id: string, chave: 
   const [e] = await tx`
     select tipo, registrado_em from nota_evento where cliente_id = ${cliente_id} and chave = ${chave} and tipo = any(${Object.keys(MANIFESTACAO)})
     order by tipo = '210210', registrado_em desc nulls last, criado_em desc, sequencia desc limit 1`
-  if (e) await tx`update nota set manifestacao = ${MANIFESTACAO[e.tipo as string]!}, manifestacao_em = ${e.registrado_em} where cliente_id = ${cliente_id} and chave = ${chave} and modelo = 'nfe'`
+  // O motivo de a aprovação dela estar a conferir vai junto: quem lê que a nota foi confirmada lê também isto.
+  if (e) await tx`update nota set manifestacao = ${MANIFESTACAO[e.tipo as string]!}, manifestacao_em = ${e.registrado_em}, aprovacao_a_conferir = (select aprovacao_a_conferir from conexao_execucao where capacidade = 'nfe.manifestar' and tipo = 'envio' and situacao = 'ok' and cliente_id = ${cliente_id} and chave = ${`${chave}:${MANIFESTACAO[e.tipo as string]!}`} and aprovacao_a_conferir is not null order by terminado_em desc limit 1) where cliente_id = ${cliente_id} and chave = ${chave} and modelo = 'nfe'`
 }
 
 /** As conclusivas de outro tipo que valem mais que a deste, pelo que já está no banco: os tipos, em ordem. */

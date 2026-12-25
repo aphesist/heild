@@ -318,8 +318,10 @@ export interface FacilidadesProcessamento {
   evento: (e: { nome: string; texto: string; ferramenta?: string; cliente_id?: string | null; setor?: string | null; resultado_ref?: string | null; argumentos_resumo?: unknown; visivel?: boolean }) => Promise<string>
   /** Pede uma capacidade de envio ou consulta para depois do commit (nunca chama fora com a transação aberta). */
   pedir: (p: { capacidade: string; entrada: Record<string, unknown>; cliente_id?: string | null; depois?: Date }) => Promise<void>
-  /** O ato está no órgão: se o selo da decisão com que ele saiu não confere mais, a administração é avisada, uma vez por cartão. */
-  conferirAprovacao: (p: { de: { cartoes: (string | null)[]; incerto: boolean }; cliente_id?: string | null; nome: string; numero?: string | null }) => Promise<void>
+  /** O ato está no órgão: se o selo da decisão com que ele saiu não confere mais, a administração é avisada, uma vez por cartão. Devolve o motivo, para ficar no que se registrar; nulo, confere. */
+  conferirAprovacao: (p: { de: { cartoes: (string | null)[]; incerto: boolean }; cliente_id?: string | null; nome: string; numero?: string | null }) => Promise<string | null>
+  /** O pedido que parou neste ato deixa de dizer que ele pode sair de novo: o órgão já o tem. */
+  contarQueEstaNoOrgao: (p: { ferramenta: string; chave: string; numero?: string | null }) => Promise<void>
 }
 
 export type ResultadoProcessamento = { situacao: 'novo' | 'duplicado' | 'ignorado'; ref?: string | null }
@@ -428,6 +430,8 @@ export interface RespostaChamada<S = unknown> {
   repetido: boolean
   /** O cartão do pedido cujo envio o órgão tem; `cartao_id` nulo, veio de fora. Ausente: a resposta não diz qual é. */
   envio?: { cartao_id: string | null }
+  /** O ato está registrado, e o selo da aprovação dele (ou de uma das que podem ser) não confere: o motivo. */
+  aprovacao_a_conferir?: string
   custo_centavos: number
   execucao_id: string
 }

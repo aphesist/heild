@@ -416,7 +416,7 @@ export const ferramentasTipadas: FerramentaTipada[] = [
     autorizar_com: 'aprovacao.listar',
     alvo: () => ({}),
     filtros: (e) => [{ coluna: 'status', op: 'in', valor: e.status }],
-    compacta: (c) => ({ id: c.id, ferramenta: c.ferramenta, resumo_humano: c.resumo_humano, status: c.status, pedido_por_tipo: c.pedido_por_tipo, expira_em: c.expira_em ?? null, decidido_por: c.decidido_por ?? null, decidido_em: c.decidido_em ?? null }),
+    compacta: (c) => ({ id: c.id, ferramenta: c.ferramenta, resumo_humano: c.resumo_humano, status: c.status, pedido_por_tipo: c.pedido_por_tipo, expira_em: c.expira_em ?? null, decidido_por: c.decidido_por ?? null, decidido_em: c.decidido_em ?? null, aprovacao_a_conferir: c.aprovacao_a_conferir ?? null }),
   }),
   escrita({
     nome: 'aprovacao.decidir',

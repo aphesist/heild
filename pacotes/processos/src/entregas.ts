@@ -51,7 +51,7 @@ export async function autoriasAConfirmar(tx: Tx, ctx: ContextoExec, f: { cliente
   const minhas = linhas.filter((l) => autorizarFerramenta(ctx, CONFIRMA_AUTORIA, alvoDe(l), 'ler').permitido)
   const execucoes = minhas.flatMap((l) => (l.candidatos as CandidatoDaEntrega[]).map((c) => c.execucao_id))
   const pedidos = await tx`
-    select e.id, e.criado_em, p.nome as pediu, a.nome as aprovou, c.id as cartao_id, c.decidido_em from execucao e
+    select e.id, e.criado_em, p.nome as pediu, a.nome as aprovou, c.id as cartao_id, c.decidido_em, c.aprovacao_a_conferir from execucao e
     left join usuario p on p.escritorio_id = e.escritorio_id and p.id = e.solicitante_id
     left join cartao_aprovacao c on c.escritorio_id = e.escritorio_id and c.execucao_id = e.id and c.tipo = 'aprovacao' and c.decidido_por is not null
     left join usuario a on a.escritorio_id = c.escritorio_id and a.id = c.decidido_por
@@ -60,7 +60,7 @@ export async function autoriasAConfirmar(tx: Tx, ctx: ContextoExec, f: { cliente
     entrega_id: l.id as string, cliente_id: l.cliente_id as string, cliente: l.cliente as string, obrigacao: l.obrigacao as string, periodo: l.periodo as string, recibo: l.recibo as string, hash_do_orgao: l.hash_do_orgao as string | null,
     candidatos: (l.candidatos as CandidatoDaEntrega[]).map((c) => {
       const p = pedidos.find((x) => x.id === c.execucao_id && x.cartao_id === c.cartao_id) ?? pedidos.find((x) => x.id === c.execucao_id)
-      return { execucao_id: c.execucao_id, hash_arquivo: c.hash_arquivo, desmentido: desmentido(l.hash_do_orgao as string | null, c), pediu: (p?.pediu as string) ?? null, aprovou: (p?.aprovou as string) ?? null, aprovado_em: (p?.decidido_em as Date) ?? null }
+      return { execucao_id: c.execucao_id, hash_arquivo: c.hash_arquivo, desmentido: desmentido(l.hash_do_orgao as string | null, c), pediu: (p?.pediu as string) ?? null, aprovou: (p?.aprovou as string) ?? null, aprovado_em: (p?.decidido_em as Date) ?? null, aprovacao_a_conferir: (p?.aprovacao_a_conferir as string) ?? null }
     }),
   }))
 }
@@ -74,7 +74,7 @@ export async function entregasSemProva(tx: Tx, ctx: ContextoExec, f: { cliente_i
     where o.autoria_sem_prova and (${f.cliente_id ?? null}::text is null or o.cliente_id = ${f.cliente_id ?? null}) order by o.criado_em desc limit 200`
   return linhas
     .filter((l) => autorizarFerramenta(ctx, CONFIRMA_AUTORIA, alvoDe(l), 'ler').permitido)
-    .map((l) => ({ entrega_id: l.id as string, cliente_id: l.cliente_id as string, cliente: l.cliente as string, obrigacao: l.obrigacao as string, periodo: l.periodo as string, recibo: l.recibo as string, hash_arquivo: l.hash_arquivo as string, execucao_id: l.execucao_id as string }))
+    .map((l) => ({ entrega_id: l.id as string, cliente_id: l.cliente_id as string, cliente: l.cliente as string, obrigacao: l.obrigacao as string, periodo: l.periodo as string, recibo: l.recibo as string, hash_arquivo: l.hash_arquivo as string, execucao_id: l.execucao_id as string, aprovacao_a_conferir: l.aprovacao_a_conferir as string | null }))
 }
 
 /** Uma pessoa diz de quem foi a entrega: um dos pedidos candidatos, ou ninguém da Heild (`por_fora`). */
@@ -91,10 +91,10 @@ export async function confirmarAutoria(tx: Tx, eventos: Pick<PortaEventos, 'grav
   if (de && desmentido(p.hash_do_orgao as string | null, de)) throw new ErroRegra('ARQUIVO_NAO_CONFERE', 'O arquivo que o órgão tem não é o deste pedido: ele não fez esta entrega. Se nenhum outro pedido confere, diga que foi feita por fora.', 'execucao_id')
   const quem = ctx.ator.perfil.usuario_id
   // Quem aprovou só vale como aprovação se o cartão diz isso; a palavra de quem atesta fica à parte.
-  const [cartao] = de?.cartao_id ? await tx`select decidido_por from cartao_aprovacao where id = ${de.cartao_id} and status in ('aprovado', 'editado_e_aprovado')` : []
+  const [cartao] = de?.cartao_id ? await tx`select decidido_por, aprovacao_a_conferir from cartao_aprovacao where id = ${de.cartao_id} and status in ('aprovado', 'editado_e_aprovado')` : []
   await tx`
-    insert into entrega_obrigacao (escritorio_id, cliente_id, obrigacao, periodo, recibo, hash_arquivo, execucao_id, cartao_id, aprovado_por, atestada_por)
-    values (${ctx.escritorio_id}, ${p.cliente_id}, ${p.obrigacao}, ${p.periodo}, ${p.recibo}, ${de?.hash_arquivo ?? p.hash_do_orgao}, ${de?.execucao_id ?? null}, ${de?.cartao_id ?? null}, ${cartao?.decidido_por ?? null}, ${quem})
+    insert into entrega_obrigacao (escritorio_id, cliente_id, obrigacao, periodo, recibo, hash_arquivo, execucao_id, cartao_id, aprovado_por, aprovacao_a_conferir, atestada_por)
+    values (${ctx.escritorio_id}, ${p.cliente_id}, ${p.obrigacao}, ${p.periodo}, ${p.recibo}, ${de?.hash_arquivo ?? p.hash_do_orgao}, ${de?.execucao_id ?? null}, ${de?.cartao_id ?? null}, ${cartao?.decidido_por ?? null}, ${cartao?.aprovacao_a_conferir ?? null}, ${quem})
     on conflict (escritorio_id, cliente_id, obrigacao, periodo) do nothing`
   await tx`update entrega_a_confirmar set confirmada_em = now(), confirmada_por = ${quem}, execucao_id = ${de?.execucao_id ?? null}, observacao = ${d.observacao ?? null} where id = ${p.id}`
   await eventos.gravar(tx, ctx, {

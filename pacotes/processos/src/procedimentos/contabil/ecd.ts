@@ -102,10 +102,10 @@ async function envioAprovado(tx: Tx, execucao_id: string, chave: string) {
 const SEM_PROVA = ', atribuída por candidato único, sem prova do órgão'
 
 /** Uma entrega por cliente e exercício: se já existe, devolve a que está lá. */
-async function registrarEntrega(tx: Tx, e: { escritorio_id: string; cliente_id: string; exercicio: string; recibo: string; hash_arquivo: string; execucao_id: string; cartao_id: string; aprovado_por: string; sem_prova: boolean }) {
+async function registrarEntrega(tx: Tx, e: { escritorio_id: string; cliente_id: string; exercicio: string; recibo: string; hash_arquivo: string; execucao_id: string; cartao_id: string; aprovado_por: string; sem_prova: boolean; a_conferir?: string | null }) {
   const [nova] = await tx`
-    insert into entrega_obrigacao (escritorio_id, cliente_id, obrigacao, periodo, recibo, hash_arquivo, execucao_id, cartao_id, aprovado_por, autoria_sem_prova)
-    values (${e.escritorio_id}, ${e.cliente_id}, 'ECD', ${e.exercicio}, ${e.recibo}, ${e.hash_arquivo}, ${e.execucao_id}, ${e.cartao_id}, ${e.aprovado_por}, ${e.sem_prova})
+    insert into entrega_obrigacao (escritorio_id, cliente_id, obrigacao, periodo, recibo, hash_arquivo, execucao_id, cartao_id, aprovado_por, autoria_sem_prova, aprovacao_a_conferir)
+    values (${e.escritorio_id}, ${e.cliente_id}, 'ECD', ${e.exercicio}, ${e.recibo}, ${e.hash_arquivo}, ${e.execucao_id}, ${e.cartao_id}, ${e.aprovado_por}, ${e.sem_prova}, coalesce(${e.a_conferir ?? null}, (select aprovacao_a_conferir from cartao_aprovacao where id = ${e.cartao_id})))
     on conflict (escritorio_id, cliente_id, obrigacao, periodo) do nothing returning id, execucao_id`
   const linha = nova ?? (await tx`select id, execucao_id from entrega_obrigacao where cliente_id = ${e.cliente_id} and obrigacao = 'ECD' and periodo = ${e.exercicio}`)[0]!
   if (nova && e.sem_prova) await avisarSemProva(tx, e)
@@ -123,16 +123,17 @@ async function avisarSemProva(tx: Tx, e: { escritorio_id: string; cliente_id: st
 }
 
 /** O pedido que enviou tinha parado sem saber que chegou: quem pediu e quem aprovou ficam sabendo. */
-async function avisarQueChegou(tx: Tx, e: { escritorio_id: string; cliente_id: string; exercicio: string; recibo: string; execucao_id: string; aprovado_por: string }) {
+async function avisarQueChegou(tx: Tx, e: { escritorio_id: string; cliente_id: string; exercicio: string; recibo: string; execucao_id: string; cartao_id: string; aprovado_por: string }) {
   const [x] = await tx`select e.solicitante_id, e.estado, c.nome as cliente from execucao e join cliente c on c.escritorio_id = e.escritorio_id and c.id = e.cliente_id where e.id = ${e.execucao_id}`
   if (!x) return
   const alcanca = (ids: (string | null)[]) => quemAindaAlcanca(tx, ids, metadadosDoCatalogo('contabil.ecd_ecf.transmitir')!, { setor_id: 'contabil', cliente_id: e.cliente_id })
   // Quem perdeu a conta ou o setor não recebe o nome do cliente; sem ninguém dos dois, quem gere o setor cuida.
   const deles = await alcanca([x.solicitante_id as string | null, e.aprovado_por])
+  const [a_conferir] = await tx`select 1 from cartao_aprovacao where id = ${e.cartao_id} and aprovacao_a_conferir is not null`
   const retomar = ['falhou', 'parcial'].includes(x.estado as string) ? ' O pedido ainda aparece parado: retome para ele terminar. Nada é enviado de novo.' : ''
   await avisarPessoas(tx, {
     escritorio_id: e.escritorio_id, id: `entrega:${e.execucao_id}`, para: deles.length ? deles : await alcanca(await gestaoDoSetor(tx, 'contabil')), cliente_id: e.cliente_id, setor: 'contabil',
-    titulo: deles.length ? 'A ECD que você pediu ou aprovou chegou' : 'Uma ECD aprovada antes chegou',
+    titulo: !deles.length ? 'Uma ECD aprovada antes chegou' : a_conferir ? 'Chegou uma ECD com o pedido ou a aprovação em seu nome' : 'A ECD que você pediu ou aprovou chegou',
     corpo: `A ECD ${e.exercicio} de ${x.cliente as string} chegou ao órgão, com o recibo ${e.recibo}, e a entrega está registrada.${retomar}`,
   })
 }
@@ -157,9 +158,11 @@ async function avisarQueFalta(tx: Tx, e: { escritorio_id: string; cliente_id: st
 const recibo = (numero: string | null | undefined) => (numero ? `o recibo ${numero}` : 'um recibo que não se conseguiu ler')
 
 /** Este pedido também enviou, e o recibo registrado é de outro envio: o que o órgão fez com o dele, e o que fazer. */
-function doOutroEnvio(t: { recibo: string }, r: { este_envio?: DesteEnvio | null; outro_arquivo?: boolean | null; ja_entregue_por: string | null; enviou?: string | null }): { titulo: string; aviso: string; texto: string } | null {
+function doOutroEnvio(t: { recibo: string; sem_autor?: boolean; de_fora?: boolean }, r: { este_envio?: DesteEnvio | null; outro_arquivo?: boolean | null; ja_entregue_por: string | null; enviou?: string | null }): { titulo: string; aviso: string; texto: string } | null {
   const este = r.este_envio
   const de = r.enviou ? `do pedido de ${r.enviou}` : r.ja_entregue_por ? 'de outro pedido' : 'de um envio que a Heild não sabe de quem é'
+  // Sem autor, e sem o órgão dizer que é de fora: o recibo pode ser o do próprio envio deste pedido.
+  const pode_ser_este = t.sem_autor === true && !t.de_fora
   const troca = ' Para trocar o que foi entregue, é preciso retificar.'
   if (este?.situacao === 'aceito') {
     const meus = r.enviou === undefined
@@ -170,10 +173,11 @@ function doOutroEnvio(t: { recibo: string }, r: { este_envio?: DesteEnvio | null
         : `O recibo ${t.recibo} é ${de}, e é o que ficou registrado. O envio deste pedido também foi aceito, com ${recibo(este.recibo)}${r.outro_arquivo ? ' e outro arquivo' : r.outro_arquivo === false ? ' e o mesmo arquivo' : ''}. Confira no órgão qual vale. Se não for o arquivo certo, é preciso retificar.`,
     }
   }
+  if (este?.situacao === 'sem_resposta' && pode_ser_este) return { titulo: 'A ECD está no órgão, e falta conferir o envio deste pedido', aviso: 'Um envio ficou sem resposta', texto: `O recibo ${t.recibo} é ${de}, e pode ser o deste pedido, que saiu e ficou sem resposta. Confira no órgão qual arquivo ele tem, e se há mais de um.` }
   if (este?.situacao === 'sem_resposta') return { titulo: 'A ECD está no órgão, e falta conferir o envio deste pedido', aviso: 'Um envio ficou sem resposta', texto: `O recibo ${t.recibo} é ${r.enviou === undefined ? 'de outro envio deste pedido' : de}. Este também saiu${r.outro_arquivo ? ', com outro arquivo' : ''}, e o órgão não respondeu: confira lá se ele tem os dois e qual vale.` }
   if (r.enviou === undefined) return null
   // O que veio antes, e por que ele recusou, não se sabe: conta-se o que ele respondeu e o que está registrado.
-  if (este?.situacao === 'recusado') return { titulo: 'O órgão recusou o envio deste pedido, e a ECD registrada é de outro', aviso: 'O órgão recusou este envio', texto: `Ao envio deste pedido, o órgão respondeu: ${este.resposta ?? 'recusado.'} A ECD registrada deste exercício é a do recibo ${t.recibo}, ${de}.${r.outro_arquivo ? ` O arquivo deste pedido é outro, e não ficou lá.${troca}` : ''}` }
+  if (este?.situacao === 'recusado') return { titulo: pode_ser_este ? 'O órgão recusou o envio deste pedido, e tem uma ECD deste exercício' : 'O órgão recusou o envio deste pedido, e a ECD registrada é de outro', aviso: 'O órgão recusou este envio', texto: `Ao envio deste pedido, o órgão respondeu: ${este.resposta ?? 'recusado.'} A ECD registrada deste exercício é a do recibo ${t.recibo}, ${de}.${r.outro_arquivo ? ` O arquivo deste pedido é outro, e não ficou lá.${troca}` : ''}` }
   if (!r.outro_arquivo) return null
   if (este) return { titulo: 'A ECD está no órgão, e falta conferir com qual arquivo', aviso: 'O órgão respondeu com o recibo de outro envio', texto: `O recibo ${t.recibo} é ${de}, com outro arquivo, e o órgão devolveu o mesmo ao envio deste pedido. Confira lá qual arquivo ele tem.${troca}` }
   return { titulo: 'ECD já estava transmitida, com outro arquivo', aviso: 'Este arquivo não foi enviado', texto: `O recibo é ${de}, com outro arquivo.${troca}` }
@@ -304,7 +308,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
       ferramenta: 'obrigacao.anexar_recibo',
       registra: 'transmitir',
       executar: async (s, { tx }) => {
-        const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string | null; candidatos?: OrigemDoEnvio[]; hash_do_orgao?: string | null; autoria_sem_prova?: boolean; este_envio?: DesteEnvio | null }
+        const t = s.saidas.transmitir as { recibo: string; ja_feito: boolean; por_execucao: string | null; candidatos?: OrigemDoEnvio[]; hash_do_orgao?: string | null; autoria_sem_prova?: boolean; aprovacao_a_conferir?: string; este_envio?: DesteEnvio | null }
         const ap = s.saidas.aprovar_transmissao as { cartao_id: string; decidido_por: string; argumentos: { hash_arquivo: string } }
         const sem_prova = t.autoria_sem_prova === true
         const este_envio = t.este_envio ?? null
@@ -337,7 +341,7 @@ const definirEcd = (versao: number, comRevisor: boolean) => definirProcedimento(
           }
         }
         // Outro pedido pode ter descoberto este envio antes, e a entrega já está registrada em nome deste.
-        const e = await registrarEntrega(tx, { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo, hash_arquivo: ap.argumentos.hash_arquivo, execucao_id: s.execucao.id, cartao_id: ap.cartao_id, aprovado_por: ap.decidido_por, sem_prova })
+        const e = await registrarEntrega(tx, { ...s.entrada, escritorio_id: s.execucao.escritorio_id, recibo: t.recibo, hash_arquivo: ap.argumentos.hash_arquivo, execucao_id: s.execucao.id, cartao_id: ap.cartao_id, aprovado_por: ap.decidido_por, sem_prova, a_conferir: t.aprovacao_a_conferir })
         if (e.execucao_id !== s.execucao.id) throw new ErroRegra('JA_ENTREGUE', `A ECD ${s.entrada.exercicio} já tem uma entrega registrada, de outro pedido.`)
         await concluirTarefas(tx, [s.execucao.id])
         const dados = { entrega_id: e.id, ja_entregue_por: null, este_envio }

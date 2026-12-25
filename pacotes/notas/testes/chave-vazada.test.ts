@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { ContextoExec, Envelope } from '@heild/processos'
+import { APROVACAO_A_CONFERIR, APROVACAO_INCERTA_A_CONFERIR, type ContextoExec, type Envelope } from '@heild/processos'
 import { comA1, esperar, montar, notas, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, procEventoNFe, procNFe } from './documentos.ts'
 import { simulador, type Simulador } from './simulador.ts'
@@ -47,7 +47,7 @@ const linha = async () => (await a.sql`select * from conexao_execucao where escr
 const pedir = async (nota_id: string, e: object = {}) => {
   const r = await a.registro.chamar(s.admin, 'notas.manifestar', { cliente_id: s.cliente, nota_id, evento: 'confirmada', ...e })
   const id = (r as unknown as { execucao_id: string }).execucao_id
-  const ver = async () => (await a.sql`select estado, erro, cartao_id from execucao where id = ${id}`)[0] as { estado: string; erro: { codigo: string } | null; cartao_id: string }
+  const ver = async () => (await a.sql`select estado, erro, cartao_id from execucao where id = ${id}`)[0] as { estado: string; erro: { codigo: string; mensagem: string } | null; cartao_id: string }
   return { id, ver, em: (estado: string) => esperar(async () => (await ver()).estado === estado, 30_000) }
 }
 const aprovar = async (x: Awaited<ReturnType<typeof pedir>>) => {
@@ -80,6 +80,28 @@ const parada = async (chegou: boolean) => {
 const deFora = () => procEventoNFe(nota()).replaceAll('110111', '210200').replaceAll(FORNECEDOR, (d, i, t: string) => (t.slice(i - 6, i) === '<CNPJ>' ? s.cnpj : d)).replace(/^<\?xml[^>]*>/, '')
 /** Os avisos à administração de que há um ato no órgão com a aprovação a conferir. */
 const aConferir = async () => [...(await a.sql`select id, destinatario_ids, prioridade, corpo from notificacao where escritorio_id = ${s.esc} and id like 'aprovacao-a-conferir:%'`)]
+/** Onde se lê que a manifestação foi aprovada, e a marca que cada lugar leva: o cartão, a nota, a linha do envio e a saída da execução. */
+const marcas = async (cartao_id: string, execucao_id: string) => {
+  const nota_id = (await notas(a, s.esc))[0]!.id as string
+  const [lista, uma] = [await dados(a.registro.chamar(s.admin, 'nota.listar_entradas', { cliente_id: s.cliente })), await dados(a.registro.chamar(s.admin, 'nota.obter', { nota_id }))]
+  expect(lista.notas[0].aprovacao_a_conferir).toBe(uma.aprovacao_a_conferir)
+  return [
+    (await a.sql`select aprovacao_a_conferir as m from cartao_aprovacao where id = ${cartao_id}`)[0]!.m,
+    uma.aprovacao_a_conferir,
+    (await linha()).aprovacao_a_conferir,
+    (await a.sql`select saida from execucao where id = ${execucao_id}`)[0]!.saida?.aprovacao_a_conferir,
+  ]
+}
+/** Achado sem o motor no meio: o pedido parado não diz mais que o ato pode sair de novo, e retomar só o termina. */
+const jaNoOrgao = async (x: Awaited<ReturnType<typeof pedir>>) => {
+  const { erro } = await x.ver()
+  expect(erro).toMatchObject({ codigo: 'JA_NO_ORGAO', mensagem: expect.stringMatching(/^O órgão já tem este ato registrado \(\d+\).*Não peça outro.*nada é enviado de novo\.$/) })
+  expect(erro!.mensagem).not.toMatch(/sai de novo/)
+  const antes = envios()
+  await a.motor.retomar(s.admin, x.id)
+  await x.em('concluida')
+  expect(envios()).toBe(antes)
+}
 const umAviso = async (cartao_id: string, corpo = /o selo da aprovação não confere com nenhuma chave em uso.*se a aprovação foi legítima/) => {
   const admins = (await a.sql`select id from usuario where escritorio_id = ${s.esc} and papel = 'administrador' and situacao = 'ativo' order by id`).map((u) => u.id as string)
   expect(await aConferir()).toEqual([{ id: `aprovacao-a-conferir:${cartao_id}`, destinatario_ids: admins, prioridade: 'alta', corpo: expect.stringMatching(corpo) }])
@@ -123,12 +145,17 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
       const textos = (await a.sql`select texto from evento where execucao_id = ${x.id}`).map((l) => l.texto as string)
       expect(textos).toEqual(expect.arrayContaining([expect.stringMatching(/^notas\.manifestar: registrado por consulta ao órgão; o selo da aprovação não confere/), expect.stringMatching(/ concluído; o selo da aprovação não confere/)]))
       expect(textos.filter((t) => /feito com aprovação/.test(t))).toEqual([])
-    } else expect(await aConferir()).toEqual([])
+      expect(await marcas(cartao_id, x.id)).toEqual(Array(4).fill(APROVACAO_A_CONFERIR))
+    } else {
+      expect(await aConferir()).toEqual([])
+      expect(await marcas(cartao_id, x.id)).toEqual([null, null, null, undefined])
+    }
     expect(await noOrgao('-infinity', troca)).toEqual(chegou ? [[cartao_id, true]] : [])
   }, 90_000)
 
   it('sem ninguém retomar nem pedir de novo, a captura traz o evento, e a administração é avisada do mesmo jeito', async () => {
-    await parada(true)
+    const { x } = await parada(true)
+    expect((await x.ver()).erro!.mensagem).toMatch(/pode ter chegado ao órgão/)
     const { cartao_id, saidas } = await linha()
     vazou()
     expect(await aConferir()).toEqual([])
@@ -137,6 +164,10 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     a.relogio.passar(4 * 3600)
     await rodar(a, s.esc)
     await esperar(async () => (await manifestacao()) === 'confirmada')
+    await umAviso(cartao_id as string)
+    expect(await marcas(cartao_id as string, x.id)).toEqual([...Array(3).fill(APROVACAO_A_CONFERIR), undefined])
+    await jaNoOrgao(x)
+    expect(await marcas(cartao_id as string, x.id)).toEqual(Array(4).fill(APROVACAO_A_CONFERIR))
     await umAviso(cartao_id as string)
   }, 90_000)
 
@@ -157,6 +188,8 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     const { cartao_id } = await linha()
     await umAviso(cartao_id as string)
     expect(await noOrgao('-infinity', troca)).toEqual([[cartao_id, true]])
+    await jaNoOrgao(x)
+    expect(await marcas(cartao_id as string, x.id)).toEqual(Array(4).fill(APROVACAO_A_CONFERIR))
   }, 90_000)
 
   it('retomar logo depois de a SEFAZ responder que não a mostra não repete a pergunta, e não conta como "não chegou"', async () => {
@@ -224,6 +257,9 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     expect([l.situacao, l.cartao_id === antiga, l.resposta.marca, m.eventos.size]).toEqual(['ok', false, null, 1])
     await umAviso(antiga as string, /sem dizer de qual envio ele é\. Um dos que podem ser saiu com uma aprovação cujo selo não confere/)
     expect(await noOrgao('-infinity', troca)).toEqual([[antiga, true]])
+    // O cartão marcado é o que não confere; a nota e a saída dizem que não se sabe com qual saiu.
+    expect(await marcas(antiga as string, z.id)).toEqual([APROVACAO_A_CONFERIR, ...Array(3).fill(APROVACAO_INCERTA_A_CONFERIR)])
+    expect((await marcas(l.cartao_id as string, z.id))[0]).toBe(null)
   }, 90_000)
 
   it('a que está lá veio de fora: não há aprovação da Heild a conferir', async () => {
@@ -236,6 +272,8 @@ describe('a chave do selo vazou, e a manifestação pode ter saído', () => {
     await esperar(async () => (await manifestacao()) === 'confirmada')
     expect(await linha()).toMatchObject({ situacao: 'ok', resposta: { envio: { cartao_id: null } } })
     expect(await aConferir()).toEqual([])
+    await x.em('concluida')
+    expect(await marcas((await x.ver()).cartao_id ?? (await linha()).cartao_id, x.id)).toEqual([null, null, null, undefined])
     expect(await noOrgao('-infinity', troca)).toEqual([])
   }, 90_000)
 

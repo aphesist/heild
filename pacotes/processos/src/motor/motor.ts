@@ -28,7 +28,7 @@ import type { PortaEventos } from '../eventos.ts'
 import { FILAS, PUBLIQUE, enfileirar } from '../fila.ts'
 import { estimar, centavosDe, modeloPara, type ConfigModelos, type FornecedorModelo } from '../operarios/fornecedor.ts'
 import { ErroOrcamento, acertar, reservar } from '../operarios/orcamento.ts'
-import { APROVACAO_A_CONFERIR, avisarAprovacaoAConferir, avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../avisos.ts'
+import { APROVACAO_INCERTA_A_CONFERIR, avisarAprovacaoAConferir, avisarPessoas, gestaoDoSetor, quemAindaAlcanca } from '../avisos.ts'
 import { rodarValidadores, validador, type ResultadoNomeado } from '../validadores/registro.ts'
 import type { CartaoVisual, Estado, InfoExecucao, Passo, Procedimento, ResumoParaIntegrante } from './definicao.ts'
 import { modoDeEnvioPara } from './envio.ts'
@@ -310,7 +310,7 @@ const dadoComoNaoSaido = (motivo: ErroRegra, con: Conector | undefined, pergunta
   new ErroRegra(motivo.codigo, `${semPedirDeNovo(motivo.message)} O envio anterior conta como não enviado, pela palavra de quem retomou${perguntado && con ? `; o órgão, perguntado em ${quando(perguntado)}, também não o mostrou` : ''}. Peça de novo.`)
 
 /** O ato deste passo está registrado, e o selo da aprovação dele não confere mais. */
-const aConferir = (s: Estado, passo: string | undefined) => Boolean(passo && (s.saidas[passo] as { aprovacao_a_conferir?: boolean } | undefined)?.aprovacao_a_conferir)
+const aConferir = (s: Estado, passo: string | undefined): string | null => (passo && (s.saidas[passo] as { aprovacao_a_conferir?: string } | undefined)?.aprovacao_a_conferir) || null
 
 /**
  * O que se sabe deste pedido quando a chave já está confirmada: se um envio dele, além do registrado, também foi aceito,
@@ -728,7 +728,7 @@ export class Motor {
             if (aprovacao_id) await this.revalidarAntesDoAto(tx, ex, p, passo.aprovacao!, s)
             const r = await passo.executar(s, { tx, ctx, enfileirar: (f, d, o) => enfileirar(this.d.boss, tx, f, d, o) })
             const evento_id = await this.d.eventos.gravar(tx, ctx, {
-              nome: passo.ferramenta, ferramenta: passo.ferramenta, nivel: f.nivel, resultado: 'ok', texto: aConferir(s, passo.registra) ? `${r.texto_evento}; ${APROVACAO_A_CONFERIR}` : r.texto_evento,
+              nome: passo.ferramenta, ferramenta: passo.ferramenta, nivel: f.nivel, resultado: 'ok', texto: aConferir(s, passo.registra) ? `${r.texto_evento}; ${aConferir(s, passo.registra)}` : r.texto_evento,
               cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, aprovacao_id, causado_por_evento_id: ex.causado_por_evento_id,
             })
             await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, r.dados, { evento_id })
@@ -825,11 +825,13 @@ export class Motor {
             const saida = passo.saida(s)
             const v = p.saida.safeParse(saida)
             if (!v.success) throw new ErroRegra('SAIDA_INVALIDA', `A saída do procedimento não passou no esquema: ${v.error.issues.map((i) => i.path.join('.') + ' ' + i.message).join('; ')}`)
-            await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, v.data, { avancar: false })
-            await tx`update execucao set estado = 'concluida', saida = ${tx.json(v.data as never)}, concluida_em = now(), passo_nome = ${passo.nome} where id = ${ex.id}`
+            const a_conferir = this.oQueConferir(p, s)
+            const pronta = a_conferir ? { ...(v.data as object), aprovacao_a_conferir: a_conferir } : v.data
+            await this.concluirPasso(tx, ex, job.ordem, job.tentativa, passo, pronta, { avancar: false })
+            await tx`update execucao set estado = 'concluida', saida = ${tx.json(pronta as never)}, concluida_em = now(), passo_nome = ${passo.nome} where id = ${ex.id}`
             const ctx = await this.contextoDoRegistro(tx, ex)
             await this.d.eventos.gravar(tx, ctx, {
-              nome: 'execucao.concluir', ferramenta: p.operacao, nivel: p.nivel_maximo, resultado: 'ok', texto: `${p.nome} concluído${this.algumAConferir(p, s) ? `; ${APROVACAO_A_CONFERIR}` : ''}`,
+              nome: 'execucao.concluir', ferramenta: p.operacao, nivel: p.nivel_maximo, resultado: 'ok', texto: `${p.nome} concluído${a_conferir ? `; ${a_conferir}` : ''}`,
               cliente_id: ex.cliente_id, setor: ex.setor, execucao_id: ex.id, causado_por_evento_id: ex.causado_por_evento_id,
               custo: await this.custoDe(tx, ex.id),
             })
@@ -894,16 +896,18 @@ export class Motor {
    */
   private async avisarQuemAprovou(tx: Tx, ex: LinhaExecucao, p: Procedimento, mensagem: string) {
     const [c] = await tx`
-      select ferramenta, decidido_por from cartao_aprovacao
+      select ${colunasDaDecisao(tx)} from cartao_aprovacao c
       where execucao_id = ${ex.id} and tipo = 'aprovacao' and status in ('aprovado', 'editado_e_aprovado') and decidido_por is not null order by decidido_em desc limit 1`
     if (!c) return
     const alcanca = (ids: (string | null)[]) => quemAindaAlcanca(tx, ids, this.ferramenta(c.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
     const aprovou = await alcanca([c.decidido_por as string])
     const gestao = aprovou.length ? [] : await alcanca(await gestaoDoSetor(tx, ex.setor))
     const para = aprovou.length ? aprovou : gestao.length ? gestao : await alcanca([ex.solicitante_id])
+    // Sem o selo, ninguém garante que foi essa pessoa: não se diz a ela que aprovou.
+    const foi = decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, this.d.selo?.publicas)
     await avisarPessoas(tx, {
       escritorio_id: ex.escritorio_id, id: `parou:${randomUUID()}`, para, cliente_id: ex.cliente_id, setor: ex.setor, categoria: 'aprovacao',
-      titulo: `${p.nome} parou depois ${aprovou.length ? 'da sua aprovação' : 'de aprovado'}`, corpo: mensagem, acao: { tela: 'execucao', execucao_id: ex.id },
+      titulo: aprovou.length && !foi ? `${p.nome} parou, com uma aprovação registrada em seu nome` : `${p.nome} parou depois ${aprovou.length ? 'da sua aprovação' : 'de aprovado'}`, corpo: mensagem, acao: { tela: 'execucao', execucao_id: ex.id },
     })
   }
 
@@ -1498,11 +1502,14 @@ export class Motor {
     const [ef] = await tx`select * from efeito_externo where chave = ${e.chave} and estado = 'confirmado'`
     if (!ex || !ef) return false
     if (recusa) {
-      const [numero, de] = [numeroDe(ef.resultado) ?? 'sem número', ef.execucao_id === ex.id ? 'de outro envio do mesmo pedido' : await this.pedidoDe(tx, ef.execucao_id as string)]
+      const meu = ef.execucao_id === ex.id
+      const [numero, de] = [numeroDe(ef.resultado) ?? 'sem número', meu ? 'deste mesmo pedido' : await this.pedidoDe(tx, ef.execucao_id as string)]
+      // Achado por consulta, o registrado pode ser este mesmo envio, que o órgão recusou depois de aceitar.
+      const outro = !meu || Object.entries((ex.contexto?.envios_deste ?? {}) as Record<string, DesteEnvio>).some(([posse, x]) => posse !== e.posse && x.situacao === 'registrado')
       // Qual saiu primeiro, e por que ele recusou, não se sabe: a recusa pode ter outra causa.
       const texto = `a um envio deste pedido, o órgão respondeu que não aceita: ${recusa.message} O registrado deste ato é o do recibo ${numero}, ${de}`
       await this.registrarAto(tx, ex, e, { texto: `${e.passo.ferramenta}: ${texto}`, resultado: 'recusado' })
-      await this.avisarQuemCuida(tx, ex, e, `recusou-outro:${ex.id}:${e.posse}`, 'O órgão recusou um envio deste pedido, e o registrado é outro', (nome) => `${nome}: ${texto}. O ato está no órgão. Não envie de novo, nem por fora.`)
+      await this.avisarQuemCuida(tx, ex, e, `recusou-outro:${ex.id}:${e.posse}`, outro ? 'O órgão recusou um envio deste pedido, e o registrado é outro' : 'O órgão recusou um envio deste pedido, e o ato está registrado lá', (nome) => `${nome}: ${texto}. O ato está no órgão. Não envie de novo, nem por fora.`)
     }
     await this.relerConfirmado(tx, ex, job)
     return true
@@ -1682,17 +1689,20 @@ export class Motor {
       const quem = r.achado ? await donoDoQueChegou(tx, { resposta: r.resposta, controle: c, eu: e.eu, marca: e.passo.marca }) : { dono: e.eu }
       // O que chegou fica registrado como de quem enviou, e ninguém ganha recibo do que não enviou.
       // O que se registra em nome de um pedido leva junto se a aprovação dele ainda se garante: a chave que a assinou pode ter sido retirada.
-      const a_conferir = quem.dono !== null && (await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: quem.dono.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado), incerto: 'sem_prova' in quem }))
+      // O conector também diz, quando nem ele sabe com qual aprovação o ato saiu.
+      const do_conector = typeof r.resposta.aprovacao_a_conferir === 'string' ? r.resposta.aprovacao_a_conferir : null
+      const a_conferir = quem.dono && ((await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: quem.dono.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado), incerto: 'sem_prova' in quem })) ?? do_conector)
       // Sem saber de qual é, vale conferir a aprovação de cada um que pode ser.
-      if (quem.dono === null && !quem.de_fora) for (const x of candidatosDe(c)) await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: x.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado), incerto: true })
-      const guardado = quem.dono ? { ...r.resultado, ...(quem.sem_prova ? { autoria_sem_prova: true } : {}), ...(a_conferir ? { aprovacao_a_conferir: true } : {}) } : { ...r.resultado, sem_autor: true, de_fora: quem.de_fora, candidatos: candidatosDe(c), hash_do_orgao: typeof r.resposta.marca === 'string' ? r.resposta.marca : null }
+      const incertas: (string | null)[] = []
+      if (quem.dono === null && !quem.de_fora) for (const x of candidatosDe(c)) incertas.push(await avisarAprovacaoAConferir(tx, { escritorio_id: ex.escritorio_id, cartao_id: x.cartao_id, chaves: this.d.selo?.publicas, cliente_id: ex.cliente_id, setor: ex.setor, nome: e.p.nome, numero: numeroDe(r.resultado), incerto: true }))
+      const guardado = quem.dono ? { ...r.resultado, ...(quem.sem_prova ? { autoria_sem_prova: true } : {}), ...(a_conferir ? { aprovacao_a_conferir: a_conferir } : {}) } : { ...r.resultado, sem_autor: true, de_fora: quem.de_fora, candidatos: candidatosDe(c), hash_do_orgao: typeof r.resposta.marca === 'string' ? r.resposta.marca : null, ...(incertas.some(Boolean) ? { aprovacao_a_conferir: APROVACAO_INCERTA_A_CONFERIR } : {}) }
       const { execucao_id, cartao_id, argumentos_hash } = quem.dono ?? e.eu
       await tx`update efeito_externo set estado = 'confirmado', resultado = ${tx.json(guardado as never)}, execucao_id = ${execucao_id}, cartao_id = ${cartao_id}, argumentos_hash = ${argumentos_hash} where chave = ${e.chave}`
       if (ef!.execucao_id !== ex.id) estava = ef!.execucao_id as string
       if (!quem.dono) await this.avisarSemAutor(tx, ex, e, c, r)
       const meu = quem.dono !== null && mesmoEnvio(quem.dono, e.eu)
       // O ato foi feito: o evento dele se grava mesmo que o pedido tenha parado.
-      const evento_id = meu ? await this.registrarAto(tx, ex, e, a_conferir ? { texto: `${e.passo.ferramenta}: registrado ${r.achado ? 'por consulta ao órgão' : 'com a resposta do órgão'}; ${APROVACAO_A_CONFERIR}` } : {}) : null
+      const evento_id = meu ? await this.registrarAto(tx, ex, e, a_conferir ? { texto: `${e.passo.ferramenta}: registrado ${r.achado ? 'por consulta ao órgão' : 'com a resposta do órgão'}; ${a_conferir}` } : {}) : null
       if (meu && !r.achado) await this.anotarEnvio(tx, ex.id, e.posse, { situacao: 'registrado', recibo: numeroDe(r.resultado) })
       // O órgão respondeu depois de o pedido parar: ele volta sozinho, relê o envio confirmado e registra a entrega.
       if (['falhou', 'parcial'].includes(ex.estado) && ex.passo_atual === job.ordem) {
@@ -1703,7 +1713,8 @@ export class Motor {
       // Alguém afirmou que este envio não tinha chegado, e o pedido já andava de novo por essa palavra.
       const palavra = ex.contexto?.palavra
       // O achado não diz qual dos envios é: só se sabe que é o da palavra se nenhum outro deste pedido saiu depois dela.
-      if (meu && palavra && (r.achado ? Object.keys(ex.contexto?.envios_deste ?? {}).every((x) => palavra.sobre.includes(x)) : palavra.sobre.includes(e.posse))) await this.avisarPalavraDesmentida(tx, ex, e, r.resultado)
+      // Sem prova de que é o deste pedido, pode ser um feito por fora: a palavra não foi desmentida.
+      if (meu && palavra && !('sem_prova' in quem) && (r.achado ? Object.keys(ex.contexto?.envios_deste ?? {}).every((x) => palavra.sobre.includes(x)) : palavra.sobre.includes(e.posse))) await this.avisarPalavraDesmentida(tx, ex, e, r.resultado)
       // Com outro envio deste pedido ainda saindo, quem conclui é ele, que relê este e conta os dois. O que tomou a vez
       // e espera na porta (o mesmo job entregue de novo) não conta: não saiu, e não sai mais.
       if (c.posse && c.posse.id !== e.posse && ex.contexto?.envios_deste?.[c.posse.id]) return
@@ -2012,13 +2023,14 @@ export class Motor {
   /** Alguém afirmou que o envio não chegou: quem o aprovou fica sabendo, se não foi a própria pessoa. */
   private async avisarDaPalavra(tx: Tx, ctx: ContextoExec, ex: LinhaExecucao, passo: Extract<Passo, { tipo: 'externo' }>, tentativa: number) {
     const cartoes = await tx`
-      select distinct c.decidido_por from efeito_externo f join cartao_aprovacao c on c.escritorio_id = f.escritorio_id and c.id = f.cartao_id
+      select ${colunasDaDecisao(tx)} from efeito_externo f join cartao_aprovacao c on c.escritorio_id = f.escritorio_id and c.id = f.cartao_id
       where f.execucao_id = ${ex.id} and f.ferramenta = ${passo.ferramenta} and c.decidido_por is not null and c.decidido_por <> ${idDoAtor(ctx.ator)}`
+    const foi = cartoes.every((c) => decisaoAssinada(c as unknown as DecisaoDoCartao, c.selo, this.d.selo?.publicas))
     const para = await quemAindaAlcanca(tx, cartoes.map((c) => c.decidido_por as string), this.ferramenta(passo.ferramenta), { setor_id: ex.setor, cliente_id: ex.cliente_id })
     const [cli] = ex.cliente_id ? await tx`select nome from cliente where id = ${ex.cliente_id}` : []
     await avisarPessoas(tx, {
       escritorio_id: ex.escritorio_id, id: `nao-chegou:${ex.id}:${ex.passo_atual}:${tentativa}`, para, so_se_houver: true, cliente_id: ex.cliente_id, setor: ex.setor,
-      titulo: 'Disseram que o que você aprovou não chegou ao órgão',
+      titulo: foi ? 'Disseram que o que você aprovou não chegou ao órgão' : 'Disseram que não chegou ao órgão um ato com a aprovação registrada em seu nome',
       corpo: `${nomeDoAtor(ctx.ator)} conferiu no órgão e afirmou que o envio de ${this.versao(ex.procedimento_id, ex.versao).nome}${cli ? `, de ${cli.nome as string}` : ''}, não chegou. ${this.d.conectores?.[passo.conector]?.consultar ? 'A Heild pergunta outra vez antes de fazer qualquer coisa.' : 'Daqui não há como perguntar, e vale essa palavra.'} Se você sabe que chegou, fale com essa pessoa.`,
     })
   }
@@ -2050,18 +2062,19 @@ export class Motor {
     return r
   }
 
-  private algumAConferir(p: Procedimento, s: Estado) {
-    return p.passos.some((x) => x.tipo === 'externo' && aConferir(s, x.nome))
+  private oQueConferir(p: Procedimento, s: Estado) {
+    return p.passos.map((x) => (x.tipo === 'externo' ? aConferir(s, x.nome) : null)).find(Boolean) ?? null
   }
 
   /** O que o integrante conta da conclusão. O ato cuja aprovação não se garante nunca é contado como um aprovado comum. */
   private resumir(p: Procedimento, passo: Extract<Passo, { tipo: 'concluir' }>, s: Estado): ResumoParaIntegrante | null {
     const resumo = passo.acordar?.(s) ?? null
-    if (!this.algumAConferir(p, s)) return resumo
+    const a_conferir = this.oQueConferir(p, s)
+    if (!a_conferir) return resumo
     const r = resumo ?? { titulo: `${p.nome} concluído` }
     return {
-      ...r, titulo: `${r.titulo}, com a aprovação a conferir`, dados: { ...r.dados, aprovacao_a_conferir: true },
-      cartoes: [{ tipo: 'aviso', titulo: 'A aprovação precisa ser conferida', texto: 'O ato está no órgão, e o selo da aprovação não confere com nenhuma chave em uso. A administração foi avisada, para conferir se a aprovação foi legítima.' }, ...(r.cartoes ?? [])],
+      ...r, titulo: `${r.titulo}, com a aprovação a conferir`, dados: { ...r.dados, aprovacao_a_conferir: a_conferir },
+      cartoes: [{ tipo: 'aviso', titulo: 'A aprovação precisa ser conferida', texto: `O ato está no órgão, mas ${a_conferir}. A administração foi avisada.` }, ...(r.cartoes ?? [])],
     }
   }
 

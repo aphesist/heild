@@ -57,7 +57,7 @@ export async function listarNotas(tx: Tx, agora: Date, sentido: 'entrada' | 'sai
     and (${f.competencia ?? null}::text is null or competencia = ${f.competencia ?? null}) and (${f.modelo ?? null}::text is null or modelo = ${f.modelo ?? null}) and (${f.situacao ?? null}::text is null or situacao = ${f.situacao ?? null})
     and (${busca}::text is null or ${sentido === 'entrada' ? tx`emitente_nome` : tx`destinatario_nome`} ilike ${busca} or numero = ${f.busca ?? null} or chave = ${f.busca ?? null})`
   const linhas = await tx`
-    select id, modelo, chave, numero, serie, emitida_em, competencia, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, valor_centavos, situacao, completude, manifestacao, papel, conclusiva_ate, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando
+    select id, modelo, chave, numero, serie, emitida_em, competencia, emitente_nome, emitente_documento, destinatario_nome, destinatario_documento, valor_centavos, situacao, completude, manifestacao, aprovacao_a_conferir, papel, conclusiva_ate, nao_reconhecida_em, ${EM_DUVIDA(tx)} as aguardando
     from nota n where ${onde} and (${de?.[0] ?? null}::timestamptz is null or (emitida_em, id) < (${de?.[0] ?? null}::timestamptz, ${de?.[1] ?? null}::text)) order by emitida_em desc, id desc limit ${LINHAS + 1}`
   const pagina = linhas.slice(0, LINHAS)
   const ultima = pagina.at(-1)

@@ -71,7 +71,7 @@ async function avisarQuemAprovou(tx: Tx, ctx: ContextoExec, p: { execucao_id: st
   for (const c of await tx`select id, decidido_por, resumo_humano from cartao_aprovacao where id = any(${p.cartoes}) and decidido_por is not null and decidido_por <> ${eu} order by id`)
     await tx`
       insert into notificacao (escritorio_id, id, destinatario_tipo, destinatario_ids, cliente_id, setor_id, categoria, prioridade, titulo, corpo, publicada_por_tipo, quando)
-      values (${ctx.escritorio_id}, ${`desistencia:${p.execucao_id}:${c.id as string}`}, 'usuario', ${[c.decidido_por as string]}, ${p.cliente_id}, (select id from setor where codigo = ${p.setor} limit 1), 'sistema', 'alta', 'O que você aprovou não saiu',
+      values (${ctx.escritorio_id}, ${`desistencia:${p.execucao_id}:${c.id as string}`}, 'usuario', ${[c.decidido_por as string]}, ${p.cliente_id}, (select id from setor where codigo = ${p.setor} limit 1), 'sistema', 'alta', 'Não saiu um ato com a aprovação registrada em seu nome',
         ${`${p.texto} O que estava aprovado: ${c.resumo_humano as string}`}, 'sistema', ${new Date().toISOString()})
       on conflict (escritorio_id, id) do nothing`
 }
