@@ -223,6 +223,8 @@ const lista = (modo) => async (p) => {
   const rolar = (y) => p.locator('[data-area-rolagem=y]:has(li)').last().evaluate((el, y) => el.scrollTo(0, y < 0 ? el.scrollHeight : y), y)
   for (const n of [0, 1, 8, 9, 200]) {
     await ir(p, `#/lab/ui/lista-rolavel?variante=${n}${modo === 'escuro' ? '&modo=escuro' : ''}&isolado=1`, 700)
+    // O código do Lab só é baixado na primeira visita, e isso não conta no tempo da conferência: espera a ficha montar.
+    await p.getByText(new RegExp(`^Lista com ${n} ite`)).waitFor({ timeout: 60000 })
     if (n === 0) {
       ok(await ate(async () => (await p.getByText('Nada por aqui').count()) === 1), `lista ${modo}: sem itens, explica o vazio`)
       continue
