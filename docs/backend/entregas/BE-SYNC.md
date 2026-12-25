@@ -804,9 +804,12 @@ A pergunta também encerra a chave. Se o pedido ainda estava no caminho e chega 
 - **Vale igual para a conta do cliente e para o integrante,** com a autenticação e o limite de chamadas das outras rotas.
 - **Trilha:** cada encerramento grava o evento `pedidos.encerrar`, com quem e qual chave.
 
+**Por que há uma migração** (`20261225090000_sync_encerrar_pedido.sql`). A tabela `idempotencia` basta para guardar o encerramento: a migração não cria tabela nem coluna. O que faltava era a validade. As políticas da tabela só deixam a API ler, inserir e atualizar; sem licença para apagar, cada chave que o servidor nunca viu deixaria uma linha para sempre. A migração cria uma política só, `idempotencia_encerrados_excluir`: a API apaga linha do próprio escritório, de `ferramenta = 'pedidos.encerrar'`, com mais de 7 dias. A linha de um pedido que gravou continua sem quem a apague. Sem a migração aplicada, a rota responde certo e as linhas vencidas só se acumulam.
+
 **O efeito guardado não passa por cima do que mudou.** Uma conta a pagar já paga por outra pessoa voltava para "agendada" quando o efeito de uma decisão anterior chegava. Agora:
 
 - **O efeito leva a versão de cada linha que a decisão viu** (`vistas`, no pedido). Se a linha mudou, o servidor recusa com 409 `VERSAO_DESATUALIZADA`, dentro da mesma transação, e nada daquele efeito é gravado. A pessoa lê quem mudou e o quê: "João Pereira já tinha mudado a conta a pagar Energia (“João Pereira pagou Energia”), e o que a sua decisão … faria ali não foi feito. A decisão valeu: confira …". O nome só aparece se a conta dela pode ler aquele evento.
+- **Quem grava e quem lê `vistas`.** Só a fila da tela grava (`nucleo/banco/api.ts`), e só no efeito de uma decisão. Só o servidor lê (`executor/vistas.ts`). O campo é opcional nos dois lugares em que cabe: no corpo de `/v1/operacoes` e em `heild_tela`, o envelope das ferramentas. As ferramentas não o recebem na entrada. **Ausente, nada é conferido:** é como todas as outras trilhas, a extensão, o agente e o MCP chamam hoje, e os testes deles passam sem mudança.
 - **Dois efeitos da mesma decisão na mesma linha** passam: o segundo parte de onde o primeiro a deixou.
 - **Depois de 24 horas ele não vai.** O aviso diz de que cartão era e o que faltou.
 - **Efeito que cria linha** (cobrança, excedente, ajuste de conciliação, tarefa) não tem versão a conferir. A chave de idempotência impede o mesmo efeito duas vezes. **Não impede a duplicata por outro caminho:** se outra pessoa criar à mão a mesma cobrança antes de o efeito chegar, ficam as duas.
