@@ -4,6 +4,8 @@ import { ErroRegra } from '../permissoes/autorizar'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
+import { faltam, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Repositórios do BPO (S08; subplano 10, 3.5 a 3.12 e 4). As regras que o
@@ -20,7 +22,7 @@ import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type R
 
 const regras = <K extends NomeTabela>(r: RegrasEntidade<K>) => r
 const porCliente = (r: { cliente_id?: Id | null }) => ({ cliente_id: r.cliente_id ?? null })
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v)
 
 /** Quem age é Gestor do BPO (gestão no setor) ou Administrador. */
 export function ehGestorBpo(ctx: Contexto = contextoAtual()) {
@@ -133,7 +135,7 @@ export class RepositorioLotesBpo extends Repositorio<'bpo_lote'> {
     const id = novoId('lt')
     const cartaoId = `ca-${id}`
     const venc = [...contas].sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0].vencimento
-    const titulo = `Pagar ${contas.length} conta${contas.length > 1 ? 's' : ''} · vence ${venc.slice(8, 10)}/${venc.slice(5, 7)}`
+    const titulo = `Pagar ${plural(contas.length, 'conta', 'contas')} · vence ${venc.slice(8, 10)}/${venc.slice(5, 7)}`
     const conferiu = [...new Set(contas.flatMap((c) => c.conferencias.map((x) => x.nome)))].join(', ')
     const preparou = [...new Set(contas.map((c) => c.digitado_por_nome))].join(' e ')
     const lote = this.criar(
@@ -340,14 +342,14 @@ export class RepositorioFilaBpo extends Repositorio<'bpo_item_fila'> {
     const completo = dados.faltando.length === 0
     return this.criar(
       { ...dados, situacao: 'aberto', sla_inicio: completo ? agora() : null, bola: completo ? dados.bola : dados.subinquilino_id ? 'contratante' : 'cliente' },
-      { ...op, ferramenta: 'fila.criar', texto: `${nomeDoAtor(ctx.ator)} abriu o pedido “${dados.texto}”${completo ? '' : ` (falta: ${dados.faltando.join(', ')})`}` },
+      { ...op, ferramenta: 'fila.criar', texto: `${nomeDoAtor(ctx.ator)} abriu o pedido “${dados.texto}”${completo ? '' : ` (${faltam(dados.faltando)})`}` },
     )
   }
 
   completar(id: Id, item: string, op: OpcoesEscrita = {}) {
     const f = this.exigir(id)
     const faltando = f.faltando.filter((x) => x !== item)
-    return this.atualizar(id, { faltando, ...(faltando.length === 0 ? { sla_inicio: agora(), bola: 'bpo' as const } : {}) }, { ...op, ferramenta: 'fila.atualizar', texto: `Chegou “${item}” para “${f.texto}”${faltando.length ? '' : ': pedido completo, o SLA começou'}` })
+    return this.atualizar(id, { faltando, ...(faltando.length === 0 ? { sla_inicio: agora(), bola: 'bpo' as const } : {}) }, { ...op, ferramenta: 'fila.atualizar', texto: `${faltam(item, ['Chegou', 'Chegaram'], ([x]) => `“${x}”`)} para “${f.texto}”${faltando.length ? '' : ': pedido completo, o SLA começou'}` })
   }
 
   passarBola(id: Id, para: BolaBpo, motivo: string, op: OpcoesEscrita = {}) {
@@ -363,7 +365,7 @@ export class RepositorioFilaBpo extends Repositorio<'bpo_item_fila'> {
 
   resolver(id: Id, op: OpcoesEscrita = {}) {
     const f = this.exigir(id)
-    if (f.faltando.length) throw new ErroRegra(`Ainda falta: ${f.faltando.join(', ')}.`)
+    if (f.faltando.length) throw new ErroRegra(`Ainda ${faltam(f.faltando)}.`)
     return this.atualizar(id, { situacao: 'resolvido' }, { ...op, ferramenta: 'fila.atualizar', texto: `Resolvido: ${f.texto}` })
   }
 

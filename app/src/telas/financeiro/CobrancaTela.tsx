@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowClockwiseIcon, CalendarCheckIcon, CheckIcon, CopyIcon, FileArrowUpIcon, HandCoinsIcon, LinkIcon, MagnifyingGlassIcon, PauseIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
@@ -7,18 +8,19 @@ import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { BotaoAcoes, Deslizante, DuasPilhas, EstadoErro, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { Cobranca, PassoRegua } from '@/nucleo/modelo/financeiro'
 import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
-import { linhasDoMes } from './cartoes'
+import { comMilhar } from '@/lib/plural'
+import { numerosDoLote } from './cartoes'
 import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
 import { atualizarValor, COMPETENCIA_ATUAL, dataCurta, diasDeAtraso, etapaDaRegua, HOJE, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, somarDias, noDiaDoRegistro } from './dominio'
+import { porcento } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 
 /**
  * S07-T03 · Financeiro › Cobranças (09, 4.5 e 5; GES-001, 003 a 007, 009;
@@ -50,28 +52,23 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
   const preparando = integrante.fazendo('lote')
 
   const prepararLote = () => {
-    const clientes = fin.contratos.filter((c) => c.situacao === 'ativo')
-    let total = 0
-    let decimos = 0
-    for (const c of clientes) {
-      const { linhas } = linhasDoMes(c.cliente_id, PROXIMA_COMPETENCIA)
-      total += linhas.reduce((s, l) => s + l.valor, 0)
-      if (linhas.some((l) => l.tipo === 'decimo')) decimos++
-    }
-    const novo = repos.lotesFaturamento.criar({ competencia: PROXIMA_COMPETENCIA, situacao: 'preparado', quantidade: clientes.length, total, decimos, avulsos: fin.avulsos.filter((a) => a.situacao === 'a_faturar').length, excecoes: fin.semContrato.map((c) => ({ cliente_id: c.id, motivo: 'sem contrato estruturado' })), mudancas: [`${decimos} contrato(s) com 13º`], cartao_id: null })
+    const rascunho = { competencia: PROXIMA_COMPETENCIA, situacao: 'preparado' as const, excecoes: fin.semContrato.map((c) => ({ cliente_id: c.id, motivo: 'sem contrato estruturado' })), quantidade: 0, total: 0, decimos: 0, avulsos: 0, cartao_id: null }
+    const numeros = numerosDoLote(rascunho)
+    const { quantidade, total, decimos } = numeros
+    const novo = repos.lotesFaturamento.criar({ ...rascunho, ...numeros, mudancas: [`${plural(decimos, 'contrato', 'contratos')} com 13º`] })
     integrante.trabalhar({
       id: 'lote',
       titulo: `Preparar o lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)}`,
       inicio: `Preparando as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com os contratos vigentes, os extras aceitos e os reembolsos conferidos.`,
-      etapas: [`Lendo ${clientes.length} contratos vigentes`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
-      fim: `Lote pronto: ${clientes.length} cobranças, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
+      etapas: [`Lendo ${plural(quantidade, 'contrato vigente', 'contratos vigentes')}`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
+      fim: `Lote pronto: ${plural(quantidade, 'cobrança', 'cobranças')}, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
       aviso: `Financeiro: lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} pronto para aprovar`,
       cartao: {
         id: `lote-${novo.id}`,
         acao: { tipo: 'lote', lote_id: novo.id },
         resumo: `Gerar as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com NFS-e`,
         argumentos: [
-          { rotulo: 'Clientes', valor: String(clientes.length) },
+          { rotulo: 'Clientes', valor: String(quantidade) },
           { rotulo: 'Total', valor: brl(total) },
           { rotulo: 'Exceções', valor: String(fin.semContrato.length) },
         ],
@@ -103,11 +100,11 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(soma(doMes))} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança', 'cobranças')} />
-          <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')))} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
-          <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')))} rotulo="a vencer" />
-          <Numero valor={brl(soma(vencidas))} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
-          <Numero valor={`${pixAuto}`} rotulo={pixAuto === 1 ? 'autorização de Pix Automático' : 'autorizações de Pix Automático'} detalhe={pixAuto ? fin.politica?.provedor.nome : 'nenhum cliente autorizou ainda'} />
+          <Numero valor={brl(soma(doMes), false)} rotulo={`emitido em ${rotuloCompetencia(COMPETENCIA_ATUAL)}`} detalhe={plural(doMes.length, 'cobrança', 'cobranças')} />
+          <Numero valor={brl(soma(doMes.filter((c) => c.situacao === 'paga')), false)} rotulo="recebido" detalhe={plural(doMes.filter((c) => c.situacao === 'paga').length, 'paga', 'pagas')} />
+          <Numero valor={brl(soma(doMes.filter((c) => fin.situacao(c) === 'a_vencer' || fin.situacao(c) === 'aguardando_confirmacao')), false)} rotulo="a vencer" />
+          <Numero valor={brl(soma(vencidas), false)} rotulo="vencido" detalhe={plural(vencidas.length, 'fatura', 'faturas')} />
+          <Numero valor={pixAuto} rotulo={['autorização de Pix Automático', 'autorizações de Pix Automático']} detalhe={pixAuto ? fin.politica?.provedor.nome : 'nenhum cliente autorizou ainda'} />
         </div>
       </Caixa>
 
@@ -115,7 +112,7 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
 
       <Caixa>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="grow basis-full text-sm font-medium sm:basis-0">Faturas</h2>
+          <h2 className="grow basis-full text-sm font-medium sm:min-w-max sm:basis-0">Faturas</h2>
           <span className="relative">
             <MagnifyingGlassIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <input aria-label="Buscar fatura ou cliente" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente ou número" className="bg-sunken/60 h-8 w-44 rounded-full pr-3 pl-8 text-sm outline-none" />
@@ -153,8 +150,8 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
                         </span>
                       </span>
                       <span className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">
-                        {plural(servicosLinha, 'serviço', 'serviços')}, {notas.filter((n) => n.situacao === 'emitida').length} NFS-e
-                        {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> · NFS-e rejeitada</span>}
+                        {plural(servicosLinha, 'serviço', 'serviços')}, <SemQuebra>{comMilhar(notas.filter((n) => n.situacao === 'emitida').length)} NFS-e</SemQuebra>
+                        {notas.some((n) => n.situacao === 'rejeitada') && <span className="text-destructive-text"> <SemQuebra>· NFS-e rejeitada</SemQuebra></span>}
                         {c.regua_pausada_ate && ` · régua pausada até ${dataCurta(c.regua_pausada_ate)}`}
                       </span>
                       <span className="text-right md:col-start-3">
@@ -202,18 +199,19 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   const efeitos = useEfeitosCartao()
   const decidido = lote.cartao_id ? loja.estado.decisoes[lote.cartao_id] : undefined
   const cartaoS07 = fin.pendentes.find((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
+  const n = numerosDoLote(lote)
   return (
     <Caixa>
-      <Pergunta descricao={`${lote.quantidade} cobranças · ${brl(lote.total)} · ${lote.decimos} com 13º · ${lote.avulsos} extras${lote.agregado ? ` · ${lote.agregado.clientes} clientes da carteira entram só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
+      <Pergunta descricao={`${plural(n.quantidade, 'cobrança', 'cobranças')} · ${brl(n.total)} · ${n.decimos} com 13º · ${plural(n.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
       {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div data-pilha className="min-w-0 lg:order-last">
           {lote.situacao === 'preparado' && lote.cartao_id && !decidido && (
-            <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
+            <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(n.quantidade) }, { rotulo: 'Total', valor: brl(n.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
           )}
           {lote.situacao === 'preparado' && cartaoS07 && <Nota>O cartão do lote está no topo da aba e no chat do Financeiro.</Nota>}
           {lote.situacao === 'preparado' && !lote.cartao_id && !cartaoS07 && <Nota>O integrante está terminando de montar o lote…</Nota>}
-          {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : 'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</Nota>}
+          {lote.situacao !== 'preparado' && <Nota tom="ok">{lote.situacao === 'parcial' ? 'Emitido em parte: as exceções ficaram de fora até alguém resolver.' : <SemQuebra>{'Emitido: boletos, Pix e NFS-e saíram; a régua acompanha cada um.'}</SemQuebra>}</Nota>}
           {decidido === 'recusar' && <Nota tom="alerta">Lote recusado: nada saiu. Peça ao integrante para preparar de novo depois de ajustar.</Nota>}
         </div>
         <div data-pilha className="flex min-w-0 flex-col gap-4">
@@ -289,12 +287,12 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
     {
       rotulo: 'Mandar a cobrança firme (D+10)',
       motivo: atraso < 10 ? `a partir de D+10 (hoje ${rotuloDia(atraso)})` : c.regua_etapa === 'D+10' ? 'já enviada' : undefined,
-      onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${atraso} dias` }, { rotulo: 'Canal', valor: 'WhatsApp e e-mail' }, { rotulo: 'Para', valor: 'financeiro e sócio' }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
+      onSelecionar: () => cartao('firme', { tipo: 'regua_firme', cobranca_id: c.id }, 'Mandar a cobrança firme (D+10)', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }, { rotulo: 'Canal', valor: 'WhatsApp e e-mail' }, { rotulo: 'Para', valor: 'financeiro e sócio' }], 'A fatura chegou ao D+10. A mensagem firme vai ao financeiro e ao sócio do cliente, pelo número de Gestão e Atendimento; pré-visualize e aprove.', 'gestor', 'cobranca.pausar_regua'),
     },
     {
       rotulo: 'Aviso formal (D+30)',
       motivo: atraso < formal ? `a partir de D+${formal}` : c.aviso_formal_em ? 'já enviado' : undefined,
-      onSelecionar: () => cartao('formal', { tipo: 'aviso_formal', cobranca_id: c.id }, 'Enviar o aviso formal', [{ rotulo: 'Atraso', valor: `${atraso} dias` }, { rotulo: 'Prazo', valor: '10 dias' }, { rotulo: 'Pausa em', valor: dataCurta(somarDias(c.vencimento, pausa)) }], 'Preparei o aviso formal com prazo de regularização e a data da pausa parcial. Documentos e obrigações nunca são retidos.', 'administrador', 'suspensao.aplicar'),
+      onSelecionar: () => cartao('formal', { tipo: 'aviso_formal', cobranca_id: c.id }, 'Enviar o aviso formal', [{ rotulo: 'Atraso', valor: `${plural(atraso, 'dia', 'dias')}` }, { rotulo: 'Prazo', valor: '10 dias' }, { rotulo: 'Pausa em', valor: dataCurta(somarDias(c.vencimento, pausa)) }], 'Preparei o aviso formal com prazo de regularização e a data da pausa parcial. Documentos e obrigações nunca são retidos.', 'administrador', 'suspensao.aplicar'),
     },
     {
       rotulo: 'Pausa parcial (D+45)',
@@ -308,7 +306,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
       motivo: !aberto ? 'fatura sem saldo em aberto' : undefined,
       onSelecionar: async () => {
         const motivo = await confirmar({ titulo: `Cancelar a ${c.numero}?`, descricao: 'Cancelar é sempre cartão (09, 8.2): o integrante prepara, uma pessoa aprova. As NFS-e são canceladas junto, e a cobrança sai do contas a receber.', acao: 'Preparar o cartão', perigo: true, exigirMotivo: true })
-        if (typeof motivo === 'string') cartao('cancelar', { tipo: 'cancelar_cobranca', cobranca_id: c.id, motivo }, `Cancelar a ${c.numero}`, [{ rotulo: 'Valor', valor: brl(c.valor, true) }, { rotulo: 'Motivo', valor: motivo }, { rotulo: 'NFS-e', valor: `${notas.filter((n) => n.situacao === 'emitida').length} canceladas junto` }], `Você pediu para cancelar a ${c.numero}. Deixei pronto: a cobrança e as notas saem juntas, e os extras voltam para faturar.`, 'gestor', 'cobranca.cancelar')
+        if (typeof motivo === 'string') cartao('cancelar', { tipo: 'cancelar_cobranca', cobranca_id: c.id, motivo }, `Cancelar a ${c.numero}`, [{ rotulo: 'Valor', valor: brl(c.valor, true) }, { rotulo: 'Motivo', valor: motivo }, { rotulo: 'NFS-e', valor: `${plural(notas.filter((n) => n.situacao === 'emitida').length, 'cancelada', 'canceladas')} junto` }], `Você pediu para cancelar a ${c.numero}. Deixei pronto: a cobrança e as notas saem juntas, e os extras voltam para faturar.`, 'gestor', 'cobranca.cancelar')
       },
     },
   ]
@@ -346,7 +344,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
           max={{ parcelas: fin.politica.acordo_parcelas_max, desconto: fin.politica.acordo_desconto_max }}
           onFechar={() => setModal(null)}
           onPreparar={(parcelas, desconto, primeira, fora) => {
-            cartao('acordo', { tipo: 'acordo', cobranca_id: c.id, parcelas, desconto, primeira }, `Acordo de ${parcelas}×${desconto ? ` com ${desconto}% de desconto` : ''}`, [{ rotulo: 'Total', valor: brl(c.valor * (1 - desconto / 100), true) }, { rotulo: 'Parcelas', valor: `${parcelas} a partir de ${dataCurta(primeira)}` }, { rotulo: 'Política', valor: fora ? 'fora (pede o Administrador)' : 'dentro' }], `Montei a proposta de acordo (FIN-009). ${fora ? 'Ela passa da política, então o cartão é do Administrador.' : 'Está dentro da política.'}`, fora ? 'administrador' : 'gestor', 'cobranca.propor_acordo')
+            cartao('acordo', { tipo: 'acordo', cobranca_id: c.id, parcelas, desconto, primeira }, `Acordo de ${parcelas}×${desconto ? ` com ${porcento(desconto)} de desconto` : ''}`, [{ rotulo: 'Total', valor: brl(c.valor * (1 - desconto / 100), true) }, { rotulo: 'Parcelas', valor: `${parcelas} a partir de ${dataCurta(primeira)}` }, { rotulo: 'Política', valor: fora ? 'fora (pede o Administrador)' : 'dentro' }], `Montei a proposta de acordo (FIN-009). ${fora ? 'Ela passa da política, então o cartão é do Administrador.' : 'Está dentro da política.'}`, fora ? 'administrador' : 'gestor', 'cobranca.propor_acordo')
             setModal(null)
             loja.toast('Proposta de acordo pronta para aprovar (topo da aba).')
           }}
@@ -386,7 +384,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
         </ul>
       </section>
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-sm font-medium">NFS-e ({fin.politica?.nfse.nfse_por_servico ? 'uma por serviço' : 'vários itens na mesma nota'})</h3>
+        <h3 className="text-sm font-medium"><SemQuebra>NFS-e (</SemQuebra>{fin.politica?.nfse.nfse_por_servico ? 'uma por serviço' : 'vários itens na mesma nota'})</h3>
         <ul className="flex flex-col gap-1.5 text-sm">
           {notas.map((n) => (
             <li key={n.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-3 py-2">
@@ -413,7 +411,7 @@ function DetalheFatura({ fin, c, pode, onFechar }: { fin: Fin; c: Cobranca; pode
               )}
             </li>
           ))}
-          {!notas.length && <li className="text-muted-foreground">Sem NFS-e (reembolso sai com recibo).</li>}
+          {!notas.length && <li className="text-muted-foreground"><SemQuebra>Sem NFS-e (reembolso sai com recibo).</SemQuebra></li>}
         </ul>
       </section>
       {parcelas.length > 1 && (
@@ -515,11 +513,11 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
           <span className="tabular-nums">{brl(c.valor, true)}</span>
         </li>
         <li className="flex justify-between">
-          <span>Multa ({fin.politica?.multa}%)</span>
+          <span>Multa ({porcento(fin.politica?.multa)})</span>
           <span className="tabular-nums">{brl(calc.multa, true)}</span>
         </li>
         <li className="flex justify-between">
-          <span>Juros ({calc.dias} dias)</span>
+          <span>Juros ({plural(calc.dias, 'dia', 'dias')})</span>
           <span className="tabular-nums">{brl(calc.juros, true)}</span>
         </li>
         <li className="flex justify-between font-medium">
@@ -545,12 +543,12 @@ function SegundaVia({ fin, c, onFechar }: { fin: Fin; c: Cobranca; onFechar: () 
 
 /** S07-A16 · Pagamento fora do provedor: baixa manual com comprovante. */
 function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () => void; onSalvar: (valor: number, data: string, comprovante: string) => void }) {
-  const [valor, setValor] = useState(String(c.valor).replace('.', ','))
+  const [valor, setValor] = useState<number | null>(c.valor)
   const [data, setData] = useState(HOJE)
   const [comprovante, setComprovante] = useState<string | null>(null)
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo="Registrar pagamento fora do provedor" descricao="Depósito, TED para outra conta ou dinheiro. Baixa manual exige o comprovante; a conciliação confere depois." acao="Dar baixa" acaoDesabilitada={numero(valor) <= 0 || !comprovante} onAcao={() => onSalvar(numero(valor), data, comprovante!)}>
-      <Campo rotulo="Valor recebido (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+    <GavetaFormulario aberta onFechar={onFechar} titulo="Registrar pagamento fora do provedor" descricao="Depósito, TED para outra conta ou dinheiro. Baixa manual exige o comprovante; a conciliação confere depois." acao="Dar baixa" acaoDesabilitada={!valor || !comprovante} onAcao={() => valor && onSalvar(valor, data, comprovante!)}>
+      <Campo rotulo="Valor recebido (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Data">{(id) => <CampoEscolha id={id} valor={data} onMudar={setData} opcoes={[0, -1, -2, -3, -5].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Campo rotulo="Comprovante" ajuda="Baixa manual precisa do comprovante.">
         {() => (
@@ -559,21 +557,21 @@ function PagamentoFora({ c, onFechar, onSalvar }: { c: Cobranca; onFechar: () =>
           </Button>
         )}
       </Campo>
-      <Falta itens={[numero(valor) <= 0 && 'o valor', !comprovante && 'o comprovante']} />
+      <Falta itens={[!valor && 'o valor', !comprovante && 'o comprovante']} />
     </GavetaFormulario>
   )
 }
 
 function Substituir({ c, onFechar, onPreparar }: { c: Cobranca; onFechar: () => void; onPreparar: (valor: number, venc: string, motivo: string) => void }) {
-  const [valor, setValor] = useState(String(c.valor).replace('.', ','))
+  const [valor, setValor] = useState<number | null>(c.valor)
   const [venc, setVenc] = useState(somarDias(HOJE, 5))
   const [motivo, setMotivo] = useState('')
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={`Substituir a ${c.numero}`} descricao="Substituir é sempre cartão: a fatura atual e as notas saem como substituídas (com motivo) e a nova é emitida." acao="Preparar o cartão" acaoDesabilitada={!motivo.trim() || numero(valor) <= 0} onAcao={() => onPreparar(numero(valor), venc, motivo.trim())}>
-      <Campo rotulo="Novo valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+    <GavetaFormulario aberta onFechar={onFechar} titulo={`Substituir a ${c.numero}`} descricao="Substituir é sempre cartão: a fatura atual e as notas saem como substituídas (com motivo) e a nova é emitida." acao="Preparar o cartão" acaoDesabilitada={!motivo.trim() || !valor} onAcao={() => valor && onPreparar(valor, venc, motivo.trim())}>
+      <Campo rotulo="Novo valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Novo vencimento">{(id) => <CampoEscolha id={id} valor={venc} onMudar={setVenc} opcoes={[3, 5, 7, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Campo rotulo="Motivo" ajuda="Substituir exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: valor do extra estava errado" />}</Campo>
-      <Falta itens={[numero(valor) <= 0 && 'o valor', !motivo.trim() && 'o motivo']} />
+      <Falta itens={[!valor && 'o valor', !motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }
@@ -586,9 +584,9 @@ function Acordo({ c, max, onFechar, onPreparar }: { c: Cobranca; max: { parcelas
   const fora = parcelas > max.parcelas || desconto > max.desconto
   const total = c.valor * (1 - desconto / 100)
   return (
-    <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${max.parcelas} parcelas e ${max.desconto}% de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
+    <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor acordo · ${c.numero}`} descricao={`Política: até ${plural(max.parcelas, 'parcela', 'parcelas')} e ${porcento(max.desconto)} de desconto. Fora disso, o cartão vai ao Administrador. Enquanto o acordo estiver em dia, a régua para.`} acao="Preparar o cartão" onAcao={() => onPreparar(parcelas, desconto, primeira, fora)}>
       <Deslizante rotulo="Parcelas" valor={parcelas} onMudar={setParcelas} min={1} max={12} formatar={(v) => `${v}×`} />
-      <Deslizante rotulo="Desconto" valor={desconto} onMudar={setDesconto} max={30} formatar={(v) => `${v}%`} />
+      <Deslizante rotulo="Desconto" valor={desconto} onMudar={setDesconto} max={30} formatar={(v) => porcento(v)} />
       <Campo rotulo="Primeira parcela">{(id) => <CampoEscolha id={id} valor={primeira} onMudar={setPrimeira} opcoes={[3, 5, 10, 15].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       <Nota tom={fora ? 'alerta' : 'neutro'}>
         {parcelas}× {brl(total / parcelas, true)} = {brl(total, true)}
@@ -795,19 +793,28 @@ function NotasEscritorio({ fin, pode }: { fin: Fin; pode: boolean }) {
 function Provedor({ fin }: { fin: Fin }) {
   const executar = useAcao()
   const pode = usePodeFin('cobranca.criar')
-  const [estado, setEstado] = useState<{ s: 'nao' | 'indo' | 'ok' | 'erro'; n?: number; fonte?: string; erro?: string }>({ s: 'nao' })
+  const [estado, setEstado] = useState<{ s: 'nao' | 'indo' | 'ok' | 'erro'; n?: number; fonte?: string; erro?: string; faltam?: string[] }>({ s: 'nao' })
   const p = fin.politica?.provedor
   if (!p) return null
-  const semPixAuto = fin.contratos.filter((c) => c.meio_pagamento === 'boleto' && c.situacao === 'ativo')
-  const convidar = async () => {
+  const semPixAuto = fin.vigentes.filter((c) => c.meio_pagamento === 'boleto')
+  // O convite feito fica no contrato: quem já foi convidado não entra de novo no lote; reenviar é um pedido explícito, um a um.
+  const conviteDe = (c: (typeof semPixAuto)[number]) => (typeof c.extras?.convite_pix_automatico === 'string' ? c.extras.convite_pix_automatico : null)
+  const aConvidar = semPixAuto.filter((c) => !conviteDe(c))
+  const convidados = semPixAuto.filter(conviteDe)
+  const convidar = async (lista: typeof semPixAuto) => {
     setEstado({ s: 'indo' })
+    let n = 0
+    let fonte = ''
     try {
-      let fonte = ''
-      for (const c of semPixAuto) fonte = (await apis.cobranca.convidarPixAutomatico({ pagador: c.cliente, valor: c.total, dia: c.dia_vencimento })).fonte
-      setEstado({ s: 'ok', n: semPixAuto.length, fonte })
-      for (const c of semPixAuto) executar(() => repos.contratosHonorarios.atualizar(c.id, { extras: { ...c.extras, convite_pix_automatico: HOJE } }, { ferramenta: 'cobranca.criar', texto: `Convite de Pix Automático enviado a ${c.cliente} pelo app` }))
+      for (const c of lista) {
+        fonte = (await apis.cobranca.convidarPixAutomatico({ pagador: c.cliente, valor: c.total, dia: c.dia_vencimento })).fonte
+        // Grava um a um, depois de o provedor aceitar: se o seguinte falhar, tentar de novo não repete os que já foram.
+        executar(() => repos.contratosHonorarios.atualizar(c.id, { extras: { ...c.extras, convite_pix_automatico: HOJE } }, { ferramenta: 'cobranca.criar', texto: `Convite de Pix Automático ${conviteDe(c) ? 'reenviado' : 'enviado'} a ${c.cliente} pelo app` }))
+        n++
+      }
+      setEstado({ s: 'ok', n, fonte })
     } catch (e) {
-      setEstado({ s: 'erro', erro: e instanceof Error ? e.message : String(e) })
+      setEstado({ s: 'erro', erro: e instanceof Error ? e.message : String(e), faltam: lista.slice(n).map((c) => c.id) })
     }
   }
   return (
@@ -820,24 +827,43 @@ function Provedor({ fin }: { fin: Fin }) {
         <Numero valor={p.pix} rotulo="por Pix" />
         <Numero valor={p.pix_automatico} rotulo="por Pix Automático" />
         <Numero valor={p.credito} rotulo="crédito na conta" />
-        <Numero valor={p.autorizacoes_pix} rotulo={p.autorizacoes_pix === 1 ? 'autorização de Pix Automático' : 'autorizações de Pix Automático'} detalhe={p.autorizacoes_pix ? undefined : 'nenhum cliente autorizou ainda'} />
+        <Numero valor={p.autorizacoes_pix} rotulo={['autorização de Pix Automático', 'autorizações de Pix Automático']} detalhe={p.autorizacoes_pix ? undefined : 'nenhum cliente autorizou ainda'} />
       </div>
-      {pode && semPixAuto.length > 0 && (
+      {((pode && aConvidar.length > 0) || estado.s === 'ok') && (
         <span className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" className="rounded-full" disabled={estado.s === 'indo'} onClick={convidar}>
-            <ArrowClockwiseIcon /> {estado.s === 'indo' ? 'Enviando convites…' : `Convidar ${plural(semPixAuto.length, 'cliente', 'clientes')} de boleto para o Pix Automático`}
-          </Button>
+          {pode && aConvidar.length > 0 && (
+            <Button size="sm" variant="outline" className="rounded-full" disabled={estado.s === 'indo'} onClick={() => convidar(aConvidar)}>
+              <ArrowClockwiseIcon /> {estado.s === 'indo' ? 'Enviando convites…' : `Convidar ${plural(aConvidar.length, 'cliente', 'clientes')} de boleto para o Pix Automático`}
+            </Button>
+          )}
           {estado.s === 'ok' && (
             <>
-              <span className="text-sm">{estado.n} convites enviados pelo app; a autorização é do cliente, no banco dele.</span>
+              <span className="text-sm">{plural(estado.n ?? 0, 'convite enviado', 'convites enviados')} pelo app; a autorização é do cliente, no banco dele.</span>
               <SeloDemonstracao fonte={estado.fonte} />
             </>
           )}
         </span>
       )}
-      {estado.s === 'erro' && <EstadoErro titulo="O provedor não respondeu" descricao={estado.erro} onTentar={convidar} />}
+      {estado.s === 'erro' && <EstadoErro titulo="O provedor não respondeu" descricao={estado.erro} onTentar={() => convidar(semPixAuto.filter((c) => estado.faltam?.includes(c.id)))} />}
+      {convidados.length > 0 && (
+        <ListaRolavel className="max-h-60">
+          <ul aria-label="Convidados para o Pix Automático" className="flex flex-col gap-1">
+            {convidados.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span className="min-w-0 flex-1 basis-40 wrap-break-word">{c.cliente}</span>
+                <span className="text-muted-foreground">Convidado em {dataCurta(conviteDe(c))}</span>
+                {pode && (
+                  <Button size="sm" variant="ghost" className="rounded-full" aria-label={`Reenviar convite a ${c.cliente}`} disabled={estado.s === 'indo'} onClick={() => convidar([c])}>
+                    Reenviar
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListaRolavel>
+      )}
       <p className="text-muted-foreground text-xs">
-        <PauseIcon className="mr-1 inline size-3" />O cliente pode cancelar o Pix Automático quando quiser (FIN-010). Trocar de provedor fica em Configurar, sem perder as autorizações.
+        <PauseIcon className="mr-1 inline size-3" /><SemQuebra>O cliente pode cancelar o Pix Automático quando quiser (FIN-010). Trocar de provedor fica em Configurar, sem perder as autorizações.</SemQuebra>
       </p>
     </Caixa>
   )

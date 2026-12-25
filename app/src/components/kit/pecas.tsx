@@ -1,6 +1,8 @@
 import { CheckCircleIcon, InfoIcon, MagnifyingGlassIcon, WarningCircleIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
-import { useId, type ComponentProps, type ReactNode } from 'react'
+import { useId, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
+import { comMilhar, legendaDe, type Legenda } from '@/lib/plural'
 
 /**
  * Peças pequenas que as telas faziam à mão de vários jeitos (INVENTARIO_UI.md,
@@ -46,21 +48,27 @@ export function Aviso({ tom = 'neutro', icone, acao, children, className }: { to
  * quando é contexto, PADRAO_DE_INTERFACE.md, 6). Com `onClick`, vira filtro
  * (aria-pressed). O estado vai com palavra no rótulo ou no detalhe, nunca só na cor.
  */
-export function Kpi({ valor, rotulo, detalhe, tamanho = 'grande', tom = 'neutro', pressionado, onClick, className }: { valor: ReactNode; rotulo: ReactNode; detalhe?: ReactNode; tamanho?: 'grande' | 'medio'; tom?: 'neutro' | 'atencao' | 'erro'; pressionado?: boolean; onClick?: () => void; className?: string }) {
+/** Contagem (`number`) pede a legenda que concorda; valor já escrito leva o rótulo como texto. */
+type PropsKpi = { valor: number; rotulo: Legenda } | { valor: string | ReactElement; rotulo: ReactNode }
+export function Kpi({ valor, rotulo, detalhe, tamanho = 'grande', tom = 'neutro', pressionado, onClick, className }: PropsKpi & { detalhe?: ReactNode; tamanho?: 'grande' | 'medio'; tom?: 'neutro' | 'atencao' | 'erro'; pressionado?: boolean; onClick?: () => void; className?: string }) {
   const corpo = (
     <>
-      <span className={cn('font-heading min-w-0 font-light tabular-nums leading-none', tamanho === 'grande' ? 'text-4xl' : 'text-2xl', tom === 'atencao' && 'text-warning-text', tom === 'erro' && 'text-destructive-text')}>{valor}</span>
-      <span className="text-muted-foreground min-w-0 text-xs text-pretty">{rotulo}</span>
+      <span className={cn('font-heading min-w-0 font-light tabular-nums leading-none', tamanho === 'grande' ? 'text-4xl' : 'text-2xl', tom === 'atencao' && 'text-warning-text', tom === 'erro' && 'text-destructive-text')}>{comMilhar(valor)}</span>
+      <span className="text-muted-foreground min-w-0 text-xs text-pretty">{semQuebrarCodigo(legendaDe<ReactNode>(valor, rotulo))}</span>
       {detalhe && <span className="text-muted-foreground min-w-0 text-xs text-pretty">{detalhe}</span>}
     </>
   )
   if (onClick)
     return (
-      <button type="button" aria-pressed={pressionado} onClick={onClick} className={cn('flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lg p-3 text-left transition-colors', pressionado ? 'bg-raised shadow-cartao' : 'hover:bg-sunken/60', className)}>
+      <button type="button" data-resumo aria-pressed={pressionado} onClick={onClick} className={cn('flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lg p-3 text-left transition-colors', pressionado ? 'bg-raised shadow-cartao' : 'hover:bg-sunken/60', className)}>
         {corpo}
       </button>
     )
-  return <div className={cn('flex min-w-0 flex-col gap-1', className)}>{corpo}</div>
+  return (
+    <div data-resumo className={cn('flex min-w-0 flex-col gap-1', className)}>
+      {corpo}
+    </div>
+  )
 }
 
 /* ---------- Busca ---------- */
@@ -89,7 +97,7 @@ export function Deslizante({ rotulo, valor, onMudar, min = 0, max = 100, passo =
     <div className={cn('flex min-w-0 flex-col gap-1', className)}>
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <label htmlFor={id} className="min-w-0">
-          {rotulo}
+          {semQuebrarCodigo(rotulo)}
         </label>
         <output htmlFor={id} className="shrink-0 tabular-nums">
           {formatar(valor)}

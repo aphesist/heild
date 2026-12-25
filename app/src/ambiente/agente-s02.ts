@@ -8,6 +8,8 @@ import { argumentosParaGuardar } from './cartoes-aprovacao'
 import { integranteDoSetor } from './fluxos'
 import { useLoja, type Destino } from './loja'
 import { useSessao } from './sessao'
+import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * Integrantes da S02 (Societário, Obrigações, Notas e os donos das obrigações)
@@ -84,7 +86,7 @@ function aprender(setor: SetorIntegrante, tipo: string, rotulo: string, decisao:
     recusados: atual.recusados + (decisao === 'recusar' ? 1 : 0),
     ultima: { decisao, quem, quando: new Date().toISOString(), nota },
   }
-  repos.telas.lembrar(CHAVE_MEMORIA, [...lista.filter((l) => l !== atual && !(l.setor === setor && l.tipo === tipo)), nova])
+  repos.telas.lembrar(CHAVE_MEMORIA, [...lista.filter((l) => l !== atual && !(l.setor === setor && l.tipo === tipo)), nova], [])
   return nova
 }
 
@@ -96,8 +98,8 @@ function fraseDoAprendizado(l: LicaoS02, decisao: string, editado: boolean): str
   if (decisao === 'recusar') return `Anotei a recusa em “${l.rotulo}”: não executo e devolvo para uma pessoa.${nota || ' Da próxima vez, confiro isso antes de preparar.'}`
   const base = (editado ? `Anotei a sua edição em “${l.rotulo}”: uso a versão corrigida como modelo nas próximas.` : `Anotei: “${l.rotulo}” aprovado como preparei.`) + nota
   if (nuncaSozinho.test(l.rotulo)) return `${base} Isso continua sempre com aprovação (transmitir, enviar, pagar e assinar não passam a ser sozinhos).`
-  if (total >= 30 && semEdicao >= 0.95) return `${base} Já são ${total} cartões, ${Math.round(semEdicao * 100)}% aprovados sem edição: vou perguntar ao Administrador se posso passar a fazer sozinho.`
-  return `${base} ${l.aprovados} de ${total} aprovados sem edição até aqui (com 30 e 95%, peço ao Administrador para fazer sozinho).`
+  if (total >= 30 && semEdicao >= 0.95) return `${base} Já são ${plural(total, 'cartão', 'cartões')}, ${porcento(Math.round(semEdicao * 100))} aprovados sem edição: vou perguntar ao Administrador se posso passar a fazer sozinho.`
+  return `${base} ${l.aprovados} de ${plural(total, 'aprovado', 'aprovados')} sem edição até aqui (com 30 e 95%, peço ao Administrador para fazer sozinho).`
 }
 
 /* ---------- Efeito dos cartões da S02 (chamado por efeitos.tsx) ---------- */

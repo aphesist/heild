@@ -6,7 +6,7 @@
 // fechada, um vídeo (recordVideo) de fechar e abrir, e uma sequência de quadros do
 // canto da marca durante a animação. Por fim, confere que com prefers-reduced-motion
 // a troca é imediata. Detalhes em src/theme/TEMAS-ESCRITORIOS.md.
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const fs = require('fs')
 const out = process.argv[2] || require('path').join(require('os').tmpdir(), 'heild-temas')
 require('fs').mkdirSync(out, { recursive: true })

@@ -64,7 +64,7 @@ export const documentosSemente: Doc[] = [
     lido_por: 'Contas a Pagar (integrante)',
     leitura: { fornecedor: 'Hortifruti Vale', documento: '09.118.334/0001-60', valor: 3_960, vencimento: '2026-11-22', categoria: 'Mercadoria para revenda', banco: 'Caixa · ag. 1890 · c/c 4.410-2', codigo_barras: null, confianca: 'alta' },
     checagens: [
-      { tipo: 'duplicidade', texto: 'Parece duplicada: já existe Hortifruti Vale de R$ 3.960 com vencimento 22/11' },
+      { tipo: 'duplicidade', texto: 'Parece duplicada: já existe Hortifruti Vale de R$ 3.960,00 com vencimento 22/11' },
       { tipo: 'dados_bancarios', texto: 'Dados bancários diferentes do cadastro (conta do cadastro no cadastro, Caixa · ag. 1890 · c/c 4.410-2 no documento): confirmar com o cliente por segundo canal' },
     ],
     extras: { conteudo: { fornecedor: 'Hortifruti Vale', valor: 3_960, vencimento: '2026-11-22', categoria: 'Mercadoria para revenda', banco: 'Caixa · ag. 1890 · c/c 4.410-2', confianca: 'alta' } satisfies ConteudoDocumento },
@@ -137,7 +137,7 @@ export function sementeS08b(_foto: Fotografia, add: Add) {
     sla_meta_h: 8,
     detalhe: 'pedido da Marina (equipe)',
     visibilidade: 'interna_bpo',
-    extras: { pedido_por: 'Marina Teixeira', notas: [{ por: 'Marina Teixeira', em: iso('2026-11-18', '08:30'), texto: 'O Omie mostra R$ 64.120 e o banco R$ 64.900. Deve ser o TED da Odontoprev que ainda não baixou.', tipo: 'nota' }] },
+    extras: { pedido_por: 'Marina Teixeira', notas: [{ por: 'Marina Teixeira', em: iso('2026-11-18', '08:30'), texto: 'O Omie mostra R$ 64.120,00 e o banco R$ 64.900,00. Deve ser o TED da Odontoprev que ainda não baixou.', tipo: 'nota' }] },
   })
   add('bpo_item_fila', {
     id: 'fq10',

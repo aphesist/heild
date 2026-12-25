@@ -47,13 +47,16 @@ export function Badge({ className, variant, children, title, ...props }: Compone
   )
 }
 
-/** Bolinha de contagem (abas, sino). Zero não mostra nada (subplano 03, 2.3). */
+/**
+ * Bolinha de contagem (abas, sino). Zero não mostra nada (subplano 03, 2.3). Sobre um ícone, prenda pela esquerda
+ * (`left-*`, nunca `right-*`): com "99+" ela cresce para fora e não cobre o desenho.
+ */
 export function Contador({ valor, className }: { valor: number; className?: string }) {
   if (!valor) return null
   return (
     <span
       className={cn(
-        'bg-destructive text-destructive-foreground inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs leading-none font-medium tabular-nums',
+        'bg-destructive text-destructive-foreground inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs leading-none font-medium whitespace-nowrap tabular-nums',
         className,
       )}
     >

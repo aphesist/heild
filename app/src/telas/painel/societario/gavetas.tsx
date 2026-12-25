@@ -6,15 +6,18 @@ import { useSessao } from '@/ambiente/sessao'
 import { EstadoErro, SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { ddmm, HOJE_DEMO, itensDeObrigacao } from '@/dados/obrigacoes-setor'
-import { textoDoValor } from '@/components/kit/valor-editavel'
+import { textoDoValor, ValorEditavel } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
 import type { Cliente, EstadoCiclo, Regime, VersaoPerfil } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
-import { registrar, repos } from '@/nucleo/repositorios'
+import { novoId, registrar, repos } from '@/nucleo/repositorios'
 import { servicos, type DadosCnpj } from '@/servicos'
-import { cnpjValido, formatarCnpj, soDigitos } from '@/servicos/cadastros'
+import { mesmoCnpj } from '@/nucleo/cnpj'
+import { cnpjValido, formatarCnpj } from '@/servicos/cadastros'
+import { Ajuste, GavetaAjustes, GrupoAjustes } from '../ajustes'
 import { rotuloEstado } from '../anatomia'
-import { checklistPadrao, colAcessos, colCredenciais, colProcessos, type Credencial, type Processo } from './dados'
+import { checklistPadrao, colAcessos, colCredenciais, colProcessos, correcoesDe, type Credencial, type Processo } from './dados'
+import { plural } from '@/lib/plural'
 
 /* ---------- Rótulos ---------- */
 
@@ -32,6 +35,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
   const trabalhar = useAgenteS02()
   const clientes = useTabela('cliente')
   const [cnpj, setCnpj] = useState('')
+  // numero: código do cadastro, para achar o próximo
   const [codigo, setCodigo] = useState(String(Math.max(0, ...clientes.map((c) => Number(c.codigo) || 0)) + 1))
   const [regime, setRegime] = useState<Regime>('simples')
   const [servicosC, setServicosC] = useState<string[]>(['contabil'])
@@ -39,7 +43,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
   const [dados, setDados] = useState<DadosCnpj | null>(null)
   const [erro, setErro] = useState('')
   const valido = cnpjValido(cnpj)
-  const repetido = clientes.find((c) => soDigitos(c.documento) === soDigitos(cnpj))
+  const repetido = clientes.find((c) => mesmoCnpj(c.documento, cnpj))
   const consultar = async () => {
     setEstado('consultando')
     try {
@@ -61,7 +65,7 @@ export function GavetaCadastrarCnpj({ onFechar }: { onFechar: () => void }) {
       cliente: nome,
       atividade: 'SOC-001',
       inicio: `Cadastrando ${nome} com os dados da Receita.`,
-      etapas: ['Gravando o cadastro com os dados da Receita', 'Criando a primeira versão do perfil', `Ligando ${dados.qsa.length} sócios como pessoas`, 'Deixando o cliente em "aceito"'],
+      etapas: ['Gravando o cadastro com os dados da Receita', 'Criando a primeira versão do perfil', `Ligando ${plural(dados.qsa.length, 'sócio', 'sócios')} como pessoas`, 'Deixando o cliente em "aceito"'],
       seg: 0.8,
       texto: `${nome} cadastrado em “aceito”, com a primeira versão do perfil (${rotuloRegime[regime]}, ${dados.endereco.uf}) e os sócios na ficha. A trilha de implantação começa quando o Gestor mudar para “em implantação”.`,
       aviso: `${nome} cadastrado`,
@@ -222,9 +226,9 @@ registrarExecutor('cliente.versionar_perfil', (acao, { loja, quem }) => {
     futuras.forEach((t) => repos.tarefas.atualizar(t.id, { extras: { ...t.extras, regerada: true } }, { ferramenta: 'cliente.versionar_perfil', texto: `Regerada por mudança de perfil: ${t.titulo}` }))
     if (acao.divergenciaId) {
       const lista = (banco.ler('registro_tela').find((r) => r.id === 's02:divergencias-resolvidas')?.valor as string[] | undefined) ?? []
-      repos.telas.lembrar('s02:divergencias-resolvidas', [...lista, String(acao.divergenciaId)])
+      repos.telas.lembrar('s02:divergencias-resolvidas', [...lista, String(acao.divergenciaId)], [])
     }
-    loja.toast(`Perfil versionado a partir de ${ddmm(vigencia)}. ${futuras.length ? `${futuras.length} obrigações futuras regeradas.` : 'Calendário conferido: nada a regerar.'}`, { modulo: 'painel', aba: 'obrigacoes', cliente: clienteId }, 'Ver obrigações')
+    loja.toast(`Perfil versionado a partir de ${ddmm(vigencia)}. ${futuras.length ? `${plural(futuras.length, 'obrigação futura regerada', 'obrigações futuras regeradas')}.` : 'Calendário conferido: nada a regerar.'}`, { modulo: 'painel', aba: 'obrigacoes', cliente: clienteId }, 'Ver obrigações')
   } catch (e) {
     loja.toastErro(erroTexto(e))
   }
@@ -233,37 +237,35 @@ registrarExecutor('cliente.versionar_perfil', (acao, { loja, quem }) => {
 /* ---------- S02-A21: corrigir digitação (no lugar, com registro) ---------- */
 
 export function GavetaCorrigir({ cliente, onFechar }: { cliente: Cliente; onFechar: () => void }) {
-  const loja = useLoja()
   const { usuario } = useSessao()
+  const clientes = useTabela('cliente')
   const versoes = useTabela('versao_perfil')
+  const atual = clientes.find((c) => c.id === cliente.id) ?? cliente
   const vigente = versoes.filter((v) => v.cliente_id === cliente.id && !v.vigente_ate).at(-1)
-  const [nome, setNome] = useState(cliente.nome)
-  const [documento, setDocumento] = useState(cliente.documento)
-  const [municipio, setMunicipio] = useState(vigente?.municipio_ibge ?? '')
+  const marcar = (patch: Partial<VersaoPerfil>) => {
+    const v = vigente && repos.versoesPerfil.obter(vigente.id)
+    if (v) repos.versoesPerfil.atualizar(v.id, { ...patch, extras: { ...v.extras, correcoes: [...correcoesDe(v), { id: novoId('cor'), por: usuario.nome, em: new Date().toLocaleDateString('pt-BR') }] } }, { ferramenta: 'cliente.corrigir_perfil', padrao: { extras: { ...v.extras, correcoes: correcoesDe(v) } }, texto: 'Correção na versão atual, sem criar outra' })
+  }
+  const corrigir = (patch: Partial<Cliente>) => {
+    repos.clientes.atualizar(cliente.id, patch, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a digitação do cadastro de ${atual.nome}` })
+    marcar({})
+  }
   return (
-    <GavetaFormulario
-      aberta
-      onFechar={onFechar}
-      titulo="Corrigir digitação"
-      descricao="Corrige a versão atual sem criar outra (01, P2). Fica “corrigido por você em tal data”. Para mudança de verdade (regime, endereço, sócios), versione."
-      acao="Corrigir"
-      acaoDesabilitada={!nome.trim() || !documento.trim()}
-      onAcao={() => {
-        const antes = repos.clientes.obter(cliente.id)!
-        try {
-          repos.clientes.atualizar(cliente.id, { nome: nome.trim(), documento: documento.trim() }, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a digitação do cadastro de ${antes.nome}` })
-          if (vigente) repos.versoesPerfil.atualizar(vigente.id, { municipio_ibge: municipio || undefined, extras: { ...vigente.extras, corrigido_por: usuario.nome, corrigido_em: new Date().toLocaleDateString('pt-BR') } }, { ferramenta: 'cliente.corrigir_perfil', texto: `${usuario.nome} corrigiu a versão vigente do perfil` })
-          loja.toastDesfazer('Corrigido na versão atual, com o seu nome e a data.', () => repos.clientes.reverter(antes))
-          onFechar()
-        } catch (e) {
-          loja.toastErro(erroTexto(e))
-        }
-      }}
-    >
-      <Campo rotulo="Razão social">{(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} />}</Campo>
-      <Campo rotulo="CNPJ ou CPF">{(id) => <CampoTexto id={id} mono valor={documento} onMudar={setDocumento} />}</Campo>
-      <Campo rotulo="Código do município (IBGE)">{(id) => <CampoTexto id={id} valor={municipio} onMudar={setMunicipio} placeholder="3550308" />}</Campo>
-    </GavetaFormulario>
+    <GavetaAjustes onFechar={onFechar} titulo="Corrigir digitação" descricao="Clique no valor errado e corrija: vale na versão atual, sem criar outra (01, P2), com o seu nome e a data. Para mudança de verdade (regime, endereço, sócios), versione.">
+      <GrupoAjustes>
+        <Ajuste rotulo="Razão social">
+          <ValorEditavel rotulo="Razão social" valor={atual.nome} config={{ tipo: 'texto', validar: (v) => (v.trim() ? null : 'Informe a razão social.') }} onMudar={(v) => corrigir({ nome: v.trim() })} />
+        </Ajuste>
+        <Ajuste rotulo="CNPJ ou CPF">
+          <ValorEditavel className="tabular-nums" rotulo="CNPJ ou CPF" valor={atual.documento} config={{ tipo: 'texto', validar: (v) => (v.trim() ? null : 'Informe o CNPJ ou o CPF.') }} onMudar={(v) => corrigir({ documento: v.trim() })} />
+        </Ajuste>
+        {vigente && (
+          <Ajuste rotulo="Código do município (IBGE)">
+            <ValorEditavel className="tabular-nums" rotulo="Código do município" valor={vigente.municipio_ibge ?? ''} vazio="definir" config={{ tipo: 'texto', placeholder: '3550308', validar: (v) => (!v.trim() || /^\d{7}$/.test(v.trim()) ? null : 'São 7 números.') }} onMudar={(v) => marcar({ municipio_ibge: v.trim() || undefined })} />
+          </Ajuste>
+        )}
+      </GrupoAjustes>
+    </GavetaAjustes>
   )
 }
 
@@ -316,6 +318,7 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
         onFechar()
       }}
     >
+      {/* numero: posição numa lista fechada */}
       <Campo rotulo="Órgão e serviço">{(id) => <CampoEscolha id={id} valor={String(i)} onMudar={(v) => setI(Number(v))} opcoes={orgaos.map((x, k) => ({ valor: String(k), rotulo: `${x.orgao} · ${x.servico}` }))} />}</Campo>
       {registrarFora ? (
         <Campo rotulo="Validade (mês/ano)">{(id) => <CampoTexto id={id} tipo="month" valor={validade} onMudar={setValidade} />}</Campo>
@@ -323,8 +326,8 @@ export function GavetaPedirAcesso({ cliente, onFechar, registrarFora }: { client
         <div className="bg-sunken rounded-md p-3 text-sm">
           <p className="mb-1 font-medium">Passo a passo que o cliente vê no app</p>
           <ol className="text-muted-foreground list-decimal pl-4">
-            {o.passos.split(' › ').map((p) => (
-              <li key={p}>{p}</li>
+            {o.passos.split(' › ').map((p, i) => (
+              <li key={`${i}-${p}`}>{p}</li>
             ))}
           </ol>
         </div>
@@ -352,11 +355,7 @@ export function GavetaRegistrarA3({ cliente, onFechar }: { cliente: Cliente; onF
       acao="Registrar"
       acaoDesabilitada={!ok || !titular.trim()}
       onAcao={() => {
-        const c = colCredenciais.criar({ cliente_id: cliente.id, tipo, titular: titular.trim(), validade, servicos: usos.split(',').map((x) => x.trim()).filter(Boolean), situacao: 'valido', sem_arquivo: true, trilha: [{ quando: new Date().toISOString(), quem: usuario.nome, uso: 'registro do certificado (sem arquivo)' }] }, { texto: `${usuario.nome} registrou ${tipo} de ${cliente.nome} (validade ${ddmm(validade)})` })
-        loja.toastDesfazer(`${tipo} registrado até ${ddmm(validade)}/${validade.slice(0, 4)}.`, () => {
-          const lista = colCredenciais.listar().filter((x) => x.id !== c.id)
-          repos.telas.lembrar('s02:credenciais', lista)
-        })
+        loja.fazerComDesfazer('societario/credencial/criar', `${tipo} registrado até ${ddmm(validade)}/${validade.slice(0, 4)}.`, () => colCredenciais.criar({ cliente_id: cliente.id, tipo, titular: titular.trim(), validade, servicos: usos.split(',').map((x) => x.trim()).filter(Boolean), situacao: 'valido', sem_arquivo: true, trilha: [{ quando: new Date().toISOString(), quem: usuario.nome, uso: 'registro do certificado (sem arquivo)' }] }, { texto: `${usuario.nome} registrou ${tipo} de ${cliente.nome} (validade ${ddmm(validade)})` }))
         onFechar()
       }}
     >
@@ -393,7 +392,7 @@ export function GavetaAbrirProcesso({ cliente, onFechar }: { cliente: Cliente; o
       onAcao={() => {
         const t = repos.tarefas.criar({ cliente_id: cliente.id, setor_id: 'societario', atividade_id: tipo === 'abertura' ? 'SOC-025' : tipo === 'alteração' ? 'SOC-027' : tipo === 'baixa' ? 'SOC-030' : tipo === 'fiscalização' ? 'C2-21' : 'SOC-032', titulo: `${titulo.trim()} · ${orgao}`, origem: 'pessoa', quem_conclui: 'pessoa', status: 'em_andamento', status_desde: new Date().toISOString(), prioridade: 'normal', checklist: itens.map((item) => ({ item, feito: false })), risco: false, responsavel_tipo: 'usuario', responsavel_id: usuario.id, extras: { responsavel_nome: usuario.nome, responsavel_tipo_tela: 'pessoa' } }, { texto: `${usuario.nome} abriu o processo ${titulo.trim()} (${orgao})` })
         colProcessos.criar({ cliente_id: cliente.id, orgao, tipo, titulo: titulo.trim(), uf, etapa: 'aberto', situacao: 'andamento', checklist: itens.map((item) => ({ item, feito: false })), andamentos: [{ quando: new Date().toISOString(), texto: 'Processo aberto', por: usuario.nome }], tarefa_id: t.id }, { texto: `Processo de ${tipo} aberto: ${titulo.trim()}` })
-        loja.toast(`Processo aberto com ${itens.length} passos e a tarefa no Societário.`)
+        loja.toast(`Processo aberto com ${plural(itens.length, 'passo', 'passos')} e a tarefa no Societário.`)
         onFechar()
       }}
     >
@@ -410,8 +409,8 @@ export function GavetaAbrirProcesso({ cliente, onFechar }: { cliente: Cliente; o
       <div className="bg-sunken rounded-md p-3 text-sm">
         <p className="mb-1 font-medium">Checklist ({uf})</p>
         <ul className="text-muted-foreground flex flex-col gap-0.5">
-          {itens.map((i) => (
-            <li key={i}>· {i}</li>
+          {itens.map((i, k) => (
+            <li key={`${k}-${i}`}>· {i}</li>
           ))}
         </ul>
       </div>
@@ -449,7 +448,7 @@ export function GavetaProcesso({ processo, cliente, onFechar }: { processo: Proc
       <section className="flex flex-col gap-1.5">
         <h3 className="text-sm font-medium">Checklist</h3>
         {atual.checklist.map((c, k) => (
-          <label key={c.item} className="flex cursor-pointer items-center gap-2 text-sm">
+          <label key={`${k}-${c.item}`} className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={c.feito} onChange={() => marcar(k)} className="accent-foreground size-4" />
             <span className={c.feito ? 'text-muted-foreground line-through' : ''}>{c.item}</span>
           </label>
@@ -553,7 +552,7 @@ export function GavetaFundir({ cliente, onFechar }: { cliente: Cliente; onFechar
           conversas.forEach((c) => repos.conversas.atualizar(c.id, { cliente_id: cliente.id }, { ferramenta: 'cliente.fundir' }))
           loja.documentos.filter((d) => d.clienteId === alvo.id).forEach((d) => loja.ajustarDocumento(d.id, { clienteId: cliente.id }))
           repos.clientes.atualizar(alvo.id, { fundido_em: cliente.id, arquivado_em: new Date().toISOString() }, { ferramenta: 'cliente.fundir', texto: `${usuario.nome} fundiu ${alvo.nome} em ${cliente.nome}` })
-          loja.toast(`${alvo.nome} fundido: ${tarefas.length} tarefas e ${conversas.length} conversas agora em ${cliente.nome}.`)
+          loja.toast(`${alvo.nome} fundido: ${plural(tarefas.length, 'tarefa', 'tarefas')} e ${plural(conversas.length, 'conversa', 'conversas')} agora em ${cliente.nome}.`)
           onFechar()
         } catch (e) {
           loja.toastErro(erroTexto(e))
@@ -563,7 +562,7 @@ export function GavetaFundir({ cliente, onFechar }: { cliente: Cliente; onFechar
       <Campo rotulo="Cadastro duplicado">{(id) => <CampoEscolha id={id} valor={outro} onMudar={setOutro} opcoes={clientes.map((c) => ({ valor: c.id, rotulo: `${c.codigo} - ${c.nome}` }))} />}</Campo>
       {alvo && (
         <p className="text-muted-foreground text-sm">
-          {repos.tarefas.listar((t) => t.cliente_id === alvo.id).length} tarefas e {repos.conversas.listar((c) => c.cliente_id === alvo.id).length} conversas vão para {cliente.nome}.
+          Para {cliente.nome}: {plural(repos.tarefas.listar((t) => t.cliente_id === alvo.id).length, 'tarefa', 'tarefas')} e {plural(repos.conversas.listar((c) => c.cliente_id === alvo.id).length, 'conversa', 'conversas')}.
         </p>
       )}
     </GavetaFormulario>
@@ -596,7 +595,7 @@ export function useGatilhoCertificados(clienteId?: string) {
     const ja = (tela.find((r) => r.id === 's02:gatilho-certificado')?.valor as string[] | undefined) ?? []
     const novos = lista.filter((c) => !ja.includes(c.id) && c.cliente_id !== 'c1')
     if (!novos.length) return
-    repos.telas.lembrar('s02:gatilho-certificado', [...ja, ...novos.map((c) => c.id)])
+    repos.telas.lembrar('s02:gatilho-certificado', [...ja, ...novos.map((c) => c.id)], [])
     for (const c of novos) {
       const nome = banco.ler('cliente').find((x) => x.id === c.cliente_id)?.nome ?? ''
       trabalhar({

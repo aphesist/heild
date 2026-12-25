@@ -5,7 +5,7 @@
 // Configurações, celular e escuro.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s09-arquivos-config.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -68,6 +68,24 @@ const { chromium } = require('playwright')
   const integra = p.locator('[data-conector="integra_contador"]')
   await integra.getByRole('button', { name: 'Testar' }).click()
   ok(await visivel(/Conexão funcionando/, 8000), 'testar conexão mostra as etapas e o resultado (S09-A65)')
+  // Desligar um, desligar outro e desfazer o primeiro: o segundo continua desligado.
+  const desligar = async (id) => {
+    await p.locator(`[data-conector="${id}"]`).getByRole('button', { name: /^Mais ações/ }).click()
+    await p.getByRole('menuitem', { name: 'Desconectar' }).click()
+    await confirmarDialogo('Desconectar')
+    await espera(300)
+  }
+  const doConector = async (id) => /Não conectado/.test(await p.locator(`[data-conector="${id}"]`).textContent())
+  await desligar('integra_contador')
+  const desfazerPrimeiro = await p.getByRole('button', { name: 'Desfazer', exact: true }).last().elementHandle()
+  await desligar('dfe')
+  ok((await doConector('integra_contador')) && (await doConector('dfe')), 'dois conectores desligados')
+  await desfazerPrimeiro.dispatchEvent('click')
+  await espera(400)
+  ok(!(await doConector('integra_contador')) && (await doConector('dfe')), 'desfazer o primeiro não religa o segundo')
+  await p.getByRole('button', { name: 'Desfazer', exact: true }).last().dispatchEvent('click')
+  await espera(400)
+  ok(!(await doConector('dfe')), 'e o segundo também se desfaz')
   const pref = p.locator('[data-conector="prefeitura_sp"]')
   ok((await pref.textContent()).includes('Erro de credencial'), 'Prefeitura de SP começa com erro de credencial')
   await pref.getByRole('button', { name: 'Reconectar' }).click()
@@ -196,7 +214,7 @@ const { chromium } = require('playwright')
   await ir('#/inicio/time?integrante=i-geral')
   await shot('cartao-importacao')
   await p.getByRole('button', { name: /^Aprovar os/ }).last().click({ timeout: 8000 })
-  ok(await visivel(/cliente\(s\) importado\(s\)/, 5000), 'aprovar o cartão grava os clientes importados')
+  ok(await visivel(/clientes? importados?/, 5000), 'aprovar o cartão grava os clientes importados')
 
   // 7. Usuários: convite com modelo e cancelamento com desfazer
   await ir('#/config/usuarios')
@@ -210,6 +228,8 @@ const { chromium } = require('playwright')
   await p.locator('[data-convite="paula@contabilandrade.com.br"]').getByRole('button', { name: 'Cancelar' }).click()
   await confirmarDialogo('Cancelar convite')
   ok(!(await p.locator('[data-convite="paula@contabilandrade.com.br"]').count()), 'cancelar convite (S09-A30)')
+  // Outro aviso pode ter chegado por cima: o mouse na pilha abre todos, como a pessoa faz.
+  await p.locator('[data-pilha-avisos]').hover()
   await p.getByRole('button', { name: 'Desfazer' }).first().click()
   await espera(400)
   ok(await p.locator('[data-convite="paula@contabilandrade.com.br"]').count(), 'desfazer volta o convite')

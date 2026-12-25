@@ -1,7 +1,7 @@
 // Teste de ponta a ponta da S03 (Painel B: Fiscal, Contábil, Consultoria).
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s03-painel-b.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -111,11 +111,14 @@ const { chromium } = require('playwright')
   await ir('#/painel/fiscal?cliente=c-s03-mei')
   ok(await widget('MEI').count(), 'Fiscal (MEI): DAS-MEI e limite')
 
-  // 3. Carteira fiscal: lote
+  // 3. Carteira fiscal: lote. Só entra quem tem a conferência aprovada, como no botão do cliente (o Café Central nasce conferido).
   await ir('#/painel/fiscal?cliente=todos')
   const cart = widget('Visão do integrante')
   ok((await cart.innerText()).includes('PGDAS-D de outubro'), 'Carteira: visão do integrante com prontos e de fora')
   ok(await cart.getByRole('button', { name: /Transmitir em lote/ }).count(), 'S03-A07: transmitir em lote (Administrador)')
+  // Só quem está pronto entra: quem tem pré-requisito ou está parado (c2 e c3) fica de fora, com o porquê.
+  const textoLote = await cart.innerText()
+  ok(/2 de fora/.test(textoLote) && /aguardando 3 notas sem XML/.test(textoLote) && /receita R\$ 3\.120,00 abaixo das notas/.test(textoLote), 'S03-A07: cliente parado fica fora do lote e a tabela diz por quê')
 
   // 4. Contábil com cliente
   await ir('#/painel/contabil?cliente=c1')
@@ -220,7 +223,8 @@ const { chromium } = require('playwright')
   await p.setViewportSize({ width: 1440, height: 900 })
 
   // 8. Permissão: Gestor sem gestão no Fiscal não vê o lote
-  const p2 = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  // No mesmo banco, com um cliente pronto: o botão some por falta de permissão, e não por falta de quem transmitir.
+  const p2 = await ctx.newPage()
   await p2.goto(base)
   await p2.waitForFunction(() => document.body && !document.body.innerText.includes('Abrindo o escritório'), null, { timeout: 45000 })
   await p2.waitForTimeout(700)
@@ -236,7 +240,7 @@ const { chromium } = require('playwright')
   await p2.waitForTimeout(1800)
   const visaoJoao = p2.locator('article[aria-label^="Visão do integrante"]').first()
   await visaoJoao.waitFor({ timeout: 15000 }).catch(() => {})
-  ok((await visaoJoao.count()) && !(await visaoJoao.getByRole('button', { name: /Transmitir em lote/ }).count()), 'Permissão: sem gestão no Fiscal, o lote some')
+  ok(/1 cliente pronto/.test(await visaoJoao.innerText().catch(() => '')) && !(await visaoJoao.getByRole('button', { name: /Transmitir em lote/ }).count()), 'Permissão: sem gestão no Fiscal, o lote some')
   await p2.goto(base + '#/painel/contabil?cliente=c1')
   await p2.locator('article[aria-label^="Distribuição de lucros"]').first().waitFor({ timeout: 15000 }).catch(() => {})
   ok(await p2.locator('article[aria-label^="Distribuição de lucros"]').count(), 'Gestor do Contábil vê a aba Contábil com os blocos')

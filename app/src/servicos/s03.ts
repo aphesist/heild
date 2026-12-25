@@ -1,6 +1,8 @@
 // S03: serviços externos do Fiscal e do Contábil que ainda não tinham interface (demonstração).
+import { centavos } from '@/lib/numeros'
 import { brl, ficticio, simular } from './simular'
 import type { Resultado } from './tipos'
+import { plural } from '@/lib/plural'
 
 /** EFD-Reinf (API-09): envio do evento de fechamento e consulta do protocolo. */
 export interface ServicoReinf {
@@ -50,7 +52,7 @@ export const sicalcDemonstracao: ServicoSicalc = {
         juros,
         total: Math.round((g.valor + multa + juros) * 100) / 100,
         codigo_barras: ficticio.chave44().slice(0, 48),
-        memoria: [`Multa de mora: 0,33% ao dia por ${dias} dias, limitada a 20% = ${brl(multa)}`, `Juros: Selic acumulada + 1% no mês do pagamento = ${brl(juros)}`, `Novo vencimento: ${g.novoVencimento.split('-').reverse().join('/')}`],
+        memoria: [`Multa de mora: 0,33% ao dia por ${plural(dias, 'dia', 'dias')}, limitada a 20% = ${brl(multa)}`, `Juros: Selic acumulada + 1% no mês do pagamento = ${brl(juros)}`, `Novo vencimento: ${g.novoVencimento.split('-').reverse().join('/')}`],
       }
     }),
 }
@@ -60,7 +62,7 @@ export const calculadoraReformaDemonstracao: ServicoCalculadoraReforma = {
     simular('Calculadora de Tributos RFB', () => {
       const cbs = c.ano <= 2026 ? 0.009 : 0.088
       const ibs = c.ano < 2029 ? 0.001 : c.ano >= 2033 ? 0.177 : 0.177 * ((c.ano - 2028) / 10)
-      return { cbs: Math.round(c.receitaAnual * cbs), ibs: Math.round(c.receitaAnual * ibs), is: 0, total: Math.round(c.receitaAnual * (cbs + ibs)) }
+      return { cbs: centavos(c.receitaAnual * cbs), ibs: centavos(c.receitaAnual * ibs), is: 0, total: centavos(c.receitaAnual * (cbs + ibs)) }
     }),
 }
 

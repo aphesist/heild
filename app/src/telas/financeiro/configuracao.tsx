@@ -5,7 +5,7 @@ import { Propriedade } from '@/components/compostos/blocos'
 import { EstadoErro, SeloDemonstracao, useAcao, useConfirmar, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
 import { agoraDemo } from '@/dados/timesheet-tempo'
 import { cn } from '@/lib/utils'
 import { banco as bancoDeDados } from '@/nucleo/banco'
@@ -15,6 +15,8 @@ import { servicos } from '@/servicos'
 import { Falta } from './comum'
 import { useFin } from './dados'
 import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMeio, rotuloSituacao, servicos as tabServicos } from './dominio'
+import { plural } from '@/lib/plural'
+import { dinheiro, paraPlanilha, porcento } from '@/lib/numeros'
 
 /*
  * S07-T08 · Financeiro › Configurar (só Administrador): provedor de cobrança,
@@ -25,8 +27,7 @@ import { dataCurta, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloDia, rotuloMei
  */
 
 type Fechar = { onFechar: () => void }
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0
+const brl = (v: number) => dinheiro(v)
 
 function usePolitica() {
   const fin = useFin()
@@ -93,7 +94,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
         <>
           {politica && politica.provedor.nome !== 'a escolher' && (
             <p className="bg-sunken/60 rounded-lg px-3 py-2 text-sm">
-              Hoje: <strong className="font-medium">{politica.provedor.nome}</strong> · {politica.provedor.convenio} · {politica.provedor.autorizacoes_pix} autorizações de Pix Automático
+              Hoje: <strong className="font-medium">{politica.provedor.nome}</strong> · {politica.provedor.convenio} · {plural(politica.provedor.autorizacoes_pix, 'autorização', 'autorizações')} de Pix Automático
             </p>
           )}
           <Campo rotulo="Como cobrar">
@@ -125,7 +126,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
             <Interruptor
               ligado={migrar}
               onMudar={setMigrar}
-              rotulo={`Levar as ${politica.provedor.autorizacoes_pix} autorizações de Pix Automático`}
+              rotulo={`Levar ${plural(politica.provedor.autorizacoes_pix, 'autorização', 'autorizações')} de Pix Automático`}
               detalhe="Os títulos em aberto continuam no provedor atual até a baixa; os novos saem pelo novo. Quem não puder ser levado recebe um pedido de nova autorização no app."
             />
           )}
@@ -153,7 +154,7 @@ export function ConectarProvedor({ onFechar, troca }: Fechar & { troca?: boolean
           <Campo rotulo="Juros e multa no boleto" ajuda="Vêm da política de inadimplência; mudam lá.">
             {() => (
               <p className="text-sm">
-                {politica.juros_mes.toLocaleString('pt-BR')}% ao mês · multa de {politica.multa.toLocaleString('pt-BR')}%
+                {porcento(politica.juros_mes)} ao mês · multa de {porcento(politica.multa)}
               </p>
             )}
           </Campo>
@@ -242,7 +243,7 @@ const rotuloQuem: Record<PassoRegua['quem'], string> = { sozinho: 'integrante so
 /** S07-A21 · Passo novo da régua de honorários (dias e texto); os que existem se editam no lugar. */
 export function NovoPassoRegua({ onFechar, onSalvar }: Fechar & { onSalvar: (p: PassoRegua) => void }) {
   const [d, setD] = useState<PassoRegua>({ id: `p${Date.now()}`, dias: 15, canal: 'WhatsApp', tom: 'firme', quem: 'gestor', texto: '', ativo: true })
-  const quando = d.dias < 0 ? `${-d.dias} dias antes` : d.dias === 0 ? 'no vencimento' : `${d.dias} dias depois`
+  const quando = d.dias < 0 ? `${plural(-d.dias, 'dia', 'dias')} antes` : d.dias === 0 ? 'no vencimento' : `${plural(d.dias, 'dia', 'dias')} depois`
   return (
     <GavetaFormulario
       aberta
@@ -291,7 +292,7 @@ export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceir
         .map((p) => (
           <li key={p.id} className={cn('flex items-start gap-3 rounded-md px-2 py-1.5 text-sm', !p.ativo && 'text-muted-foreground grayscale')}>
             <span className="bg-sunken w-12 shrink-0 rounded-full py-0.5 text-center text-xs font-medium tabular-nums">
-              <ValorEditavel rotulo="Dias em relação ao vencimento (negativo é antes)" valor={p.dias} config={{ tipo: 'numero', min: -10, max: 60, unidade: 'dias' }} formatar={rotuloDia} desabilitado={!editavel} onMudar={(n) => mudar(p, { dias: n }, `agora em ${rotuloDia(n)}`)} />
+              <ValorEditavel rotulo="Dias em relação ao vencimento (negativo é antes)" valor={p.dias} config={{ tipo: 'numero', min: -10, max: 60, unidade: ['dia', 'dias'] }} formatar={rotuloDia} desabilitado={!editavel} onMudar={(n) => mudar(p, { dias: n }, `agora em ${rotuloDia(n)}`)} />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block">
@@ -310,7 +311,7 @@ export function ListaRegua({ politica, editavel }: { politica: PoliticaFinanceir
             {editavel && (
               <>
                 <Interruptor ocultarRotulo rotulo={`Passo ${rotuloDia(p.dias)} ativo`} ligado={p.ativo} onMudar={(v) => executar(() => mudar(p, { ativo: v }, v ? 'ligado' : 'desligado'))} />
-                <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar o passo ${rotuloDia(p.dias)} da régua`} onClick={() => executar(() => gravarRegua(politica, (r) => r.filter((x) => x.id !== p.id), `Régua: passo ${rotuloDia(p.dias)} retirado`), { sucesso: `Passo ${rotuloDia(p.dias)} tirado da régua`, desfazer: () => gravarRegua(politica, (r) => [...r, p], `Régua: passo ${rotuloDia(p.dias)} devolvido`) })}>
+                <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Tirar o passo ${rotuloDia(p.dias)} da régua`} onClick={() => executar(() => gravarRegua(politica, (r) => r.filter((x) => x.id !== p.id), `Régua: passo ${rotuloDia(p.dias)} retirado`), { sucesso: `Passo ${rotuloDia(p.dias)} tirado da régua`, desfazer: 'financeiro/regua/tirar' })}>
                   <TrashIcon />
                 </Button>
               </>
@@ -335,7 +336,7 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
   const pausa = politica.regua.find((p) => p.tom === 'pausa')
   const gravar = (patch: Partial<PoliticaFinanceira>, resumo: string) => repos.politicasFinanceiras.atualizar(politica.id, patch, { texto: `Política de inadimplência: ${resumo}` })
   const dias = (tom: 'formal' | 'pausa', n: number) => gravarRegua(politica, (r) => r.map((p) => (p.tom === tom ? { ...p, dias: n } : p)), `Política de inadimplência: ${tom === 'formal' ? 'aviso formal' : 'pausa parcial'} em D+${n}`)
-  const pct = (n: number) => `${n.toLocaleString('pt-BR')}%`
+  const pct = (n: number) => porcento(n)
   if (novo)
     return (
       <NovoPassoRegua
@@ -356,22 +357,22 @@ export function PoliticaInadimplencia({ onFechar }: Fechar) {
           </Propriedade>
           {formal && (
             <Propriedade rotulo="Aviso formal">
-              em <ValorEditavel rotulo="Aviso formal em" valor={formal.dias} config={{ tipo: 'numero', min: 15, max: 60, passo: 5, unidade: 'dias' }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('formal', n)} />
+              em <ValorEditavel rotulo="Aviso formal em" valor={formal.dias} config={{ tipo: 'numero', min: 15, max: 60, passo: 5, unidade: ['dia', 'dias'] }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('formal', n)} />
             </Propriedade>
           )}
           {pausa && (
             <Propriedade rotulo="Pausa parcial">
-              em <ValorEditavel rotulo="Pausa parcial em" valor={pausa.dias} config={{ tipo: 'numero', min: 30, max: 90, passo: 5, unidade: 'dias' }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('pausa', n)} />
+              em <ValorEditavel rotulo="Pausa parcial em" valor={pausa.dias} config={{ tipo: 'numero', min: 30, max: 90, passo: 5, unidade: ['dia', 'dias'] }} formatar={rotuloDia} className="tabular-nums" onMudar={(n) => dias('pausa', n)} />
               <span className="text-muted-foreground block text-xs">Reativa sozinha quando o pagamento é confirmado.</span>
             </Propriedade>
           )}
           <Propriedade rotulo={'"Pago" informado'}>
-            pausa a régua por <ValorEditavel rotulo="Pago informado pausa a régua por" valor={politica.prazo_pago_dias} config={{ tipo: 'numero', min: 1, max: 7, unidade: 'dias úteis' }} className="tabular-nums" onMudar={(n) => gravar({ prazo_pago_dias: n }, `"pago" informado pausa a régua por ${n} dias úteis`)} />
+            pausa a régua por <ValorEditavel rotulo="Pago informado pausa a régua por" valor={politica.prazo_pago_dias} config={{ tipo: 'numero', min: 1, max: 7, unidade: ['dia útil', 'dias úteis'] }} className="tabular-nums" onMudar={(n) => gravar({ prazo_pago_dias: n }, `"pago" informado pausa a régua por ${plural(n, 'dia útil', 'dias úteis')}`)} />
             <span className="text-muted-foreground block text-xs">O botão pago do app não baixa: só pausa até o extrato ou o webhook confirmar (09, 5.3).</span>
           </Propriedade>
           <Propriedade rotulo="Acordo">
             desconto até <ValorEditavel rotulo="Desconto máximo no acordo" valor={politica.acordo_desconto_max} config={{ tipo: 'numero', min: 0, max: 30, unidade: '%' }} formatar={pct} className="tabular-nums" onMudar={(n) => gravar({ acordo_desconto_max: n }, `desconto máximo no acordo ${pct(n)}`)} /> em até{' '}
-            <ValorEditavel rotulo="Parcelas no acordo" valor={politica.acordo_parcelas_max} config={{ tipo: 'numero', min: 1, max: 12, unidade: 'parcelas' }} className="tabular-nums" onMudar={(n) => gravar({ acordo_parcelas_max: n }, `acordo em até ${n} parcelas`)} />
+            <ValorEditavel rotulo="Parcelas no acordo" valor={politica.acordo_parcelas_max} config={{ tipo: 'numero', min: 1, max: 12, unidade: ['parcela', 'parcelas'] }} className="tabular-nums" onMudar={(n) => gravar({ acordo_parcelas_max: n }, `acordo em até ${plural(n, 'parcela', 'parcelas')}`)} />
           </Propriedade>
         </dl>
         <section className="flex flex-col gap-2">
@@ -581,7 +582,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
   const fin = useFin()
   const executar = useAcao()
   const confirmar = useConfirmar()
-  const [ed, setEd] = useState<{ atividade_id: string; nome: string; valor: string; unidade: 'ocorrencia' | 'hora' | 'por_empregado'; exige_aceite: boolean } | null>(null)
+  const [ed, setEd] = useState<{ atividade_id: string; nome: string; valor: number | null; unidade: 'ocorrencia' | 'hora' | 'por_empregado'; exige_aceite: boolean } | null>(null)
   const unidade = { ocorrencia: 'por vez', hora: 'por hora', por_empregado: 'por empregado' }
   const opcoesUnidade = (Object.keys(unidade) as (keyof typeof unidade)[]).map((x) => ({ valor: x, rotulo: unidade[x] }))
   const opcoesAceite = [
@@ -616,8 +617,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
                 aria-label={`Excluir ${t.nome}`}
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Excluir ${t.nome} da tabela?`, descricao: 'Os avulsos já propostos não mudam.', acao: 'Excluir', perigo: true }))) return
-                  const antes = executar(() => repos.tabelaAvulsos.excluir(t.id))
-                  if (antes) executar(() => undefined, { sucesso: 'Preço excluído.', desfazer: () => repos.tabelaAvulsos.reverter(antes) })
+                  executar(() => repos.tabelaAvulsos.excluir(t.id), { sucesso: 'Preço excluído.', desfazer: 'financeiro/preco/excluir' })
                 }}
               >
                 <TrashIcon />
@@ -625,7 +625,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
             </li>
           ))}
         </ul>
-      <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => setEd({ atividade_id: '', nome: '', valor: '', unidade: 'ocorrencia', exige_aceite: true })}>
+      <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => setEd({ atividade_id: '', nome: '', valor: null, unidade: 'ocorrencia', exige_aceite: true })}>
         <PlusIcon /> Preço
       </Button>
       {ed && (
@@ -635,7 +635,7 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
             <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={ed.nome} onMudar={(v) => setEd({ ...ed, nome: v })} />}</Campo>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Campo rotulo="Preço (R$)">{(id) => <CampoTexto id={id} valor={ed.valor} onMudar={(v) => setEd({ ...ed, valor: v })} />}</Campo>
+            <Campo rotulo="Preço (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" nome="Preço" valor={ed.valor} onMudar={(v) => setEd({ ...ed, valor: v })} />}</Campo>
             <Campo rotulo="Unidade">{(id) => <CampoEscolha id={id} valor={ed.unidade} onMudar={(v) => setEd({ ...ed, unidade: v })} opcoes={opcoesUnidade} />}</Campo>
           </div>
           <Interruptor ligado={ed.exige_aceite} onMudar={(v) => setEd({ ...ed, exige_aceite: v })} rotulo="Exige aceite do cliente" />
@@ -643,9 +643,10 @@ export function TabelaAvulsos({ onFechar }: Fechar) {
             <Button
               type="button"
               className="rounded-full"
-              disabled={!ed.nome.trim() || numero(ed.valor) <= 0 || !ed.atividade_id.trim()}
+              disabled={!ed.nome.trim() || !ed.valor || !ed.atividade_id.trim()}
               onClick={() => {
-                const dados = { atividade_id: ed.atividade_id, nome: ed.nome.trim(), valor_padrao: numero(ed.valor), unidade: ed.unidade, exige_aceite: ed.exige_aceite, ativo: true }
+                if (!ed.valor) return
+                const dados = { atividade_id: ed.atividade_id, nome: ed.nome.trim(), valor_padrao: ed.valor, unidade: ed.unidade, exige_aceite: ed.exige_aceite, ativo: true }
                 const ok = executar(() => repos.tabelaAvulsos.criar(dados), { sucesso: 'Preço na tabela de avulsos.' })
                 if (ok) setEd(null)
               }}
@@ -697,11 +698,11 @@ export function ImportarFinanceiro({ onFechar }: Fechar) {
         repos.contratosHonorarios.criar({ cliente_id: p.cliente.id, numero: `CT-${p.cliente.codigo}`, versao: 1, vigente_de: virada, situacao: 'ativo', dia_vencimento: p.dia, meio_pagamento: 'boleto', indice: 'IPCA', data_base: Number(virada.slice(5, 7)), politica_13o: 'dezembro', retencoes: [], centro_custo_id: 'cc-contabil', extras: { importado_de: origem } }, { texto: `Contrato de ${p.cliente.nome} importado de ${origem}` }),
       )
       if (!c) continue
-      executar(() => repos.itensContrato.criar({ contrato_id: c.id, servico: 'contabil', descricao: p.cliente.tipo === 'pf' ? 'IRPF e carnê-leão' : 'Contabilidade, fiscal e folha', setor_id: tabServicos.contabil.setor, valor: p.valor, tipo_cobranca: 'fixo', vigente_de: virada }))
-      n++
+      if (executar(() => repos.itensContrato.criar({ contrato_id: c.id, servico: 'contabil', descricao: p.cliente.tipo === 'pf' ? 'IRPF e carnê-leão' : 'Contabilidade, fiscal e folha', setor_id: tabServicos.contabil.setor, valor: p.valor, tipo_cobranca: 'fixo', vigente_de: virada }))) n++
     }
-    if (fin.politica) executar(() => repos.politicasFinanceiras.atualizar(fin.politica!.id, { importacao: { origem, virada, paridade: n ? `${n} contratos importados; em aberto na origem = aqui` : 'sem diferença', concluida: true } }, { texto: `Financeiro trazido de ${origem}: virada em ${rotuloCompetencia(virada)}` }))
-    loja.toast(n ? `${n} contratos trazidos de ${origem}. As cobranças saem daqui a partir de ${rotuloCompetencia(virada)}.` : `Paridade com ${origem} conferida. Virada agendada para ${rotuloCompetencia(virada)}.`, { modulo: 'financeiro', aba: 'contratos' }, 'Ver contratos')
+    const agendou = !fin.politica || executar(() => repos.politicasFinanceiras.atualizar(fin.politica!.id, { importacao: { origem, virada, paridade: n ? `${plural(n, 'contrato importado', 'contratos importados')}; em aberto na origem = aqui` : 'sem diferença', concluida: true } }, { texto: `Financeiro trazido de ${origem}: virada em ${rotuloCompetencia(virada)}` }))
+    if (!agendou && !n) return
+    loja.toast(n ? `${plural(n, 'contrato trazido', 'contratos trazidos')} de ${origem}. As cobranças saem daqui a partir de ${rotuloCompetencia(virada)}.` : `Paridade com ${origem} conferida. Virada agendada para ${rotuloCompetencia(virada)}.`, { modulo: 'financeiro', aba: 'contratos' }, 'Ver contratos')
     onFechar()
   }
   return (
@@ -745,7 +746,7 @@ export function ImportarFinanceiro({ onFechar }: Fechar) {
       {passo === 2 && (
         <ul className="flex flex-col gap-2 text-sm">
           <li className="flex items-center gap-2">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> {fin.clientes.length} clientes casados pelo CNPJ ou CPF
+            <CheckCircleIcon className="text-success size-4" weight="fill" /> {plural(fin.clientes.length, 'cliente casado', 'clientes casados')} pelo CNPJ ou CPF
           </li>
           {propostos.length ? (
             propostos.map((p) => (
@@ -782,10 +783,10 @@ export function ExportarFin({ onFechar, inicial = 'contratos' }: Fechar & { inic
   const [formato, setFormato] = useState<'csv' | 'pdf'>('csv')
   const [pronto, setPronto] = useState<string | null>(null)
   const tabela = (): string[][] => {
-    if (o === 'faturas') return [['Fatura', 'Cliente', 'Competência', 'Valor', 'Vencimento', 'Situação', 'Meio'], ...fin.cobrancas.map((c) => [c.numero, fin.nomeCliente(c.cliente_id), rotuloCompetencia(c.competencia), c.valor.toFixed(2).replace('.', ','), dataCurta(c.vencimento), rotuloSituacao[fin.situacao(c)], rotuloMeio[c.meio]])]
-    if (o === 'pagar') return [['Fornecedor', 'Categoria', 'Valor', 'Vencimento', 'Situação', 'Aprovado por'], ...fin.contasPagar.map((c) => [c.fornecedor, c.categoria, c.valor.toFixed(2).replace('.', ','), dataCurta(c.vencimento), c.situacao, c.aprovador_nome ?? ''])]
-    if (o === 'extrato') return [['Data', 'Conta', 'Descrição', 'Valor', 'Categoria', 'Situação'], ...fin.lancamentos.map((l) => [dataCurta(l.data), fin.contasBancarias.find((c) => c.id === l.conta_id)?.nome ?? '', l.descricao_extrato, l.valor.toFixed(2).replace('.', ','), l.categoria ?? l.sugestao ?? '', l.situacao])]
-    return [['Contrato', 'Cliente', 'Versão', 'Desde', 'Itens', 'Total', 'Vencimento', 'Meio', 'Índice'], ...fin.contratos.map((c) => [c.numero, c.cliente, String(c.versao), rotuloCompetencia(c.vigente_de), c.itens.map((i) => `${i.descricao} ${i.valor}`).join(' | '), c.total.toFixed(2).replace('.', ','), `dia ${c.dia_vencimento}`, rotuloMeio[c.meio_pagamento], c.indice])]
+    if (o === 'faturas') return [['Fatura', 'Cliente', 'Competência', 'Valor', 'Vencimento', 'Situação', 'Meio'], ...fin.cobrancas.map((c) => [c.numero, fin.nomeCliente(c.cliente_id), rotuloCompetencia(c.competencia), paraPlanilha(c.valor), dataCurta(c.vencimento), rotuloSituacao[fin.situacao(c)], rotuloMeio[c.meio]])]
+    if (o === 'pagar') return [['Fornecedor', 'Categoria', 'Valor', 'Vencimento', 'Situação', 'Aprovado por'], ...fin.contasPagar.map((c) => [c.fornecedor, c.categoria, paraPlanilha(c.valor), dataCurta(c.vencimento), c.situacao, c.aprovador_nome ?? ''])]
+    if (o === 'extrato') return [['Data', 'Conta', 'Descrição', 'Valor', 'Categoria', 'Situação'], ...fin.lancamentos.map((l) => [dataCurta(l.data), fin.contasBancarias.find((c) => c.id === l.conta_id)?.nome ?? '', l.descricao_extrato, paraPlanilha(l.valor), l.categoria ?? l.sugestao ?? '', l.situacao])]
+    return [['Contrato', 'Cliente', 'Versão', 'Desde', 'Itens', 'Total', 'Vencimento', 'Meio', 'Índice'], ...fin.contratos.map((c) => [c.numero, c.cliente, String(c.versao), rotuloCompetencia(c.vigente_de), c.itens.map((i) => `${i.descricao} ${i.valor}`).join(' | '), paraPlanilha(c.total), `dia ${c.dia_vencimento}`, rotuloMeio[c.meio_pagamento], c.indice])]
   }
   const gerar = () => {
     const linhas = tabela()
@@ -806,7 +807,7 @@ export function ExportarFin({ onFechar, inicial = 'contratos' }: Fechar & { inic
         w.print()
       }
     }
-    setPronto(`${nome} · ${linhas.length - 1} linhas`)
+    setPronto(`${nome} · ${plural(linhas.length - 1, 'linha', 'linhas')}`)
   }
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Exportar" descricao="Sai o que está no banco agora, com o mesmo filtro de permissão da tela." acao={pronto ? 'Fechar' : 'Gerar arquivo'} onAcao={() => (pronto ? onFechar() : gerar())}>

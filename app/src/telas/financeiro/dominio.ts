@@ -1,3 +1,4 @@
+import { centavos } from '@/lib/numeros'
 import type { Cobranca, ContratoHonorarios, ItemContrato, LinhaCobranca, PoliticaFinanceira, ServicoContrato } from '@/nucleo/modelo/financeiro'
 
 /*
@@ -132,4 +133,4 @@ export function etapaDaRegua(c: Cobranca, p: PoliticaFinanceira, hoje = HOJE) {
 }
 export const rotuloDia = (d: number) => (d === 0 ? 'D0' : d > 0 ? `D+${d}` : `D${d}`)
 
-export const centavos = (v: number) => Math.round(v * 100) / 100
+export { centavos }

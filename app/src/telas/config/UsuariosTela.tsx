@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowCounterClockwiseIcon, EyeIcon, KeyIcon, ShieldCheckIcon, UserPlusIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useEscritorioCfg } from '@/ambiente/configuracoes'
@@ -19,13 +20,14 @@ import { cn } from '@/lib/utils'
 import type { Convite } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
-import { cancelarContaPendente, codigoVigente, criarContaComCodigo, ehConviteDeCodigo, estadoDoCodigo, exigeSegundoFator, extrasDaConta, gerarCodigoAcesso, reativarConta, revogarCodigoAcesso, type CodigoGerado } from '@/nucleo/repositorios/equipe'
+import { cancelarContaPendente, conferirVoltaDoCodigo, codigoVigente, criarContaComCodigo, ehConviteDeCodigo, estadoDoCodigo, exigeSegundoFator, extrasDaConta, gerarCodigoAcesso, reativarConta, revogarCodigoAcesso, type CodigoGerado } from '@/nucleo/repositorios/equipe'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CabecalhoConfig } from './EscritorioTela'
 import { CartaoCodigoAcesso, quandoCompleto, SeloAcesso, venceu, type EstadoAcesso } from './equipe-codigo'
 import { descricaoDoPapel, EditorVinculos, FichaPessoa, nomeSetor, rotuloPapel, textoDosSetores } from './equipe-ficha'
 import { perfilApoio } from './usuarios-s09'
 import { useFimDaEspera } from '@/telas/login/fim-da-espera'
+import { comMilhar, plural } from '@/lib/plural'
 
 const LOTE = 50
 
@@ -46,6 +48,7 @@ export function UsuariosTela() {
   const confirmar = useConfirmar()
   // Convites são a entidade `convite` (01, 2.4): reenviar renova os 7 dias; cancelar exclui (com desfazer).
   const convitesBanco = useTabela('convite')
+  // numero: teto do plano, gravado por nós
   const limite = Number(useTabela('assinatura').find((a) => a.dono_tipo === 'escritorio')?.limites.usuarios ?? 0)
   const convites = convitesBanco.filter((c) => c.tipo === 'usuario_escritorio' && !ehConviteDeCodigo(c) && !c.aceito_em && !c.recusado_em)
   useFimDaEspera(convitesBanco.map((c) => (c.extras as { bloqueado_ate?: string | null } | undefined)?.bloqueado_ate))
@@ -103,9 +106,8 @@ export function UsuariosTela() {
   const cancelarPorCodigo = async (u: UsuarioCfg) => {
     if (!(await confirmar({ titulo: `Cancelar a conta de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta fica desativada.', acao: 'Cancelar conta', perigo: true }))) return
     try {
-      const desfazer = cancelarContaPendente(u.id)
+      loja.fazerComDesfazer('equipe/conta/cancelar', `Conta de ${u.email} cancelada.`, () => cancelarContaPendente(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'desativado') })
       setFicha(null)
-      loja.toastDesfazer(`Conta de ${u.email} cancelada.`, () => tentar(desfazer))
     } catch (e) {
       avisar(e)
     }
@@ -114,8 +116,7 @@ export function UsuariosTela() {
   const revogar = async (u: UsuarioCfg) => {
     if (!(await confirmar({ titulo: `Revogar o código de ${u.email}?`, descricao: 'O código deixa de funcionar na hora. A conta continua aguardando o primeiro acesso, até você gerar outro.', acao: 'Revogar código', perigo: true }))) return
     try {
-      const desfazer = revogarCodigoAcesso(u.id)
-      loja.toastDesfazer(`Código de ${u.email} revogado.`, () => tentar(desfazer))
+      loja.fazerComDesfazer('equipe/codigo/revogar', `Código de ${u.email} revogado.`, () => revogarCodigoAcesso(u.id), { conferir: () => conferirVoltaDoCodigo(u.id, 'convidado') })
     } catch (e) {
       avisar(e)
     }
@@ -139,14 +140,12 @@ export function UsuariosTela() {
   const cancelarConvite = async (c: Convite) => {
     if (!(await confirmar({ titulo: `Cancelar o convite de ${c.destino}?`, descricao: 'O link deixa de funcionar na hora. A conta convidada fica desativada.', acao: 'Cancelar convite', perigo: true }))) return
     try {
-      const antes = repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
-      const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
-      if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })
-      setFicha(null)
-      loja.toastDesfazer(`Convite de ${c.destino} cancelado.`, () => {
-        if (antes) repos.convites.reverter(antes)
-        if (u) salvarContas([{ ...u, situacao: 'convidado' }])
+      loja.fazerComDesfazer('equipe/convite/cancelar', `Convite de ${c.destino} cancelado.`, () => {
+        repos.convites.excluir(c.id, { texto: `Cancelou o convite de ${c.destino}` })
+        const u = usuarios.find((x) => x.email === c.destino && x.situacao === 'convidado')
+        if (u) mudarConta({ ...u, situacao: 'desativado', ultimoAcesso: 'convite cancelado' })
       })
+      setFicha(null)
     } catch (e) {
       avisar(e)
     }
@@ -167,7 +166,7 @@ export function UsuariosTela() {
     if (convite)
       return (
         <div className="bg-raised shadow-contorno flex min-w-0 flex-col gap-2 rounded-lg p-4 text-sm">
-          <p className="text-pretty">Convite por e-mail {venceu(convite.expira_em) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
+          <p className="text-pretty"><SemQuebra>Convite por e-mail</SemQuebra> {venceu(convite.expira_em) ? `venceu em ${quandoCompleto(convite.expira_em)}` : `vale até ${quandoCompleto(convite.expira_em)}`}.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => reenviar(convite)}>
               Reenviar convite
@@ -190,11 +189,11 @@ export function UsuariosTela() {
   }
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Equipe"
-          sub={`${ativos} ${ativos === 1 ? 'ativo' : 'ativos'}${limite ? ` · o plano inclui ${limite}` : ''} · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
+          sub={`${plural(ativos, 'ativo', 'ativos')}${limite ? ` · o plano inclui ${limite}` : ''} · carteira de clientes ${escritorio.carteiraLigada ? 'ligada' : 'desligada'}`}
           acao={
             <div className="flex flex-wrap items-center gap-2">
               {limite > 0 && ativos > limite && <Badge variant="destaque">{ativos - limite} acima do plano</Badge>}
@@ -289,7 +288,7 @@ export function UsuariosTela() {
                   <Pessoa
                     nome={nomeDe(u)}
                     foto={extras(u).foto}
-                    detalhe={[textoDosSetores(u), u.excecoes.length ? `${u.excecoes.length} ${u.excecoes.length === 1 ? 'exceção' : 'exceções'}` : ''].filter(Boolean).join(' · ')}
+                    detalhe={[textoDosSetores(u), u.excecoes.length ? `${plural(u.excecoes.length, 'exceção', 'exceções')}` : ''].filter(Boolean).join(' · ')}
                     quando={u.ultimoAcesso}
                     onAbrir={() => setFicha(u.id)}
                     selos={
@@ -320,7 +319,7 @@ export function UsuariosTela() {
           </ul>
           {pessoas.length > teto && (
             <Button data-leitura-livre size="sm" variant="ghost" className="self-start rounded-full" onClick={() => setTeto((t) => t + LOTE)}>
-              Mostrar mais ({(pessoas.length - teto).toLocaleString('pt-BR')})
+              Mostrar mais ({comMilhar(pessoas.length - teto)})
             </Button>
           )}
         </Caixa>

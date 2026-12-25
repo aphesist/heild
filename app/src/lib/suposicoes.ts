@@ -6,6 +6,7 @@
  * abrir o seletor dali. O serviço simulado de IA pode completar depois
  * (origem `ia`); a regra vem primeiro e nunca espera rede.
  */
+import { acharValor } from '@/lib/numeros'
 import { localizarCnpjs, mesmoCnpj } from '@/nucleo/cnpj'
 
 export type CampoSuposicao = 'cliente' | 'competencia' | 'setor' | 'valor' | 'prazo'
@@ -81,11 +82,8 @@ export function suporDoTexto(texto: string, ctx: ContextoSuposicoes): Suposicao[
   }
 
   // Valor: R$ 1.234,56 ou 1.234,56 reais.
-  const v = texto.match(/R\$\s?([\d.]+(?:,\d{1,2})?)|([\d.]+(?:,\d{1,2})?)\s?reais/i)
-  if (v?.index !== undefined) {
-    const n = Number((v[1] ?? v[2]).replace(/\./g, '').replace(',', '.'))
-    if (!Number.isNaN(n)) saida.push({ campo: 'valor', valor: n, trecho: { ini: v.index, fim: v.index + v[0].length }, origem: 'regra' })
-  }
+  const v = acharValor(texto, true)
+  if (v) saida.push({ campo: 'valor', valor: v.valor, trecho: { ini: v.ini, fim: v.fim }, origem: 'regra' })
 
   // Prazo: "até sexta", "amanhã", "dia 20", "20/11".
   const hoje = new Date(`${ctx.hoje ?? new Date().toISOString().slice(0, 10)}T12:00:00`)

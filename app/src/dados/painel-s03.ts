@@ -1,6 +1,8 @@
 // S03: dados das abas Fiscal, Contábil e Consultoria por cliente (Painel B).
 import type { Cliente } from './tipos'
 import { comCenarioPor } from '@/nucleo/semente/cenario'
+import { plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /**
  * Cada cliente tem os próprios números: os clientes do escritório de exemplo
@@ -42,9 +44,8 @@ export function sorteio(seed: string) {
   }
 }
 
-export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-export const brl0 = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
-export const pct = (v: number, casas = 1) => `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}%`
+export const brl = (v: number) => dinheiro(v)
+export const pct = (v: number, casas = 1) => porcento(v * 100, casas, casas)
 export const ddmm = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '—')
 export const ddmmaaaa = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—')
 export function somarDias(iso: string, dias: number) {
@@ -202,6 +203,8 @@ export interface DeclaracaoS03 {
   prazo: string
   /** Pré-requisitos além da conferência (FIS-004). */
   falta?: string
+  /** O que segura a transmissão agora, como situação ("aguardando 3 notas sem XML"): aparece como "parado: …". */
+  parado?: string
   /** Já transmitida no começo da demonstração. */
   recibo?: string
 }
@@ -311,10 +314,10 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
       aliquota,
       das: Math.round(receitaMes * aliquota.efetiva * 100) / 100,
       segregacao: [
-        { rotulo: p.atividade === 'comercio' ? 'Revenda de mercadorias' : p.atividade === 'industria' ? 'Venda de produção própria' : 'Prestação de serviços', anexo: `Anexo ${anexo}`, receita: receitaMes - parteST, origem: `${s.entre(40, 380)} notas de saída (captura)` },
+        { rotulo: p.atividade === 'comercio' ? 'Revenda de mercadorias' : p.atividade === 'industria' ? 'Venda de produção própria' : 'Prestação de serviços', anexo: `Anexo ${anexo}`, receita: receitaMes - parteST, origem: `${plural(s.entre(40, 380), 'nota', 'notas')} de saída (captura)` },
         ...(parteST ? [{ rotulo: 'Revenda com ICMS-ST', anexo: 'Anexo I (sem ICMS)', receita: parteST, origem: 'CFOP 5405 nas notas' }] : []),
       ],
-      parado: p.id === 'c2' ? 'receita R$ 3.120 abaixo das notas, aguardando o cliente' : p.id === 'c3' ? 'aguardando 3 notas sem XML' : undefined,
+      parado: p.id === 'c2' ? 'receita R$ 3.120,00 abaixo das notas, aguardando o cliente' : p.id === 'c3' ? 'aguardando 3 notas sem XML' : undefined,
     }
   }
   let mei: FiscalS03['mei']
@@ -324,7 +327,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
   }
 
   const declaracoes: DeclaracaoS03[] = []
-  if (simples) declaracoes.push({ id: id('pgdas'), nome: 'PGDAS-D', competencia: COMPETENCIA, valor: simples.das, prazo: '2026-11-20', falta: simples.parado }, { id: id('defis'), nome: 'DEFIS', competencia: '2025', prazo: '2026-03-31', recibo: protocoloDe(`defis${p.id}`) })
+  if (simples) declaracoes.push({ id: id('pgdas'), nome: 'PGDAS-D', competencia: COMPETENCIA, valor: simples.das, prazo: '2026-11-20', parado: simples.parado }, { id: id('defis'), nome: 'DEFIS', competencia: '2025', prazo: '2026-03-31', recibo: protocoloDe(`defis${p.id}`) })
   if (mei) declaracoes.push({ id: id('dasn'), nome: 'DASN-SIMEI', competencia: '2025', prazo: '2026-05-31', recibo: protocoloDe(`dasn${p.id}`) })
   if (p.tipo === 'presumido' || p.tipo === 'real') {
     declaracoes.push({ id: id('dctfweb'), nome: 'DCTFWeb', competencia: COMPETENCIA, valor: Math.round(p.folhaMensal * 0.268), prazo: '2026-11-14', falta: p.id === 'c1' ? undefined : undefined })
@@ -341,7 +344,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
     federais.push(
       { id: id('f1'), grupo: 'DCTFWeb', item: 'Contribuição previdenciária (folha)', apurado: prev, declarado: prev - dif, origem: 'eSocial S-1299 × DCTFWeb' },
       { id: id('f2'), grupo: 'DCTFWeb', item: 'IRRF sobre salários', apurado: Math.round(p.folhaMensal * 0.071), declarado: Math.round(p.folhaMensal * 0.071), origem: 'eSocial S-5002' },
-      { id: id('f3'), grupo: 'Reinf', item: 'R-2010 · retenção INSS de serviços tomados', apurado: Math.round(rec * 0.004), declarado: Math.round(rec * 0.004), origem: `${s.entre(3, 30)} NFS-e tomadas` },
+      { id: id('f3'), grupo: 'Reinf', item: 'R-2010 · retenção INSS de serviços tomados', apurado: Math.round(rec * 0.004), declarado: Math.round(rec * 0.004), origem: plural(s.entre(3, 30), 'NFS-e tomada', 'NFS-e tomadas') },
       { id: id('f4'), grupo: 'Reinf', item: 'R-4020 · IR/CSRF retidos na fonte', apurado: Math.round(rec * 0.0115), declarado: Math.round(rec * 0.0115) - (p.id === 'c5' ? 3_820 : 0), origem: 'notas recebidas com retenção' },
       { id: id('f5'), grupo: 'Federais', item: p.tipo === 'real' ? 'PIS/COFINS não cumulativo' : 'PIS/COFINS cumulativo', apurado: Math.round(rec * (p.tipo === 'real' ? 0.0925 * 0.42 : 0.0365)), declarado: Math.round(rec * (p.tipo === 'real' ? 0.0925 * 0.42 : 0.0365)), origem: 'notas de entrada e saída' },
       { id: id('f6'), grupo: 'Estaduais', item: `ICMS ${p.uf}${p.uf === 'SP' ? ' (GIA)' : ''}`, apurado: p.atividade === 'saude' ? 0 : Math.round(rec * 0.031), declarado: p.atividade === 'saude' ? 0 : Math.round(rec * 0.031), origem: 'EFD ICMS/IPI' },
@@ -462,7 +465,7 @@ function fiscalS03Base(p: PerfilS03): FiscalS03 {
     resumoMes:
       p.tipo === 'pf'
         ? `Oi! Resumo de outubro: carnê-leão de ${brl(guias[0]?.valor ?? 0)} vence em 30/11 e a 7ª quota do IRPF em 28/11. Os recibos de outubro já estão aqui.`
-        : `Oi! Resumo fiscal de outubro de ${p.nome}: receita de ${brl0(rec)}, ${guias.filter((x) => x.competencia === COMPETENCIA && x.valor > 0).length} guias geradas que somam ${brl(guias.filter((x) => x.competencia === COMPETENCIA).reduce((t, x) => t + x.valor, 0))}. ${certidoes.some((c) => c.dias < 0) ? 'Há uma certidão positiva: estamos cuidando.' : 'Certidões em dia.'}`,
+        : `Oi! Resumo fiscal de outubro de ${p.nome}: receita de ${brl(rec)}, ${plural(guias.filter((x) => x.competencia === COMPETENCIA && x.valor > 0).length, 'guia gerada, que soma', 'guias geradas, que somam')} ${brl(guias.filter((x) => x.competencia === COMPETENCIA).reduce((t, x) => t + x.valor, 0))}. ${certidoes.some((c) => c.dias < 0) ? 'Há uma certidão positiva: estamos cuidando.' : 'Certidões em dia.'}`,
     trimestresReinf,
     pf,
     creditos,
@@ -558,18 +561,18 @@ function contabilS03Base(p: PerfilS03): ContabilS03 {
       origem: i === 0 && !['Nubank', 'Inter', 'C6'].includes(b) ? 'Open Finance' : s.um(['OFX', 'PDF', 'CSV', 'planilha'] as ContaEsperada['origem'][]),
       chegou: !faltando,
       buracos: !faltando && p.id === 'c3' && i === 0 ? ['12/10 a 14/10'] : [],
-      quando: faltando ? `cobrado ${p.id === 'c1' ? 2 : 1} ${p.id === 'c1' ? 'vezes' : 'vez'} · há ${p.id === 'c1' ? 6 : s.entre(2, 9)} dias` : `${i === 0 ? 'Open Finance' : 'app'} · ${ddmm(somarDias('2026-11-01', i + 1))}`,
+      quando: faltando ? `cobrado ${p.id === 'c1' ? 2 : 1} ${p.id === 'c1' ? 'vezes' : 'vez'} · há ${plural(p.id === 'c1' ? 6 : s.entre(2, 9), 'dia', 'dias')}` : `${i === 0 ? 'Open Finance' : 'app'} · ${ddmm(somarDias('2026-11-01', i + 1))}`,
     }
   })
   const deveChegar = [
-    { id: id('d1'), item: p.tipo === 'pf' ? 'Recibos de aluguel e serviços' : 'Notas de entrada e saída', chegou: true, quando: p.tipo === 'pf' ? 'app · 03/11' : `captura · ${s.entre(30, 600)} XMLs` },
+    { id: id('d1'), item: p.tipo === 'pf' ? 'Recibos de aluguel e serviços' : 'Notas de entrada e saída', chegou: true, quando: p.tipo === 'pf' ? 'app · 03/11' : `captura · ${plural(s.entre(30, 600), 'XML', 'XMLs')}` },
     ...(p.empregados > 0 && p.tipo !== 'pf' ? [{ id: id('d2'), item: 'Folha de outubro', chegou: true, quando: 'DP · 05/11' }] : []),
     ...(p.tipo !== 'pf' && p.tipo !== 'mei' ? [{ id: id('d3'), item: p.id === 'c1' ? 'Comprovantes de despesas da diretoria' : 'Comprovantes de despesas sem nota', chegou: p.id !== 'c1' && s.chance(0.6), quando: 'cobrado 1 vez · há 3 dias' }] : []),
     ...(p.atividade === 'comercio' || p.atividade === 'industria' ? [{ id: id('d4'), item: 'Relatório de vendas no cartão (adquirente)', chegou: s.chance(0.7), quando: 'e-mail · 04/11' }] : []),
   ]
   const triagem: DocTriagem[] = [
     { id: id('tr1'), nome: `extrato_${p.bancos[0]?.toLowerCase().replace(/ /g, '')}_out26.pdf`, canal: 'WhatsApp', cliente: p.nome, competencia: COMPETENCIA, regra: 'nome do arquivo', confianca: 0.97, situacao: 'ok', detalhe: '“out26” no nome' },
-    { id: id('tr2'), nome: 'comprovantes.zip', canal: 'e-mail', cliente: p.nome, competencia: COMPETENCIA, regra: 'conteúdo', confianca: 0.88, situacao: 'zip aberto', detalhe: `${s.entre(4, 12)} arquivos dentro, um por despesa (D-04)` },
+    { id: id('tr2'), nome: 'comprovantes.zip', canal: 'e-mail', cliente: p.nome, competencia: COMPETENCIA, regra: 'conteúdo', confianca: 0.88, situacao: 'zip aberto', detalhe: `${plural(s.entre(4, 12), 'arquivo', 'arquivos')} dentro, um por despesa (D-04)` },
     { id: id('tr3'), nome: 'nota_servico.pdf', canal: 'app', cliente: p.nome, competencia: '07/2026', regra: 'conteúdo', confianca: 0.74, situacao: 'conferir', detalhe: 'data de emissão de mais de 3 meses: vai para “conferir”' },
     { id: id('tr4'), nome: 'boleto_aluguel_dez.pdf', canal: 'WhatsApp', cliente: p.nome, competencia: '12/2026', regra: 'conteúdo', confianca: 0.81, situacao: 'mês futuro', detalhe: 'vencimento em dezembro: não conta para outubro' },
     { id: id('tr5'), nome: `Docs/${p.nome.split(' ')[0]}/2026-10/folha.pdf`, canal: 'nuvem', cliente: p.nome, competencia: COMPETENCIA, regra: 'pasta', confianca: 0.93, situacao: 'ok', detalhe: 'pasta “2026-10”' },
@@ -602,6 +605,7 @@ function contabilS03Base(p: PerfilS03): ContabilS03 {
         const grande = p.id === 'c1' && i === 0 ? 80_000 : p.id === 'c5' ? s.entre(55, 140) * 1000 : rec > 600_000 ? s.entre(20, 70) * 1000 : s.entre(2, 15) * 1000
         const dia = String(s.entre(5, 25)).padStart(2, '0')
         saidas.push({ id: id(`sd${i}${m}a`), socio: so.nome, mes, data: `${dia}/${mes.slice(0, 2)}`, valor: grande, favorecido: so.nome, natureza: m === 3 && i === 0 ? 'suspeita' : 'lucro' })
+        // plural: é a chave do registro
         if (so.proLabore) saidas.push({ id: id(`sd${i}${m}p`), socio: so.nome, mes, data: `05/${mes.slice(0, 2)}`, valor: Math.round(so.proLabore * 0.79), favorecido: so.nome, natureza: 'pró-labore' })
         if (m === 1 && i === 0) saidas.push({ id: id(`sd${i}${m}d`), socio: so.nome, mes, data: `28/${mes.slice(0, 2)}`, valor: -s.entre(2, 8) * 1000, favorecido: so.nome, natureza: 'devolução' })
         if (m === 3 && i === p.socios.length - 1) saidas.push({ id: id(`sd${i}${m}s`), socio: so.nome, mes, data: `22/${mes.slice(0, 2)}`, valor: s.entre(3, 12) * 1000, favorecido: `${so.nome.split(' ')[0].toUpperCase()} ${s.um(['ME', 'SERVICOS', 'EIRELI'])}`, natureza: 'suspeita' })
@@ -715,10 +719,10 @@ function consultoriaS03Base(p: PerfilS03): ConsultoriaS03 {
   ]
   const rbt12 = p.receitaMensal * 12
   const vigilancia: ConsultoriaS03['vigilancia'] = [
-    { id: id('v1'), aviso: 'LC 214/2025: CBS de 2027 confirmada', numeros: `carga estimada sobe ${pct(s.entre(4, 16) / 1000)} sobre ${brl0(p.receitaMensal)}/mês`, regra: 'LC 214/2025, arts. 343 a 346', nivel: 'atencao' },
-    ...(p.tipo === 'simples' ? [{ id: id('v2'), aviso: rbt12 > 3_600_000 * 0.8 ? 'Perto do sublimite estadual' : 'Sublimite com folga', numeros: `RBT12 ${brl0(rbt12)} de ${brl0(3_600_000)}`, regra: 'LC 123/2006, art. 19', nivel: (rbt12 > 3_600_000 * 0.8 ? 'atencao' : 'ok') as 'ok' | 'atencao' }] : []),
+    { id: id('v1'), aviso: 'LC 214/2025: CBS de 2027 confirmada', numeros: `carga estimada sobe ${pct(s.entre(4, 16) / 1000)} sobre ${brl(p.receitaMensal)}/mês`, regra: 'LC 214/2025, arts. 343 a 346', nivel: 'atencao' },
+    ...(p.tipo === 'simples' ? [{ id: id('v2'), aviso: rbt12 > 3_600_000 * 0.8 ? 'Perto do sublimite estadual' : 'Sublimite com folga', numeros: `RBT12 ${brl(rbt12)} de ${brl(3_600_000)}`, regra: 'LC 123/2006, art. 19', nivel: (rbt12 > 3_600_000 * 0.8 ? 'atencao' : 'ok') as 'ok' | 'atencao' }] : []),
     ...(p.tipo !== 'pf' && p.tipo !== 'mei' && p.socios.length ? [{ id: id('v3'), aviso: 'Retenção de 10% sobre lucros acima de R$ 50 mil/mês', numeros: p.id === 'c1' || p.id === 'c5' ? 'há sócio recebendo acima de R$ 50 mil no mês' : 'nenhum sócio acima do limite', regra: 'Lei 15.270/2025', nivel: (p.id === 'c1' || p.id === 'c5' ? 'atencao' : 'ok') as 'ok' | 'atencao' }] : []),
-    ...(p.tipo === 'mei' ? [{ id: id('v4'), aviso: 'Limite anual do MEI', numeros: `${brl0(p.receitaMensal * 10.4)} de ${brl0(81_000)} no ano`, regra: 'LC 123/2006, art. 18-A, § 1º', nivel: 'atencao' as const }] : []),
+    ...(p.tipo === 'mei' ? [{ id: id('v4'), aviso: 'Limite anual do MEI', numeros: `${brl(p.receitaMensal * 10.4)} de ${brl(81_000)} no ano`, regra: 'LC 123/2006, art. 18-A, § 1º', nivel: 'atencao' as const }] : []),
   ]
   const segundaOpiniao = p.tipo === 'pf' || p.tipo === 'mei' ? [] : [
     { id: id('so1'), tarefa: p.tipo === 'simples' ? 'FIS-009 · PGDAS-D 10/2026' : 'FIS-019 · DCTFWeb 10/2026', resultado: (p.id === 'c1' ? 'divergência' : 'confere') as 'confere' | 'divergência', nota: p.id === 'c1' ? 'A contribuição declarada difere do eSocial em R$ 1.214,30; a DCTFWeb não deve sair antes do ajuste.' : 'Apuração confere com as notas e a folha.', citacao: p.id === 'c1' ? 'IN RFB 2.005/2021, art. 19' : '—' },

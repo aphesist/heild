@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { SealCheckIcon, UserPlusIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Aviso } from '@/components/kit'
@@ -102,7 +103,7 @@ export function OfertaContato({ pessoa, cliente, onAdicionar, onDispensar }: { p
     <Aviso tom="neutro" icone={<UserPlusIcon className="text-muted-foreground size-4" aria-hidden />} className="[&>span]:basis-full">
       <span className="flex flex-col items-start gap-x-4 gap-y-2 sm:flex-row sm:items-center">
         <span className="min-w-0 wrap-anywhere">
-          {pessoa.nome} não está nos contatos de {cliente}. Sem isso, o próximo e-mail volta a pedir confirmação.
+          {pessoa.nome} não está nos contatos de {cliente}<SemQuebra>. Sem isso, o próximo e-mail volta a pedir confirmação.</SemQuebra>
         </span>
         <span className="flex shrink-0 flex-wrap gap-1.5 sm:ml-auto">
           <Button size="sm" variant="outline" className="rounded-full" onClick={onAdicionar}>

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellIcon, BookOpenTextIcon, BuildingsIcon, CalendarBlankIcon, CaretRightIcon, ChartBarIcon, ChatCircleDotsIcon, ListChecksIcon, PenNibIcon, PlayCircleIcon, SealCheckIcon, SignOutIcon, SparkleIcon, StorefrontIcon, WalletIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -8,6 +9,7 @@ import { bibliotecaPassos } from './dados'
 import { useAssinaturas, usePedidosExtra } from './estado'
 import { Bloco, Chip, Chips, TituloTela } from './pecas'
 import { useServicos } from './servicos'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** "Mais" do menu inferior: o resto do app, só o que o papel vê. */
 export function Mais({ ctx, onSair }: { ctx: Ctx; onSair: () => void }) {
@@ -68,9 +70,9 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
   if (aberto)
     return (
       <div className="flex flex-col gap-3">
-        <TituloTela voltar={() => ctx.ir('passos')}>{aberto.titulo}</TituloTela>
+        <TituloTela voltar={() => ctx.ir('passos')}><SemQuebra>{aberto.titulo}</SemQuebra></TituloTela>
         <p className="text-muted-foreground text-xs">
-          {aberto.assunto} · {aberto.minutos} min · publicado pelo escritório em {aberto.publicadoEm}
+          {aberto.assunto} · {comMilhar(aberto.minutos)} min · publicado pelo escritório em {aberto.publicadoEm}
         </p>
         {aberto.video && (
           <div className="bg-sunken flex items-center gap-2 rounded-lg px-3 py-3 text-sm">
@@ -79,7 +81,7 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
         )}
         <ol className="flex flex-col gap-2.5 text-sm">
           {aberto.passos.map((p, i) => (
-            <li key={p} className="flex gap-2">
+            <li key={`${i}-${p}`} className="flex gap-2">
               <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">{i + 1}</span>
               <span>{p}</span>
             </li>
@@ -109,14 +111,14 @@ export function PassosEscritorio({ ctx }: { ctx: Ctx }) {
         ))}
       </Chips>
       {lista.length === 0 && <EstadoVazio compacto icone={BookOpenTextIcon} titulo="Nenhum passo a passo" />}
-      <Bloco titulo={`${lista.length} ${lista.length === 1 ? 'tutorial' : 'tutoriais'}`}>
+      <Bloco titulo={`${plural(lista.length, 'tutorial', 'tutoriais')}`}>
         {lista.map((p) => (
           <button key={p.id} type="button" onClick={() => ctx.ir('passos', p.id)} className="hover:bg-sunken/50 -mx-1.5 flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm">
             <BookOpenTextIcon className="text-muted-foreground size-5 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="block">{p.titulo}</span>
+              <span className="block"><SemQuebra>{p.titulo}</SemQuebra></span>
               <span className="text-muted-foreground block text-xs">
-                {p.assunto} · {p.minutos} min{p.video ? ' · com vídeo' : ''}
+                {p.assunto} · {comMilhar(p.minutos)} min{p.video ? ' · com vídeo' : ''}
               </span>
             </span>
             <CaretRightIcon className="text-muted-foreground size-4" />

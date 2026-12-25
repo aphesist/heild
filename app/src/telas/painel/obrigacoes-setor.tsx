@@ -3,6 +3,7 @@ import { ArrowRightIcon, CalendarCheckIcon } from '@phosphor-icons/react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EstadoVazio } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
@@ -12,6 +13,7 @@ import { useTabela } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
 import type { CtxAba } from './tipos'
+import { plural, faltam } from '@/lib/plural'
 
 /**
  * Contrato C1 (S02): bloco "Obrigações do setor" (03, ad. 14/11). Cada aba de
@@ -99,14 +101,14 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
             <li key={o.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(o.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-3 rounded-lg py-1.5 text-left">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">
+                  <TextoLinha className="text-sm">
                     {o.nome} {o.competencia && <span className="text-muted-foreground">{o.competencia}</span>}
-                  </span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {clienteId ? '' : `${o.cliente} · `}legal {ddmm(o.legal)} · interno {ddmm(o.interno)}
-                    {dias !== undefined && dias >= 0 && dias <= 7 ? ` · em ${dias} ${dias === 1 ? 'dia' : 'dias'}` : ''}
-                    {o.falta ? ` · falta ${o.falta}` : ''}
-                  </span>
+                  </TextoLinha>
+                  <TextoLinha className="text-muted-foreground text-xs">
+                    {clienteId ? '' : `${o.cliente} · `}{[o.legal && `legal ${ddmm(o.legal)}`, o.interno && `interno ${ddmm(o.interno)}`].filter(Boolean).join(' · ') || 'sem prazo'}
+                    {dias !== undefined && dias >= 0 && dias <= 7 ? ` · ${dias ? `em ${plural(dias, 'dia', 'dias')}` : 'hoje'}` : ''}
+                    {o.falta ? ` · ${faltam(o.falta)}` : ''}
+                  </TextoLinha>
                 </span>
                 <SeloStatusObrigacao status={o.status} />
               </button>
@@ -115,8 +117,8 @@ function ObrigacoesDoSetor({ setor, clienteId, tamanho }: { setor: SetorIntegran
         })}
       </ul>
       <p className="text-muted-foreground mt-auto text-xs">
-        {abertas.length > limite ? `mais ${abertas.length - limite} abertas · ` : ''}
-        {entregues} {entregues === 1 ? 'entregue' : 'entregues'} com recibo
+        {abertas.length > limite ? `mais ${plural(abertas.length - limite, 'aberta', 'abertas')} · ` : ''}
+        {plural(entregues, 'entregue', 'entregues')} com recibo
       </p>
     </div>
   )

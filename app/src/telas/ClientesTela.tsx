@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Caixa, Numero } from '@/components/compostos/blocos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -15,10 +16,12 @@ import { rotuloSituacaoPerfil, useBpo } from './bpo/dados'
 import { FichaEmpresa, NovaEmpresaBpo } from './bpo/FichaEmpresa'
 import { useEfeitosS08a } from './bpo/integrantes-s08a'
 import type { Cliente } from '@/dados/tipos'
+import { semPlural, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 type Pacote = 'contabil' | 'bpo'
 const rotuloPacote: Record<Pacote, string> = { contabil: 'Contabilidade', bpo: 'BPO financeiro' }
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v)
 const soDigitos = (v: string) => v.replace(/\D/g, '')
 
 /**
@@ -70,7 +73,7 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
   const conta = (s: string) => todos.filter((c) => situacaoBpo(c) === s).length
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <header className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-72">
@@ -94,10 +97,10 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
           <>
             <Caixa>
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <Numero valor={todos.length} rotulo="clientes" />
-                <Numero valor={conta('ativo')} rotulo="com o BPO ativo" />
-                <Numero valor={conta('implantacao')} rotulo="em implantação" detalhe="oito passos na ficha BPO" />
-                <Numero valor={todos.reduce((s, c) => s + (loja.fichaDe(c.id)?.contatos.filter((x) => x.app).length ?? 0), 0)} rotulo="pessoas no app" />
+                <Numero valor={todos.length} rotulo={['cliente', 'clientes']} />
+                <Numero valor={conta('ativo')} rotulo={semPlural('com o BPO ativo')} />
+                <Numero valor={conta('implantacao')} rotulo={semPlural('em implantação')} detalhe="oito passos na ficha BPO" />
+                <Numero valor={todos.reduce((s, c) => s + (loja.fichaDe(c.id)?.contatos.filter((x) => x.app).length ?? 0), 0)} rotulo={['pessoa no app', 'pessoas no app']} />
               </div>
             </Caixa>
             <Segmentado
@@ -129,10 +132,10 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                           <span className="block truncate text-sm font-medium">
                             {c.codigo} - {c.nome}
                           </span>
-                          <span className="text-muted-foreground block truncate text-xs">
+                          <TextoLinha className="text-muted-foreground text-xs">
                             {c.documento} · {c.regime}
                             {resp && ` · ${resp}`}
-                          </span>
+                          </TextoLinha>
                         </span>
                         <span className="flex flex-wrap gap-1.5">
                           {pacotesDe(c).map((p) => (
@@ -144,7 +147,7 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                           {sit === 'sem_bpo' && e?.perfil.situacao === 'encerrado' && <Badge variant="secondary">BPO encerrado</Badge>}
                         </span>
                         <span className="text-muted-foreground w-40 text-xs">
-                          {ficha?.contatos.length ?? 0} contato{(ficha?.contatos.length ?? 0) === 1 ? '' : 's'} · {ficha?.contatos.filter((x) => x.app).length ?? 0} no app
+                          {plural(ficha?.contatos.length ?? 0, 'contato', 'contatos')} · {ficha?.contatos.filter((x) => x.app).length ?? 0} no app
                           {e && sit !== 'sem_bpo' && <span className="block">ERP: {e.erp.provedor}</span>}
                         </span>
                         <span className="flex flex-wrap gap-1">
@@ -196,15 +199,15 @@ export function ClientesTela({ aba, clientes }: { aba: string; clientes: Cliente
                     <li key={`${c.id}-${p.nome}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm sm:px-5">
                       <span className="min-w-0 flex-1 basis-56">
                         <span className="block truncate">{p.nome}</span>
-                        <span className="text-muted-foreground block truncate text-xs">
+                        <TextoLinha className="text-muted-foreground text-xs">
                           {c.nome} · {p.papel}
-                        </span>
+                        </TextoLinha>
                       </span>
-                      <span className="text-muted-foreground w-44 truncate text-xs">{p.whatsapp ?? p.email ?? 'sem canal'}</span>
+                      <TextoLinha className="text-muted-foreground w-44 text-xs">{p.whatsapp ?? p.email ?? 'sem canal'}</TextoLinha>
                       <span className="text-muted-foreground w-28 text-xs">{p.app ? 'usa o app' : 'sem app'}</span>
                       <span className="w-40 text-xs sm:text-right">{p.alcadaPagamento ? `aprova até ${brl(p.alcadaPagamento)}${p.reforcada ? ' · reforçada' : ''}` : <span className="text-muted-foreground">não aprova pagamentos</span>}</span>
                       <Button size="sm" variant="ghost" className="rounded-full" onClick={() => fluxos.fichaCliente(c.id)}>
-                        Editar
+                        Abrir ficha
                       </Button>
                     </li>
                   ))}

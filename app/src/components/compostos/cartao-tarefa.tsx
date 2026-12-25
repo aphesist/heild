@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { WarningIcon, CheckIcon, ClockIcon, PlayIcon, SparkleIcon, ProhibitIcon, BuildingsIcon, EyeIcon } from '@phosphor-icons/react'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -7,6 +8,7 @@ import type { Responsavel, Tarefa } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { rotuloStatus } from './rotulos'
+import { comMilhar } from '@/lib/plural'
 
 export function StatusTarefaBadge({ tarefa }: { tarefa: Tarefa }) {
   if (tarefa.status === 'cancelada')
@@ -25,7 +27,7 @@ export function StatusTarefaBadge({ tarefa }: { tarefa: Tarefa }) {
     return (
       <Badge variant="destaque">
         <ClockIcon /> {rotuloStatus.aguardando_cliente}
-        {tarefa.diasAguardando ? ` (${tarefa.diasAguardando} d)` : ''}
+        {tarefa.diasAguardando ? ` (${comMilhar(tarefa.diasAguardando)} d)` : ''}
       </Badge>
     )
   if (tarefa.status === 'aguardando_terceiro')
@@ -90,9 +92,9 @@ export function CartaoTarefa({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-muted-foreground mb-1 flex items-center gap-2 text-xs">
-            <span className="font-mono">{tarefa.codigo}</span>·<span className="truncate">{tarefa.cliente}</span>
+            <span className="shrink-0 font-mono whitespace-nowrap">{tarefa.codigo}</span>·<span className="truncate">{tarefa.cliente}</span>
           </div>
-          <div className="text-sm font-medium">{tarefa.titulo}</div>
+          <div className="text-sm font-medium"><SemQuebra>{tarefa.titulo}</SemQuebra></div>
         </div>
         <StatusTarefaBadge tarefa={tarefa} />
       </div>

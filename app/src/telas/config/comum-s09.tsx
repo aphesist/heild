@@ -22,8 +22,8 @@ export function tempoRelativo(iso: string | null | undefined) {
   if (!iso) return 'nunca'
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
   if (s < 90) return 'agora'
-  if (s < 3600) return `há ${Math.round(s / 60)} min`
-  if (s < 86400) return `há ${Math.round(s / 3600)} h`
+  if (s < 3600) return `há ${comMilhar(Math.round(s / 60))} min`
+  if (s < 86400) return `há ${comMilhar(Math.round(s / 3600))} h`
   return `há ${plural(Math.round(s / 86400), 'dia', 'dias')}`
 }
 
@@ -37,7 +37,7 @@ export function useCarregandoInicial(ms = 350) {
   return carregando
 }
 
-export const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+export const reais = (v: number) => dinheiro(v)
 
 /** Botão-ficha para filtros (família, situação). */
 export function Ficha({ ativo, onClick, children }: { ativo: boolean; onClick: () => void; children: ReactNode }) {
@@ -51,3 +51,5 @@ export function Ficha({ ativo, onClick, children }: { ativo: boolean; onClick: (
 /** Espera de demonstração (respeita a escala de latência dos testes). */
 export { esperar as esperarDemonstracao } from '@/servicos/simular'
 import { plural } from '@/telas/financeiro/comum'
+import { comMilhar } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'

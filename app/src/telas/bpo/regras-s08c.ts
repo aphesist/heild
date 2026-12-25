@@ -4,6 +4,8 @@ import { banco } from '@/nucleo/banco'
 import type { BpoConfiguracao, BpoConta, BpoLote, Evento } from '@/nucleo/modelo/entidades'
 import { eventoBpo, repos } from '@/nucleo/repositorios'
 import { aprovadoresPara, brl, dataCurta, diasAte, hojeBpo, type EmpresaVista } from './dados'
+import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * S08c · Regras e simulações das telas Aprovações (S08-T05) e Configuração
@@ -93,7 +95,7 @@ export function parametrosS08c(cfg?: BpoConfiguracao): ParametrosS08c {
 
 export function salvarParametrosS08c(cfg: BpoConfiguracao, patch: Partial<ParametrosS08c>, texto: string) {
   const atual = parametrosS08c(cfg)
-  return repos.bpo.configuracao.atualizar(cfg.id, { extras: { ...cfg.extras, s08c: { ...atual, ...patch } } }, { texto })
+  return repos.bpo.configuracao.atualizar(cfg.id, { extras: { ...cfg.extras, s08c: { ...atual, ...patch } } }, { texto, padrao: { extras: { ...cfg.extras, s08c: atual } } })
 }
 
 export const acaoLigada = (cfg: BpoConfiguracao | undefined, integrante: string, acao: string) => !parametrosS08c(cfg).desligadas[integrante]?.includes(acao)
@@ -126,14 +128,18 @@ export function excecoesDa(c: BpoConta, e: EmpresaVista): Excecao[] {
   if (f?.risco === 'alterado') r.push({ tipo: 'dados_alterados', texto: 'dados bancários diferentes do cadastro' })
   const historico = e.contas.filter((x) => x.id !== c.id && x.contraparte === c.contraparte && (x.etapa === 'paga' || x.etapa === 'liberada' || x.etapa === 'aprovada'))
   if (historico.length) {
-    const media = historico.reduce((s, x) => s + x.valor, 0) / historico.length
-    if (c.valor > media * 1.3) r.push({ tipo: 'acima_media', texto: `valor ${Math.round((c.valor / media - 1) * 100)}% acima da média do fornecedor (${brl(media)})` })
+    // Em centavos inteiros: "mais de 30% acima" na borda não pode depender do resto do ponto flutuante.
+    const centavos = (v: number) => Math.round(v * 100)
+    const soma = historico.reduce((s, x) => s + centavos(x.valor), 0)
+    const media = soma / historico.length / 100
+    const vezes = c.valor / media
+    if (centavos(c.valor) * historico.length * 10 > soma * 13) r.push({ tipo: 'acima_media', texto: vezes > 10 ? `valor mais de dez vezes a média do fornecedor (${brl(media)})` : `valor ${porcento(Math.round((vezes - 1) * 100))} acima da média do fornecedor (${brl(media)})` })
   }
   const abertas = e.contas.filter((x) => x.id !== c.id && x.contraparte === c.contraparte && !['cancelada', 'recusada', 'paga'].includes(x.etapa))
   if (abertas.some((x) => x.valor === c.valor)) r.push({ tipo: 'duplicidade', texto: 'duplicidade suspeita: mesmo fornecedor e mesmo valor em aberto' })
   const mesmoDia = abertas.filter((x) => x.vencimento === c.vencimento)
   const soma = mesmoDia.reduce((s, x) => s + x.valor, c.valor)
-  if (mesmoDia.length && c.valor <= e.faixa1 && soma > e.faixa1) r.push({ tipo: 'fracionamento', texto: `fracionamento: ${mesmoDia.length + 1} contas do mesmo fornecedor no dia somam ${brl(soma)}` })
+  if (mesmoDia.length && c.valor <= e.faixa1 && soma > e.faixa1) r.push({ tipo: 'fracionamento', texto: `fracionamento: ${plural(mesmoDia.length + 1, 'conta', 'contas')} do mesmo fornecedor no dia somam ${brl(soma)}` }) // plural: a conta e pelo menos outra
   if (/\d{3}\.\d{3}\.\d{3}-\d{2}/.test(c.contraparte) || (f?.documento && !normalizarCnpj(f.documento) && f.documento.replace(/\D/g, '').length === 11)) r.push({ tipo: 'pessoa_fisica', texto: 'pagamento a pessoa física' })
   return r
 }
@@ -219,7 +225,7 @@ export function avancarEscalonamento(e: EmpresaVista, l: BpoLote, avisar: (a: Om
   } else if (passo === 3) {
     const proximo = [...itens].sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0]
     texto = `Véspera do vencimento (${dataCurta(proximo?.vencimento)}): alerta ao Gestor do BPO e a ${socio} com a lista: ${itens.map((c) => `${c.contraparte} ${brl(c.valor)}`).join('; ')}`
-    avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Véspera: ${e.nome} ainda sem aprovação`, detalhe: `${itens.length} conta${itens.length > 1 ? 's' : ''}, ${brl(l.total)} · alerta também a ${socio}`, destino })
+    avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Véspera: ${e.nome} ainda sem aprovação`, detalhe: `${plural(itens.length, 'conta', 'contas')}, ${brl(l.total)} · alerta também a ${socio}`, destino })
   } else {
     texto = `Venceu sem aprovação: só alerta ao Gestor do BPO e a ${socio}. Nada foi pago; a empresa fica vermelha na auditoria`
     avisar({ para: [], tipo: 'prazo', setor: 'bpo_pagar', titulo: `Vencido sem aprovação: ${e.nome}`, detalhe: 'nunca paga sozinho; as contas voltam para um lote novo', destino })

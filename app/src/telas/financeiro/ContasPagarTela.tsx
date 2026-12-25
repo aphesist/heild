@@ -4,8 +4,9 @@ import { useSessao } from '@/ambiente/sessao'
 import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { ContaPagarFin } from '@/nucleo/modelo/financeiro'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
@@ -13,8 +14,8 @@ import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Pagi
 import { DegrausAlcada } from './configuracao'
 import { useFin, useIntegranteFin, useLimiteAprovacao, usePodeFin, type Fin } from './dados'
 import { dataCurta, diasEntre, HOJE, somarDias } from './dominio'
+import { porcento, valorNoTexto } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 const rotuloSituacao: Record<ContaPagarFin['situacao'], string> = { capturada: 'capturada', classificada: 'classificada', aguardando_aprovacao: 'a aprovar', aprovada: 'aprovada', agendada: 'agendada no banco', paga: 'paga', contestada: 'contestada', cancelada: 'descartada' }
 const rotuloOrigem: Record<ContaPagarFin['origem'], string> = { dda: 'DDA', email: 'e-mail', manual: 'à mão', recorrente: 'recorrente', codigo_barras: 'código de barras', arquivo: 'arquivo', whatsapp: 'WhatsApp' }
 
@@ -52,7 +53,7 @@ export function ContasPagarTela() {
       for (const c of contas) repos.contasPagar.atualizar(c.id, { situacao: 'agendada', aprovador_id: usuario.id, aprovador_nome: usuario.nome, alerta: null }, { ferramenta: 'conta_pagar.aprovar', texto: `${usuario.nome} aprovou e agendou ${c.fornecedor} (${brl(c.valor, true)}); liberação final no banco` })
       return true
     })
-    if (ok) executar(() => undefined, { sucesso: `${contas.length} ${contas.length === 1 ? 'conta agendada' : 'contas agendadas'} · ${brl(total, true)}. A liberação final sai no banco, com o seu token.` })
+    if (ok) executar(() => undefined, { sucesso: `${plural(contas.length, 'conta agendada', 'contas agendadas')} · ${brl(total, true)}. A liberação final sai no banco, com o seu token.` })
     selecao.limpar()
   }
   const pedirAprovacao = (c: ContaPagarFin) =>
@@ -93,7 +94,7 @@ export function ContasPagarTela() {
               <PlusIcon /> Conta a pagar
             </Button>
             <Button size="sm" variant="outline" className="rounded-full" disabled={integrante.fazendo('dda')} onClick={buscarDda}>
-              <ReceiptIcon /> {integrante.fazendo('dda') ? 'Lendo o DDA…' : 'Buscar no DDA e no e-mail agora'}
+              <ReceiptIcon /> {integrante.fazendo('dda') ? 'Lendo o DDA…' : <SemQuebra>{'Buscar no DDA e no e-mail agora'}</SemQuebra>}
             </Button>
           </>
         )}
@@ -130,7 +131,7 @@ export function ContasPagarTela() {
                 podeAprovar &&
                 aprovaveis.length > 0 && (
                   <Button size="sm" variant="outline" className="rounded-full" onClick={() => selecao.alternarTodos()}>
-                    Marcar as {aprovaveis.length} dentro da sua alçada
+                    {aprovaveis.length === 1 ? 'Marcar a única' : `Marcar as ${aprovaveis.length}`} dentro da sua alçada
                   </Button>
                 )
               )}
@@ -150,7 +151,7 @@ export function ContasPagarTela() {
                         <span className="min-w-0 flex-1 basis-56">
                           <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${r.percentual}%`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {rotuloOrigem[c.origem]}
+                            {c.categoria} · {c.rateio?.length ? `rateio ${c.rateio.map((r) => `${fin.centros.find((x) => x.id === r.centro_custo_id)?.nome} ${porcento(r.percentual)}`).join(', ')}` : (centro ?? 'sem centro')} · vence {dataCurta(c.vencimento)} · via {semQuebrarCodigo(rotuloOrigem[c.origem])}
                             {c.aprovador_nome && ` · aprovada por ${c.aprovador_nome}`}
                           </span>
                           {c.alerta && (
@@ -302,7 +303,7 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
   const executar = useAcao()
   const [modo, setModo] = useState<'arquivo' | 'codigo_barras' | 'manual'>('arquivo')
   const [fornecedor, setFornecedor] = useState('')
-  const [valor, setValor] = useState('')
+  const [valor, setValor] = useState<number | null>(null)
   const [venc, setVenc] = useState(somarDias(HOJE, 10))
   const [categoria, setCategoria] = useState('Software')
   const [codigo, setCodigo] = useState('')
@@ -312,14 +313,15 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
     try {
       const r = await apis.ocr.ler({ nome: 'boleto.pdf', mime: 'application/pdf' })
       setFornecedor(r.dados.campos.beneficiario ?? r.dados.campos.emitente ?? 'Papelaria Central Ltda')
-      setValor(r.dados.campos.valor?.replace(/[^\d,]/g, '') || '486,90')
+      // O que o leitor não achou fica em branco, para a pessoa preencher.
+      setValor(valorNoTexto(r.dados.campos.valor ?? ''))
       setCodigo('34191.79001 01043.510047 91020.150008 8 10010000048690')
       setLido({ s: 'ok', fonte: r.fonte })
     } catch {
       setLido({ s: 'nao' })
     }
   }
-  const duplicada = fin.contasPagar.find((c) => c.situacao !== 'cancelada' && ((codigo && c.codigo_barras === codigo) || (c.fornecedor === fornecedor && Math.abs(c.valor - numero(valor)) < 0.01)))
+  const duplicada = fin.contasPagar.find((c) => c.situacao !== 'cancelada' && ((codigo && c.codigo_barras === codigo) || (valor !== null && c.fornecedor === fornecedor && Math.abs(c.valor - valor) < 0.01)))
   const novo = fornecedor && !fin.contasPagar.some((c) => c.fornecedor === fornecedor)
   return (
     <GavetaFormulario
@@ -328,10 +330,11 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       titulo="Capturar conta a pagar"
       descricao="Por arquivo (o integrante lê), por código de barras ou à mão. Cai na fila para aprovar; nada é pago sem aprovação."
       acao="Lançar na fila"
-      acaoDesabilitada={!fornecedor.trim() || numero(valor) <= 0}
+      acaoDesabilitada={!fornecedor.trim() || !valor}
       onAcao={() => {
+        if (!valor) return
         const alerta = duplicada ? `possível duplicidade com ${duplicada.fornecedor} (${dataCurta(duplicada.vencimento)})` : novo ? 'fornecedor novo: confira o CNPJ do beneficiário antes de aprovar' : null
-        if (executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: fornecedor.trim(), categoria, valor: numero(valor), vencimento: venc, competencia: venc.slice(0, 7), origem: modo === 'manual' ? 'manual' : modo, situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', codigo_barras: codigo || null, alerta }), { sucesso: alerta ? `Lançada com alerta: ${alerta}.` : 'Lançada na fila para aprovar.' })) onFechar()
+        if (executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: fornecedor.trim(), categoria, valor, vencimento: venc, competencia: venc.slice(0, 7), origem: modo === 'manual' ? 'manual' : modo, situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', codigo_barras: codigo || null, alerta }), { sucesso: alerta ? `Lançada com alerta: ${alerta}.` : 'Lançada na fila para aprovar.' })) onFechar()
       }}
     >
       <Segmentado
@@ -364,13 +367,13 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       )}
       <Campo rotulo="Fornecedor">{(id) => <CampoTexto id={id} valor={fornecedor} onMudar={setFornecedor} />}</Campo>
       <div className="grid grid-cols-2 gap-3">
-        <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+        <Campo rotulo="Valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={valor} onMudar={setValor} />}</Campo>
         <Campo rotulo="Vencimento">{(id) => <CampoEscolha id={id} valor={venc} onMudar={setVenc} opcoes={[3, 5, 7, 10, 15, 20, 30].map((d) => somarDias(HOJE, d)).map((d) => ({ valor: d, rotulo: dataCurta(d) }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria" ajuda="O integrante propõe pela regra do fornecedor; você ajusta.">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((c) => c.ativa && c.natureza !== 'receita').map((c) => ({ valor: c.nome, rotulo: c.nome }))} />}</Campo>
       {duplicada && <Nota tom="alerta">Parece duplicada: {duplicada.fornecedor}, {brl(duplicada.valor, true)}, vence {dataCurta(duplicada.vencimento)}.</Nota>}
       {novo && !duplicada && <Nota tom="alerta">Fornecedor novo: vai com alerta para conferir o CNPJ antes de aprovar.</Nota>}
-      <Falta itens={[!fornecedor.trim() && 'o fornecedor', numero(valor) <= 0 && 'o valor']} />
+      <Falta itens={[!fornecedor.trim() && 'o fornecedor', !valor && 'o valor']} />
     </GavetaFormulario>
   )
 }
@@ -379,8 +382,9 @@ function CapturarConta({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
 function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFechar: () => void }) {
   const executar = useAcao()
   const [categoria, setCategoria] = useState(c.categoria)
-  const [rateio, setRateio] = useState<{ centro_custo_id: string; percentual: number }[]>(c.rateio?.length ? c.rateio : [{ centro_custo_id: c.centro_custo_id ?? 'cc-estrutura', percentual: 100 }])
-  const soma = rateio.reduce((s, r) => s + r.percentual, 0)
+  const [linhas, setLinhas] = useState(() => (c.rateio?.length ? c.rateio : [{ centro_custo_id: c.centro_custo_id ?? 'cc-estrutura', percentual: 100 }]).map((r) => ({ centro_custo_id: r.centro_custo_id, percentual: r.percentual as number | null })))
+  const rateio = linhas.map((l) => ({ centro_custo_id: l.centro_custo_id, percentual: l.percentual ?? 0 }))
+  const soma = +rateio.reduce((s, r) => s + r.percentual, 0).toFixed(6)
   return (
     <GavetaFormulario
       aberta
@@ -388,7 +392,7 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
       titulo={`Classificar · ${c.fornecedor}`}
       descricao="A categoria vai para a DRE; o centro de custo (ou o rateio) leva o custo ao setor e ao custo-hora."
       acao="Salvar"
-      acaoDesabilitada={soma !== 100}
+      acaoDesabilitada={soma !== 100 || linhas.some((l) => l.percentual === null)}
       onAcao={() => {
         if (executar(() => repos.contasPagar.atualizar(c.id, { categoria, centro_custo_id: rateio.length === 1 ? rateio[0].centro_custo_id : null, rateio: rateio.length > 1 ? rateio : null, situacao: c.situacao === 'capturada' ? 'aguardando_aprovacao' : c.situacao }, { texto: `Classificada: ${c.fornecedor} em ${categoria}` }), { sucesso: 'Classificação salva.' })) onFechar()
       }}
@@ -396,19 +400,19 @@ function Classificar({ fin, c, onFechar }: { fin: Fin; c: ContaPagarFin; onFecha
       <Campo rotulo="Categoria">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((x) => x.ativa && x.natureza !== 'receita').map((x) => ({ valor: x.nome, rotulo: `${x.codigo} ${x.nome}` }))} />}</Campo>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Centro de custo e rateio</h3>
-        {rateio.map((r, i) => (
+        {linhas.map((r, i) => (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-end gap-2">
-            <CampoEscolha rotulo={`Centro ${i + 1}`} valor={r.centro_custo_id} onMudar={(v) => setRateio((xs) => xs.map((x, k) => (k === i ? { ...x, centro_custo_id: v } : x)))} opcoes={fin.centros.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: x.nome }))} />
-            <CampoTexto valor={String(r.percentual)} onMudar={(v) => setRateio((xs) => xs.map((x, k) => (k === i ? { ...x, percentual: Number(v.replace(/\D/g, '')) || 0 } : x)))} aria-label={`Percentual do centro ${i + 1}`} />
-            <Button type="button" size="sm" variant="ghost" className="rounded-full" disabled={rateio.length === 1} onClick={() => setRateio((xs) => xs.filter((_, k) => k !== i))}>
+            <CampoEscolha rotulo={`Centro ${i + 1}`} valor={r.centro_custo_id} onMudar={(v) => setLinhas((xs) => xs.map((x, k) => (k === i ? { ...x, centro_custo_id: v } : x)))} opcoes={fin.centros.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: x.nome }))} />
+            <CampoNumero solto tipo="porcento" nome="Percentual" valor={r.percentual} onMudar={(v) => setLinhas((xs) => xs.map((x, k) => (k === i ? { ...x, percentual: v } : x)))} aria-label={`Percentual do centro ${i + 1}`} />
+            <Button type="button" size="sm" variant="ghost" className="rounded-full" disabled={rateio.length === 1} onClick={() => setLinhas((xs) => xs.filter((_, k) => k !== i))}>
               Tirar
             </Button>
           </div>
         ))}
-        <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setRateio((xs) => [...xs, { centro_custo_id: 'cc-fiscal', percentual: 0 }])}>
+        <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setLinhas((xs) => [...xs, { centro_custo_id: 'cc-fiscal', percentual: 0 }])}>
           <PlusIcon /> Ratear com outro centro
         </Button>
-        <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive-text text-xs'}>Soma: {soma}% {soma !== 100 && '(precisa dar 100%)'}</p>
+        <p className={soma === 100 ? 'text-muted-foreground text-xs' : 'text-destructive-text text-xs'}>Soma: {porcento(soma)} {soma !== 100 && '(precisa dar 100%)'}</p>
       </section>
     </GavetaFormulario>
   )

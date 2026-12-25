@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { extrasDe, falasInternas, pareceUmPedido, type Anexo, type Citacao, type ExtrasMensagem, type Mencao } from '@/dados/interna'
+import { HOJE_TS } from '@/dados/timesheet-tempo'
 import type { ConversaInterna, Id, MensagemInterna, Participacao, Tarefa } from '@/nucleo/modelo/entidades'
 import type { Contexto } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
@@ -9,6 +10,8 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useLoja, usePersistente } from './loja'
 import { useSessao } from './sessao'
+import { comMilhar, plural } from '@/lib/plural'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Comunicação interna (subplano 11), o que as outras sessões usam (contrato C8
@@ -188,8 +191,8 @@ export function useDigitando(conversa: Id | null | undefined) {
 
 /* ---------- Integrantes por menção: roteiros que leem os dados do escritório ---------- */
 
-const hojeIso = () => new Date().toISOString().slice(0, 10)
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
+/** O "hoje" dos prazos é o da demonstração, não o relógio da máquina. */
+const hojeIso = () => HOJE_TS
 
 function tarefasAbertas(setor?: string): Tarefa[] {
   return repos.tarefas.listar((t) => (!setor || setor === 'geral' || t.setor_id === setor) && t.status !== 'concluida' && t.status !== 'cancelada')
@@ -217,7 +220,7 @@ export function respostaDoIntegrante(setor: string, pergunta: string): string {
     const pendentes = repos.cartoes.listar((c) => c.status === 'pendente').length
     return pendentes ? `Há ${plural(pendentes, 'cartão esperando', 'cartões esperando')} aprovação. Quem decide é uma pessoa; eu só preparo.` : 'Nenhum cartão esperando aprovação agora.'
   }
-  return `Vi a pergunta. Hoje ${doSetor} há ${plural(abertas.length, 'tarefa aberta', 'tarefas abertas')}, ${plural(abertas.filter((t) => t.status === 'aguardando_cliente').length, 'esperando o cliente', 'esperando o cliente')}. Se for algo para fazer, posso propor uma tarefa; para falar com o cliente, use o CRM (por aqui eu não escrevo a cliente).`
+  return `Vi a pergunta. Hoje ${doSetor} há ${plural(abertas.length, 'tarefa aberta', 'tarefas abertas')}, ${comMilhar(abertas.filter((t) => t.status === 'aguardando_cliente').length)} esperando o cliente. Se for algo para fazer, posso propor uma tarefa; para falar com o cliente, use o CRM (por aqui eu não escrevo a cliente).`
 }
 
 /** Resumo da manhã do canal do setor (gatilho que o escritório liga, 11, 4 e P6). */
@@ -374,7 +377,7 @@ export function useAcoesInternas() {
         // Anexos vão a Arquivos com a origem "comunicação interna" e não se apagam (11, 3).
         const anexos: Anexo[] = []
         for (const f of d.anexos ?? []) {
-          const tamanho = f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
+          const tamanho = tamanhoLegivel(Math.max(1024, f.size))
           let documento_id: Id | undefined
           try {
             documento_id = repos.documentos.criar({

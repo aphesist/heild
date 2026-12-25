@@ -4,6 +4,7 @@ import { arvoreModelo, conectoresArmazenamento } from './configuracoes'
 import * as exemplo from './exemplo'
 import { contratos } from './financeiro'
 import { abasPainel, dpDe, fiscalDe } from './painel'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Índice de documentos do escritório (Fundações 4.11 e 7): cada arquivo tem um
@@ -187,7 +188,7 @@ const hashDe = (s: string) => {
   for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
   return (h >>> 0).toString(16).padStart(8, '0') + 'c3e1'
 }
-const kb = (n: number) => (n > 1024 ? `${(n / 1024).toFixed(1).replace('.', ',')} MB` : `${n} KB`)
+const kb = (n: number) => tamanhoLegivel(n * 1024)
 
 /* ---------- Documentos que já existem nas outras telas ---------- */
 

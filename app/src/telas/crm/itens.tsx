@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CheckIcon, ChecksIcon, ClockIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, FlowArrowIcon, GearSixIcon, MicrophoneIcon, NotePencilIcon, PencilSimpleIcon, UserIcon, WarningCircleIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { negritoWhatsApp, OQueClienteRecebe } from '@/components/compostos/ao-cliente'
@@ -99,7 +100,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
           <span className="text-muted-foreground ml-auto text-xs">cartão · {item.hora}</span>
         </div>
         <div>
-          <div className="text-sm font-medium">{item.titulo}</div>
+          <div className="text-sm font-medium"><SemQuebra>{item.titulo}</SemQuebra></div>
           <p className="text-muted-foreground text-xs">{item.detalhe}</p>
         </div>
         {item.ao_cliente && !item.decidido && <OQueClienteRecebe envio={item.ao_cliente} />}
@@ -134,16 +135,16 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
   const t = item.de === 'integrante' && item.setor ? aparencia({ setor: item.setor }) : undefined
   return (
     <div className={cn('flex flex-col gap-1', doCliente ? 'items-start' : 'items-end')}>
-      <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+      <div className="text-muted-foreground flex max-w-full items-center gap-1.5 text-xs">
         {t && <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={16} cutucavel={false} extras={false} />}
         {item.de === 'auto' && (item.fluxo ? <FlowArrowIcon className="size-3.5 shrink-0" aria-hidden /> : <GearSixIcon className="size-3.5 shrink-0" aria-hidden />)}
         {item.de === 'atendente' && <UserIcon className="size-3.5 shrink-0" aria-hidden />}
-        <span className="min-w-0 break-words" data-quem-fala={item.de === 'auto' && item.fluxo ? 'chatbot' : item.de}>
+        <span className="min-w-0 wrap-anywhere" data-quem-fala={item.de === 'auto' && item.fluxo ? 'chatbot' : item.de}>
           {quemFala(item, t?.nome)}
         </span>
         <span>·</span>
         <IconeCanal canal={item.canal} />
-        <span>{item.hora}</span>
+        <span className="shrink-0 whitespace-nowrap">{item.hora}</span>
       </div>
       <div
         className={cn(
@@ -183,18 +184,18 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
         {item.editada_no_aparelho && <Editada rotulo={`editada no celular às ${horaDe(item.editada_no_aparelho.em)}`} original={item.texto ?? ''} />}
         {item.botoes && (
           <div className="flex flex-wrap gap-1.5">
-            {item.botoes.map((b) => (
-              <span key={b.rotulo} className={cn('rounded-full border px-2.5 py-1 text-xs', b.escolhido ? 'border-foreground/40 bg-raised text-foreground font-medium' : 'border-border')}>
+            {item.botoes.map((b, i) => (
+              <span key={`${i}-${b.rotulo}`} className={cn('rounded-full border px-2.5 py-1 text-xs', b.escolhido ? 'border-foreground/40 bg-raised text-foreground font-medium' : 'border-border')}>
                 {b.rotulo}
                 {b.escolhido && ' · tocado'}
               </span>
             ))}
           </div>
         )}
-        {item.anexos?.map((a) => (
-          <button key={a.nome} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
-            <FileTextIcon className="size-4" /> <span className="underline-offset-2 hover:underline">{a.nome}</span>
-            <span className="text-muted-foreground">· {a.tipo}</span>
+        {item.anexos?.map((a, i) => (
+          <button key={`${i}-${a.nome}`} type="button" onClick={() => onAbrirAnexo?.(a.nome)} className="bg-raised/70 hover:bg-raised flex w-fit max-w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs">
+            <FileTextIcon className="size-4 shrink-0" /> <span className="min-w-0 underline-offset-2 wrap-anywhere hover:underline">{a.nome}</span>
+            <span className="text-muted-foreground shrink-0 whitespace-nowrap">· {a.tipo}</span>
           </button>
         ))}
       </div>
@@ -206,7 +207,7 @@ export function ItemHistorico({ item, onDecidir, onAbrirAnexo, onReenviar }: { i
       )}
       {item.devolvido && (
         <div className="text-destructive-text flex items-center gap-1.5 text-xs">
-          <WarningCircleIcon className="size-3.5" /> e-mail voltou: {item.devolvido}
+          <WarningCircleIcon className="size-3.5" /> <SemQuebra>e-mail voltou: {item.devolvido}</SemQuebra>
           {onReenviar && (
             <button type="button" className="text-primary-text cursor-pointer underline-offset-2 hover:underline" onClick={() => onReenviar(item.id)}>
               preparar reenvio por WhatsApp
@@ -257,7 +258,7 @@ function Farol({ item, onReenviar }: { item: Extract<ItemConversa, { tipo: 'mens
       {rotulo}
       {cor === 'vermelho' && onReenviar && (
         <button type="button" className="text-primary-text cursor-pointer underline-offset-2 hover:underline" onClick={() => onReenviar(item.id)}>
-          preparar reenvio por e-mail
+          <SemQuebra>preparar reenvio por e-mail</SemQuebra>
         </button>
       )}
     </span>

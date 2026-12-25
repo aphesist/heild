@@ -2,6 +2,7 @@ import { formatarCnpj, localizarCnpjs } from '@/nucleo/cnpj'
 import { rotuloSetor } from '@/dados/crm'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { preencher } from './horario'
+import { plural } from '@/lib/plural'
 
 /**
  * Fluxo de atendimento do número compartilhado (04, A.2): o chatbot do mercado,
@@ -216,7 +217,7 @@ export function conferirFluxo(f: FluxoAtendimento, op: { setores?: SetorIntegran
     if ('texto' in b && !b.texto.trim()) p.push({ gravidade: 'erro', tipo: 'sem_texto', bloco: b.id, texto: `${rotuloBloco[b.tipo]} sem texto: o cliente receberia uma mensagem vazia.` })
     if (b.tipo === 'menu') {
       if (!b.opcoes.length) p.push({ gravidade: 'erro', tipo: 'sem_opcao', bloco: b.id, texto: `${nomeDoBloco(b)} não tem opção.` })
-      if (b.opcoes.length + 1 > MAX_OPCOES) p.push({ gravidade: 'erro', tipo: 'opcoes_demais', bloco: b.id, texto: `${nomeDoBloco(b)} tem ${b.opcoes.length + 1} opções; o limite é ${MAX_OPCOES}, contando “Falar com uma pessoa”.` })
+      if (b.opcoes.length + 1 > MAX_OPCOES) p.push({ gravidade: 'erro', tipo: 'opcoes_demais', bloco: b.id, texto: `${nomeDoBloco(b)} tem ${plural(b.opcoes.length + 1, 'opção', 'opções')}; o limite é ${MAX_OPCOES}, contando “Falar com uma pessoa”.` })
       const donos = new Map<string, number>()
       b.opcoes.forEach((o, i) => {
         if (!o.rotulo.trim()) p.push({ gravidade: 'erro', tipo: 'sem_rotulo', bloco: b.id, opcao: o.id, texto: `A opção ${i + 1} de ${nomeDoBloco(b)} está sem nome.` })
@@ -258,7 +259,7 @@ export function conferirFluxo(f: FluxoAtendimento, op: { setores?: SetorIntegran
     const s = envia ? seguidas + 1 : seguidas
     if (envia && s > MAX_AUTOMATICAS && !longas.has(b.id)) {
       longas.add(b.id)
-      p.push({ gravidade: 'erro', tipo: 'automaticas', bloco: b.id, texto: `Seriam ${s} mensagens automáticas seguidas até ${nomeDoBloco(b)}; o limite é ${MAX_AUTOMATICAS}, para não parecer robô nem arriscar o número.` })
+      p.push({ gravidade: 'erro', tipo: 'automaticas', bloco: b.id, texto: `Seriam ${plural(s, 'mensagem automática seguida', 'mensagens automáticas seguidas')} até ${nomeDoBloco(b)}; o limite é ${MAX_AUTOMATICAS}, para não parecer robô nem arriscar o número.` })
     }
     // Menu e pergunta esperam o cliente: a contagem recomeça.
     const proximas = b.tipo === 'menu' || b.tipo === 'coletar' ? 0 : s
@@ -370,6 +371,7 @@ export function iniciarFluxo(f: FluxoAtendimento, ctx: CtxFluxo): PassoFluxo {
 export function opcaoDoTexto(b: Extract<BlocoFluxo, { tipo: 'menu' }>, texto: string): number | null {
   const t = semAcento(texto).replace(/[.!)]+$/, '')
   if (/^\d{1,2}$/.test(t)) {
+    // numero: só dígitos, conferido na linha de cima
     const n = Number(t)
     return n >= 1 && n <= b.opcoes.length + 1 ? n - 1 : null
   }

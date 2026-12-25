@@ -12,6 +12,7 @@ import { ConfigurarVerificacao } from '@/telas/login/VerificacaoDuasEtapas'
 import type { FichaLab } from './fichas'
 import type { ParamsLab } from './parametros'
 import { agoraDaDemonstracao } from '@/nucleo/repositorios/equipe'
+import { plural } from '@/lib/plural'
 
 /**
  * Peças das contas da equipe (WF-EQUIPE): o cartão do código, o primeiro
@@ -206,7 +207,7 @@ export const fichasEquipe: FichaLab[] = [
     nome: 'Diretório da equipe',
     grupo: 'Equipe e entrada',
     descricao: 'Busca, filtro por setor e os cartões: equipes de 1, 3, 15, 50 e 200 pessoas; acima de 60, "Mostrar mais".',
-    eixos: { estados: ['padrao', 'vazio', 'carregando', 'erro', 'hover', 'foco'], texto: true, variantes: TAMANHOS_EQUIPE.map((n) => ({ valor: String(n), rotulo: `${n} ${n === 1 ? 'pessoa' : 'pessoas'}` })) },
+    eixos: { estados: ['padrao', 'vazio', 'carregando', 'erro', 'hover', 'foco'], texto: true, variantes: TAMANHOS_EQUIPE.map((n) => ({ valor: String(n), rotulo: `${plural(n, 'pessoa', 'pessoas')}` })) },
     render: (p) => <FichaDiretorio p={p} />,
   },
 ]

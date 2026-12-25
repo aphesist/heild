@@ -1,10 +1,25 @@
 import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react'
-import { useId, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { conferirNumero, paraCampo, type FaixaNumero } from '@/lib/numeros'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useDesvioCampo } from '@/lib/desvio-campo'
+
+/**
+ * Os campos de número com erro dentro de um formulário: enquanto houver um, a ação principal espera. Assim ninguém salva um
+ * número diferente do que está escrito na tela.
+ */
+const NumerosComErro = createContext<((id: string, erro: boolean) => void) | null>(null)
+export function useNumerosComErro() {
+  const [ids, setIds] = useState<string[]>([])
+  const [registrar] = useState(() => (id: string, erro: boolean) => setIds((xs) => (xs.includes(id) === erro ? xs : erro ? [...xs, id] : xs.filter((x) => x !== id))))
+  return { comErro: ids.length > 0, registrar }
+}
+export const ProvedorDeNumeros = NumerosComErro.Provider
 
 /**
  * Kit de formulário do sistema: a gaveta de cadastro e edição e os campos.
@@ -38,6 +53,8 @@ export function GavetaFormulario({
   largura?: 'md' | 'lg'
 }) {
   const refRodape = useDesvioCampo<HTMLElement>()
+  const { comErro, registrar } = useNumerosComErro()
+  const parada = acaoDesabilitada || comErro
   return (
     <Sheet open={aberta} onOpenChange={(v) => !v && onFechar()}>
       {/* Abre com o foco na gaveta, não no primeiro campo (senão o valor aparece todo selecionado). */}
@@ -56,17 +73,19 @@ export function GavetaFormulario({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!acaoDesabilitada) onAcao()
+            if (!parada) onAcao()
           }}
         >
-          <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">{children}</AreaRolagem>
+          <AreaRolagem className="pe-aviso flex flex-1 flex-col gap-5 p-4">
+            <ProvedorDeNumeros value={registrar}>{children}</ProvedorDeNumeros>
+          </AreaRolagem>
           {/* O rodapé empurra os avisos e o botão Chat para cima (--desvio-campo): nada cobre a ação principal. */}
           <footer ref={refRodape} className="flex items-center gap-2 border-t p-3">
             {secundaria}
             <Button type="button" variant="ghost" className="ml-auto rounded-full" onClick={onFechar}>
               Cancelar
             </Button>
-            <Button type="submit" className="rounded-full" disabled={acaoDesabilitada}>
+            <Button type="submit" className="rounded-full" disabled={parada}>
               {acao}
             </Button>
           </footer>
@@ -80,12 +99,12 @@ export function GavetaFormulario({
 export function Campo({ rotulo, ajuda, erro, children, className }: { rotulo: string; ajuda?: ReactNode; erro?: string; children: (id: string) => ReactNode; className?: string }) {
   const id = useId()
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div className={cn('flex flex-col gap-1.5 has-[[data-erro-campo]]:[&>p]:hidden', className)}>
       <label htmlFor={id} className="text-sm font-medium">
-        {rotulo}
+        {semQuebrarCodigo(rotulo)}
       </label>
       {children(id)}
-      {erro ? <p className="text-destructive-text text-xs">{erro}</p> : ajuda ? <p className="text-muted-foreground text-xs">{ajuda}</p> : null}
+      {erro ? <p className="text-destructive-text text-xs">{semQuebrarCodigo(erro)}</p> : ajuda ? <p className="text-muted-foreground text-xs">{semQuebrarCodigo(ajuda)}</p> : null}
     </div>
   )
 }
@@ -118,6 +137,140 @@ export function CampoTexto({
   return <input id={id} type={tipo} value={valor} onChange={(e) => onMudar(e.target.value)} placeholder={placeholder} className={cn(baseControle, 'h-10', mono && 'font-mono', className)} {...resto} />
 }
 
+/**
+ * O campo de número do sistema (nada de `type="number"`, que lê "2.300" como 2,3): texto com teclado decimal, lido por
+ * `conferirNumero`. Num formulário entrega (`onMudar`) o número lido, ou `null` quando está vazio ou não vale; nunca zero nem o valor
+ * de antes no lugar. Onde o próprio campo grava (`onGravar`), espera a pessoa confirmar: nunca grava um pedaço do que ela digita.
+ * Cada campo diz o que é (`tipo`) e, quando a faixa do tipo é larga demais, `min` e `max`.
+ */
+export function CampoNumero({
+  id,
+  valor,
+  onMudar,
+  onGravar,
+  nome,
+  className,
+  placeholder,
+  disabled,
+  opcional,
+  solto,
+  'aria-label': rotulo,
+  ...faixa
+}: FaixaNumero & {
+  id?: string
+  valor: number | null
+  /** Como a frase do erro chama o campo ("Juros"). */
+  nome?: string
+  className?: string
+  placeholder?: string
+  disabled?: boolean
+  /** Vazio também vale (sem limite, sem valor). Sem isto, apagar o que havia segura a ação principal da gaveta. */
+  opcional?: boolean
+  /** Dentro de uma linha estreita (grade ou flex que quebra): a frase do erro ocupa a linha inteira de baixo. */
+  solto?: boolean
+  'aria-label'?: string
+} & (
+    | {
+        /** Num formulário com botão de salvar: a cada tecla, o número lido ou `null`. O segundo argumento é o porquê do `null`. */
+        onMudar: (v: number | null, erro?: string) => void
+        onGravar?: never
+      }
+    | {
+        /** Sem botão de salvar: só ao sair do campo ou no Enter, e só se o texto inteiro vale. Enquanto não vale, fica o que estava gravado. */
+        onGravar: (v: number) => void
+        onMudar?: never
+      }
+  )) {
+  const proprio = useId()
+  const [texto, setTexto] = useState(() => paraCampo(valor))
+  const [saiu, setSaiu] = useState(false)
+  const [mexeu, setMexeu] = useState(false)
+  const entregue = useRef(valor)
+  // O valor mudou por fora (um padrão escolhido, o desfazer): o campo mostra o novo. O que a pessoa digita não volta reescrito.
+  useEffect(() => {
+    if (valor === entregue.current) return
+    entregue.current = valor
+    setTexto(paraCampo(valor))
+    setMexeu(false)
+  }, [valor])
+  const lido = conferirNumero(texto, faixa, nome ?? rotulo ?? 'Este valor')
+  // O número que já estava guardado não vira erro só porque a tela abriu.
+  const falta = mexeu && !texto.trim() && !opcional
+  const erro = falta ? 'Escreva um número.' : lido.valor === null && texto !== paraCampo(entregue.current) ? lido.erro : undefined
+  // Quem ainda está digitando passa pelo vazio, pela vírgula solta ("2,") e por abaixo do mínimo ("1" a caminho de "15"): essas frases esperam a saída do campo.
+  const esperar = falta || /^(?:R\$|[-−\s])*$|[.,]$/.test(texto) || (lido.valor === null && lido.fora === 'min')
+  const mostrar = erro && (saiu || !esperar) ? erro : undefined
+  const registrar = useContext(NumerosComErro)
+  useEffect(() => {
+    registrar?.(proprio, !!erro)
+    return () => registrar?.(proprio, false)
+  }, [registrar, proprio, erro])
+  // Onde o campo grava ao sair, Escape cancela: volta o valor guardado, e sair depois não grava nada. Na captura da janela, para a
+  // gaveta em volta não fechar junto; sem nada digitado, o Escape segue para ela.
+  const campo = useRef<HTMLInputElement>(null)
+  const aGravar = !!onGravar && texto !== paraCampo(valor)
+  useEffect(() => {
+    if (!aGravar) return
+    const cancelar = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.activeElement !== campo.current) return
+      e.stopPropagation()
+      setTexto(paraCampo(valor))
+      setMexeu(false)
+      setSaiu(false)
+    }
+    window.addEventListener('keydown', cancelar, true)
+    return () => window.removeEventListener('keydown', cancelar, true)
+  }, [aGravar, valor])
+  const confirmar = () => {
+    setSaiu(true)
+    if (!onGravar || lido.valor === null || lido.valor === valor || texto === paraCampo(valor)) return
+    entregue.current = lido.valor
+    onGravar(lido.valor)
+  }
+  return (
+    <span className={solto ? 'contents' : 'flex min-w-0 flex-col gap-1'}>
+      <input
+        ref={campo}
+        id={id}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        data-numero={faixa.tipo}
+        data-valor={valor ?? ''}
+        data-grava={onGravar ? '' : undefined}
+        aria-label={rotulo}
+        aria-invalid={mostrar ? true : undefined}
+        aria-describedby={mostrar ? `${proprio}-erro` : undefined}
+        value={texto}
+        placeholder={placeholder}
+        disabled={disabled}
+        onBlur={confirmar}
+        onKeyDown={(e) => {
+          if (!onGravar || e.key !== 'Enter') return
+          e.preventDefault()
+          confirmar()
+        }}
+        onChange={(e) => {
+          const t = e.target.value
+          setTexto(t)
+          setSaiu(false)
+          setMexeu(true)
+          if (!onMudar) return
+          const novo = conferirNumero(t, faixa)
+          entregue.current = novo.valor
+          onMudar(novo.valor, novo.erro)
+        }}
+        className={cn(baseControle, 'h-10 tabular-nums', className)}
+      />
+      {mostrar && (
+        <span id={`${proprio}-erro`} data-erro-campo role="alert" className={cn('text-destructive-text text-xs', solto && 'order-last col-span-full basis-full')}>
+          {semQuebrarCodigo(mostrar)}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function CampoArea({ id, valor, onMudar, placeholder, linhas = 4 }: { id?: string; valor: string; onMudar: (v: string) => void; placeholder?: string; linhas?: number }) {
   return <textarea id={id} value={valor} onChange={(e) => onMudar(e.target.value)} placeholder={placeholder} rows={linhas} className={cn(baseControle, 'resize-y py-2.5 leading-relaxed')} />
 }
@@ -137,7 +290,7 @@ export function CampoEscolha<T extends string>({
 }) {
   return (
     <span className="relative">
-      <select id={id} aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value as T)} className={cn(baseControle, 'h-10 cursor-pointer appearance-none pr-9')}>
+      <select id={id} aria-label={rotulo} title={opcoes.find((o) => o.valor === valor)?.rotulo} value={valor} onChange={(e) => onMudar(e.target.value as T)} className={cn(baseControle, 'h-10 cursor-pointer appearance-none truncate pr-9')}>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
             {o.rotulo}
@@ -152,7 +305,7 @@ export function CampoEscolha<T extends string>({
 /** Escolha única em pílulas (poucas opções). */
 export function Segmentado<T extends string>({ valor, onMudar, opcoes, rotulo }: { valor: T; onMudar: (v: T) => void; opcoes: { valor: T; rotulo: string; /** Por que esta opção não pode ser escolhida agora: ela fica apagada e diz o motivo. */ impedida?: string }[]; rotulo: string }) {
   return (
-    <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-full p-0.5 text-xs">
+    <div role="radiogroup" aria-label={rotulo} className="bg-sunken flex w-fit flex-wrap rounded-lg p-0.5 text-xs">
       {opcoes.map((o) => (
         <button
           key={o.valor}
@@ -207,7 +360,7 @@ export function Interruptor({ ligado, onMudar, rotulo, detalhe, desabilitado, oc
   return (
     <label className={cn('flex cursor-pointer items-start gap-3', desabilitado && 'cursor-not-allowed opacity-60')}>
       <span className={cn('min-w-0 flex-1', ocultarRotulo && 'sr-only')}>
-        <span className="block text-sm">{rotulo}</span>
+        <span className="block text-sm">{semQuebrarCodigo(rotulo)}</span>
         {detalhe && <span className="text-muted-foreground block text-xs">{detalhe}</span>}
       </span>
       <button
@@ -219,7 +372,8 @@ export function Interruptor({ ligado, onMudar, rotulo, detalhe, desabilitado, oc
         onClick={() => onMudar(!ligado)}
         className={cn('relative h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed', ligado ? 'bg-foreground' : 'bg-sunken shadow-contorno')}
       >
-        <span className={cn('bg-background shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', ligado ? 'left-[18px]' : 'left-0.5')} />
+        {/* Desligado, a bolinha é do texto suave: aparece sobre o trilho no claro e no escuro (3:1, WCAG 1.4.11). */}
+        <span className={cn('shadow-pilula absolute top-0.5 size-5 rounded-full transition-all', ligado ? 'bg-background left-[18px]' : 'bg-muted-foreground left-0.5')} />
       </button>
     </label>
   )
@@ -243,11 +397,9 @@ export function Passos({ passos, atual }: { passos: string[]; atual: number }) {
   return (
     <ol className="flex gap-1.5" aria-label="Passos">
       {passos.map((p, i) => (
-        <li key={p} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
+        <li key={`${i}-${p}`} className="flex min-w-0 flex-1 flex-col gap-1" aria-current={i === atual ? 'step' : undefined}>
           <span className={cn('h-1.5 rounded-full', i < atual ? 'bg-success' : i === atual ? 'bg-foreground' : 'bg-sunken')} />
-          <span className={cn('truncate text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')} title={p}>
-            {p}
-          </span>
+          <TextoLinha className={cn('text-xs', i === atual ? 'font-medium' : 'text-muted-foreground')}>{p}</TextoLinha>
         </li>
       ))}
     </ol>

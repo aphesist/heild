@@ -364,7 +364,7 @@ export function SuporteProvider({ children }: { children: ReactNode }) {
     <>
       {children}
       {pedidoTela === 'ativo' && (
-        <div role="status" className="bg-foreground text-background fixed top-3 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 text-sm shadow-lg">
+        <div role="status" className="bg-foreground text-background fixed top-3 left-1/2 z-(--camada-faixa) flex -translate-x-1/2 items-center gap-3 rounded-full py-1.5 pr-1.5 pl-4 text-sm shadow-lg">
           <span className="bg-destructive size-2 animate-pulse rounded-full" />
           <MonitorIcon className="size-4" /> Mariana (suporte da plataforma) está vendo a sua tela · até {telaAte}
           <Button size="sm" variant="secondary" className="rounded-full" onClick={encerrarTela}>
@@ -625,8 +625,8 @@ function BlocoDiagnostico({ d, onDecidir }: { d: Diagnostico; onDecidir: (ok: bo
           {d.estado === 'lendo' ? <span className="bg-foreground/50 size-2 animate-pulse rounded-full" /> : <MagnifyingGlassIcon className="size-3.5" />}
           {d.estado === 'lendo' ? 'Olhando as suas configurações (somente leitura)…' : `Olhei, só para leitura (${d.lendo.length} de ${MAX_LEITURAS} leituras):`}
         </span>
-        {d.lendo.map((l) => (
-          <span key={l} className="text-muted-foreground">
+        {d.lendo.map((l, i) => (
+          <span key={`${i}-${l}`} className="text-muted-foreground">
             · {l}
           </span>
         ))}
@@ -635,8 +635,8 @@ function BlocoDiagnostico({ d, onDecidir }: { d: Diagnostico; onDecidir: (ok: bo
       {d.estado === 'pronto' && (
         <>
           <ul className="flex flex-col gap-1">
-            {d.achados.map((a) => (
-              <li key={a} className="flex gap-2">
+            {d.achados.map((a, i) => (
+              <li key={`${i}-${a}`} className="flex gap-2">
                 <span className="bg-foreground/50 mt-2 size-1 shrink-0 rounded-full" />
                 {a}
               </li>
@@ -696,9 +696,9 @@ function BlocoFaq({
           <input value={busca} onChange={(e) => onBusca(e.target.value)} placeholder="Buscar nas perguntas frequentes" aria-label="Buscar nas perguntas frequentes" className="w-full bg-transparent text-sm outline-none" />
         </label>
         <div className="flex flex-wrap gap-1">
-          {modulos.map((m) => (
+          {modulos.map((m, i) => (
             <button
-              key={m}
+              key={`${i}-${m}`}
               type="button"
               aria-pressed={modulo === m}
               onClick={() => onModulo(m)}

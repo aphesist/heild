@@ -13,25 +13,28 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { integrantes } from '@/dados/exemplo'
 import { useAparencia } from '@/hooks/useAparencia'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { Alcadas, ConectarConta, ConectarProvedor, ConfigNfse, ExportarFin, ImportarFinanceiro, PlanoContas, PoliticaInadimplencia, TabelaAvulsos } from './configuracao'
 import { INTEGRANTE_FIN, useFin, useRelogio, type Fin } from './dados'
 import { rotuloSituacao, type SituacaoTela } from './dominio'
+import { comMilhar, faltam, plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 export { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
 
 /** Real sem centavos (totais) ou com centavos (faturas). */
-const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
-export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v).replace('-', '−')
-/** Margem em %, com o limite que ainda diz alguma coisa: "−3.703.629.900%" não cabe nem informa. */
-export const pct = (v: number) => (Math.abs(v) > 999 ? `${v < 0 ? 'abaixo de −' : 'acima de '}999%` : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }).replace('-', '−')}%`)
+/** Com os centavos; `false` só em resumo (indicador, gráfico, análise), dentro de `data-resumo`. */
+export const brl = (v: number, centavos = true) => dinheiro(v, centavos ? 2 : 0).replace('-', '−')
+/** Margem em %, com o teto de `porcento`. */
+export const pct = (v: number) => porcento(v, 1)
 /** Com sinal, para ajustes: +1.200 ou −1.200. */
-export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toLocaleString('pt-BR')}`
+export const comSinal = (v: number) => `${v < 0 ? '−' : '+'}${comMilhar(Math.abs(v))}`
 /** Milhares compactos para eixos: R$ 198 mil. */
-export const mil = (v: number) => `R$ ${Math.round(v / 1000).toLocaleString('pt-BR')} mil`
+export const mil = (v: number) => `R$ ${comMilhar(Math.round(v / 1000))} mil`
 
 /** "1 fatura", "3 faturas": a contagem no texto concorda com o número. */
-export const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
+export { plural }
 
 /** As linhas da lista: os filhos do primeiro elemento (`ul`, `ol` ou a pilha de cartões). */
 const linhasDe = (el: HTMLElement) => [...(el.firstElementChild?.children ?? [])] as HTMLElement[]
@@ -114,7 +117,7 @@ export function ListaRolavel({ children, principal, rente, className }: { childr
       </AreaRolagem>
       {conta && (
         <p data-conta-lista="" className={cn('text-muted-foreground pt-1 text-xs tabular-nums pointer-coarse:pt-4.5', rente && 'px-4 pb-3 sm:px-5')}>
-          {conta.ate.toLocaleString('pt-BR')} de {conta.total.toLocaleString('pt-BR')}
+          {comMilhar(conta.ate)} de {comMilhar(conta.total)}
         </p>
       )}
     </>
@@ -131,21 +134,21 @@ export function Falta({ itens }: { itens: (string | false | null | undefined)[] 
   const falta = itens.filter((x): x is string => !!x)
   return (
     <p role="status" className="text-muted-foreground text-xs empty:hidden">
-      {falta.length > 0 && `Falta ${new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(falta)}.`}
+      {falta.length > 0 && `${faltam(falta, ['Falta', 'Faltam'], (xs) => new Intl.ListFormat('pt-BR', { type: 'conjunction' }).format(xs))}.`}
     </p>
   )
 }
 
 /** O número grande do topo. Valor na casa dos milhões ou bilhões diminui o corpo em vez de quebrar no meio. */
-export function Numero({ valor, ...resto }: ComponentProps<typeof NumeroBase>) {
-  const n = typeof valor === 'string' ? valor.length : 0
-  return <NumeroBase valor={n > 12 ? <span className={cn('whitespace-nowrap', n > 14 ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl')}>{valor}</span> : valor} {...resto} />
+export function Numero(p: ComponentProps<typeof NumeroBase>) {
+  if (typeof p.valor !== 'string' || typeof p.rotulo !== 'string' || p.valor.length <= 12) return <NumeroBase {...p} />
+  return <NumeroBase valor={<span className={cn('whitespace-nowrap', p.valor.length > 14 ? 'text-lg xl:text-xl' : 'text-xl xl:text-2xl')}>{p.valor}</span>} rotulo={p.rotulo} detalhe={p.detalhe} />
 }
 
 /** Moldura das abas: rolagem, largura e o estado "carregando" enquanto o banco do Financeiro chega. */
 export function PaginaFin({ fin, children }: { fin: Fin; children: ReactNode }) {
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">{fin.politica ? children : <Carregando rotulo="Carregando o Financeiro" linhas={6} />}</div>
     </AreaRolagem>
   )
@@ -186,7 +189,7 @@ export function CabecalhoFin({ titulo, sub, status, children, exportar = 'contra
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={fin.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
-            <p className="text-muted-foreground line-clamp-2 text-xs">{status ?? fin.resumo}</p>
+            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{semQuebrarCodigo(status ?? fin.resumo)}</p>
           </div>
           {temIntegrante && (
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: fin.id })}>
@@ -217,7 +220,7 @@ export function MenuConfigurar({ onAbrir }: { onAbrir: (m: ModalConfig) => void 
         Provedor de cobrança
       </ItemMenu>
       <ItemMenu icone={<ReceiptIcon />} detalhe={p?.nfse.nfse_por_servico ? 'uma NFS-e por serviço' : 'vários itens por nota'} onClick={() => onAbrir('nfse')}>
-        NFS-e do escritório
+        <SemQuebra>NFS-e do escritório</SemQuebra>
       </ItemMenu>
       <ItemMenu icone={<GavelIcon />} detalhe="régua, aviso formal, pausa, acordo" onClick={() => onAbrir('politica')}>
         Política de inadimplência
@@ -275,7 +278,7 @@ export function CartoesDaAba({ fin, aba, todas }: { fin: Fin; aba?: string; toda
       {(todos ? lista : lista.slice(0, TETO)).map((c) => (
         <div key={c.id} className="flex flex-col gap-1">
           <CartaoAprovacao
-            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5))} dias` : undefined }}
+            cartao={{ tipo: 'aprovacao', id: c.id, resumo: c.resumo_humano, argumentos: (c.extras?.argumentos_tela as { rotulo: string; valor: string }[]) ?? [], expiraEm: c.expira_em ? `expira em ${plural(Math.max(1, Math.round((Date.parse(c.expira_em) - Date.parse('2026-11-18T12:00:00Z')) / 864e5)), 'dia', 'dias')}` : undefined }}
             onDecidir={(d) => efeitos(c.id, d)}
           />
           <span className="text-muted-foreground px-2 text-xs">quem decide: {c.extras?.alcada === 'administrador' ? 'Administrador' : 'Gestor do Financeiro (na alçada) ou Administrador'}</span>
@@ -335,13 +338,13 @@ export function BarrasReais({ dados }: { dados: { nome: string; h: number }[] })
   const max = Math.max(1, ...dados.map((d) => d.h))
   const total = Math.max(1, dados.reduce((s, d) => s + d.h, 0))
   return (
-    <ul className="flex flex-col gap-2">
-      {dados.map((d) => (
-        <li key={d.nome} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
+    <ul data-resumo className="flex flex-col gap-2">
+      {dados.map((d, i) => (
+        <li key={`${i}-${d.nome}`} className="grid grid-cols-[minmax(0,8rem)_1fr_minmax(7.5rem,max-content)] items-center gap-3 text-sm">
           <span className="truncate" title={d.nome}>{d.nome}</span>
-          <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h)}`} />
+          <span className="h-3 rounded-r-xs" style={{ width: `${(d.h / max) * 100}%`, background: 'color-mix(in oklab, var(--foreground) 55%, transparent)' }} title={`${d.nome}: ${brl(d.h, false)}`} />
           <span className="text-right tabular-nums">
-            {brl(d.h)} <span className="text-muted-foreground text-xs">{Math.round((d.h / total) * 100)}%</span>
+            {brl(d.h, false)} <span className="text-muted-foreground text-xs">{porcento(Math.round((d.h / total) * 100))}</span>
           </span>
         </li>
       ))}

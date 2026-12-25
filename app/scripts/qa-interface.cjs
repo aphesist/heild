@@ -11,7 +11,7 @@
 //   URL_APP=http://localhost:6100/ muda o endereço; larguras: "1440,390" (padrão: as quatro).
 //   QA_ALTO=1 tira o print da página inteira (mais lento). O QA completo, com mais regras, é o ui-lab-qa.cjs.
 //   Grava <pasta>/qa-interface.json com tudo o que achou e imprime o resumo por largura.
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const fs = require('fs')
 const path = require('path')
 
@@ -151,7 +151,7 @@ function medir(toque) {
         const n = (v) => parseFloat(v) || 0
         w = Math.max(w, b.width - n(cs.left) - n(cs.right))
         h = Math.max(h, b.height - n(cs.top) - n(cs.bottom))
-        // Área com tamanho próprio (a do .valor-editavel tem 44px centrados no toque), como no ui-lab-qa.cjs.
+        // Área centralizada por transform (o valor editável): vale o tamanho dela, não a distância até as bordas.
         w = Math.max(w, n(cs.width))
         h = Math.max(h, n(cs.height))
       }

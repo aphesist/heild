@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CheckCircleIcon, FileTextIcon, ShieldCheckIcon, SparkleIcon } from '@phosphor-icons/react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { definirItemDaRota, hashParaDestino, rotaAtual, useHash } from '@/nucleo/rotas'
@@ -84,7 +85,7 @@ type Aberto =
  * diz. Na primeira vez só abre o item (tarefa, ficha): o módulo e a aba já
  * nasceram do endereço na Plataforma.
  */
-function SincronizarRota() {
+function SincronizarRota({ fecharItem }: { fecharItem: () => void }) {
   const hash = useHash()
   const nav = useNavegacao()
   const primeira = useRef(true)
@@ -100,7 +101,10 @@ function SincronizarRota() {
     // Lê o endereço de agora (no modo estrito o efeito roda de novo com o valor antigo da renderização).
     const atual = window.location.hash
     if (atual !== hash) return
-    if (d && atual !== rotaAtual()) nav.irPara(d)
+    if (!d || atual === rotaAtual()) return
+    // O endereço mudou por fora (Voltar, link) e não fala de tarefa, ficha nem trilha: a gaveta delas não fica para trás.
+    if (!d.tarefa && !d.ficha && !d.trilha) fecharItem()
+    nav.irPara(d)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hash])
   return null
@@ -157,7 +161,7 @@ export function FluxosProvider({ children }: { children: ReactNode }) {
   return (
     <NavegacaoProvider value={navInterna}>
       <Ctx.Provider value={fluxos}>
-        <SincronizarRota />
+        <SincronizarRota fecharItem={() => setAberto((a) => (a && ['tarefa', 'ficha', 'trilha'].includes(a.tipo) ? null : a))} />
         {children}
         {aberto?.tipo === 'tarefa' && (
           <FichaTarefa
@@ -375,7 +379,7 @@ function GavetaTransmitir({ p, onFechar }: { p: PedidoTransmitir; onFechar: () =
         <div>
           <dt className="text-muted-foreground text-xs">Certificado</dt>
           <dd className="flex items-center gap-1">
-            <ShieldCheckIcon className="text-success size-4" /> e-CNPJ do escritório (procuração)
+            <ShieldCheckIcon className="text-success size-4" /> <SemQuebra>e-CNPJ do escritório (procuração)</SemQuebra>
           </dd>
         </div>
         <div>

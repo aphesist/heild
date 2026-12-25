@@ -1,12 +1,16 @@
+import { continua } from '@/lib/carteira'
 import type { useLoja } from '@/ambiente/loja'
 import type { UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
 import type { Permissoes } from '@/nucleo/permissoes/telas'
-import type { Cobranca, LinhaCobranca } from '@/nucleo/modelo/financeiro'
+import type { Cobranca, LinhaCobranca, LoteFaturamento } from '@/nucleo/modelo/financeiro'
+import type { Registro } from '@/nucleo/modelo/entidades'
 import { agora, novoId, repos } from '@/nucleo/repositorios'
 import { servicos } from '@/servicos'
 import type { AcaoCartao } from './dados'
 import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoContrato, rotuloCompetencia, servicos as tabServicos, somarDias } from './dominio'
+import { plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /*
  * S07 · O que cada cartão do Financeiro faz quando uma pessoa decide
@@ -17,7 +21,7 @@ import { centavos, dataCurta, gruposDeNota, HOJE, itensNaCompetencia, linhasDoCo
  */
 
 type Loja = ReturnType<typeof useLoja>
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (v: number) => dinheiro(v)
 const quando = () => agora()
 
 /** Próximo número de NFS-e do escritório (série do ano). */
@@ -101,6 +105,48 @@ function notasDa(cbId: string, situacao: 'cancelada' | 'substituida', motivo: st
   for (const p of banco.ler('parcela').filter((x) => x.cobranca_id === cbId && x.situacao === 'aberta')) repos.parcelas.atualizar(p.id, { situacao: 'cancelada' }, { texto: `Parcela ${p.numero} cancelada com a cobrança` })
 }
 
+/** Entre o pedido e a aprovação o cliente pode ter encerrado: o lote aprovado não o leva. */
+const segue = (clienteId?: string | null) => continua(clienteId ? repos.clientes.obter(clienteId) : undefined)
+
+/**
+ * Quem o lote cobra agora. É uma conta só, para o número do cartão, o do bloco e o que a aprovação executa: ficam de fora as
+ * exceções, quem encerrou, quem não tem nada a cobrar no mês e quem já foi cobrado por um lote.
+ */
+export function doLote(lote: Pick<LoteFaturamento, 'competencia' | 'excecoes'>) {
+  const fora = new Set(lote.excecoes.map((e) => e.cliente_id))
+  const cobrados = new Set(banco.ler('cobranca').filter((x) => x.competencia === lote.competencia && x.origem === 'lote' && x.situacao !== 'cancelada').map((x) => x.cliente_id))
+  const previstos = banco
+    .ler('contrato_honorarios')
+    .filter((c) => c.situacao === 'ativo' && !fora.has(c.cliente_id))
+    .map((contrato) => ({ contrato, linhas: linhasDoMes(contrato.cliente_id, lote.competencia).linhas }))
+  const vao = previstos.filter(({ contrato: c, linhas }) => linhas.length > 0 && segue(c.cliente_id) && !cobrados.has(c.cliente_id))
+  return { vao, ficam: previstos.filter((x) => !vao.includes(x)) }
+}
+
+/** Os números que o cartão do lote mostra: enquanto espera a decisão, saem da lista de agora; depois, são os do que saiu. */
+export function numerosDoLote(lote: Omit<LoteFaturamento, keyof Registro | 'mudancas'>) {
+  const { quantidade, total, decimos, avulsos } = lote
+  if (lote.situacao !== 'preparado') return { quantidade, total, decimos, avulsos }
+  const { vao, ficam } = doLote(lote)
+  const somar = (xs: typeof vao, f: (l: LinhaCobranca) => number) => xs.reduce((s, x) => s + x.linhas.reduce((t, l) => t + f(l), 0), 0)
+  // O 13º e os extras do resto da carteira só existem no total guardado: dele sai o de quem ficou de fora.
+  const contar = (guardado: number, f: (l: LinhaCobranca) => boolean) => (lote.agregado ? Math.max(0, guardado - somar(ficam, (l) => Number(f(l)))) : somar(vao, (l) => Number(f(l))))
+  return {
+    quantidade: vao.length + (lote.agregado?.clientes ?? 0),
+    total: centavos(somar(vao, (l) => l.valor) + (lote.agregado?.valor ?? 0)),
+    decimos: contar(decimos, (l) => l.tipo === 'decimo'),
+    avulsos: contar(avulsos, (l) => l.tipo === 'avulso' || l.tipo === 'reembolso'),
+  }
+}
+
+export const ehCartaoDeLote = (id: string) => id === 'fik1' || id === 'sim-fin1' || id === 'cn-ca-lote' || id.startsWith('s07-lote-')
+/** O lote por trás de um cartão: o do chat do Financeiro, o da simulação dele e os que o integrante prepara. */
+export const loteDoCartao = (cartaoId: string): LoteFaturamento | undefined => {
+  if (cartaoId.startsWith('s07-lote-')) return repos.lotesFaturamento.obter(cartaoId.slice('s07-lote-'.length))
+  const lotes = banco.ler('lote_faturamento')
+  return cartaoId === 'sim-fin1' ? lotes.find((l) => l.cartao_id === 'fik1') : lotes.find((l) => l.cartao_id === cartaoId)
+}
+
 type Saida = { texto: string; destino?: Parameters<Loja['toast']>[1]; rotulo?: string }
 
 function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
@@ -108,21 +154,16 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
     case 'lote': {
       const lote = repos.lotesFaturamento.obter(a.lote_id)
       if (!lote) return { texto: 'Lote não encontrado.' }
-      const fora = new Set(lote.excecoes.map((e) => e.cliente_id))
-      const contratos = banco.ler('contrato_honorarios').filter((c) => c.situacao === 'ativo' && !fora.has(c.cliente_id))
-      let n = 0
-      let total = 0
-      for (const c of contratos) {
-        if (banco.ler('cobranca').some((x) => x.cliente_id === c.cliente_id && x.competencia === lote.competencia && x.origem === 'lote' && x.situacao !== 'cancelada')) continue
-        const { linhas } = linhasDoMes(c.cliente_id, lote.competencia)
-        if (!linhas.length) continue
+      const saiu = numerosDoLote(lote)
+      const { vao } = doLote(lote)
+      const daCarteira = lote.agregado?.clientes ?? 0
+      for (const { contrato: c, linhas } of vao) {
         const cb = criarCobranca({ cliente_id: c.cliente_id, competencia: lote.competencia, origem: 'lote', linhas, vencimento: `${lote.competencia}-${String(c.dia_vencimento).padStart(2, '0')}`, lote_id: lote.id, texto: `Cobrança gerada pelo lote de ${rotuloCompetencia(lote.competencia)}, aprovado por ${quem}` })
         marcarFaturados(cb)
-        n++
-        total += cb.valor
       }
-      repos.lotesFaturamento.atualizar(lote.id, { situacao: lote.excecoes.length ? 'parcial' : 'emitido' }, { texto: `${quem} aprovou o lote de ${rotuloCompetencia(lote.competencia)}: ${lote.quantidade} cobranças com NFS-e por serviço` })
-      return { texto: `Lote de ${rotuloCompetencia(lote.competencia)} aprovado: ${n} cobranças de exemplo (${brl(total)}) e mais ${lote.agregado?.clientes ?? 0} da carteira saem com boleto, Pix e NFS-e por serviço.`, destino: { modulo: 'financeiro', aba: 'cobranca' }, rotulo: 'Ver as faturas' }
+      repos.lotesFaturamento.atualizar(lote.id, { ...saiu, situacao: lote.excecoes.length ? 'parcial' : 'emitido' }, { texto: `${quem} aprovou o lote de ${rotuloCompetencia(lote.competencia)}: ${plural(saiu.quantidade, 'cobrança', 'cobranças')}, ${brl(saiu.total)}, com NFS-e por serviço` })
+      if (!saiu.quantidade) return { texto: `Nenhuma cobrança gerada em ${rotuloCompetencia(lote.competencia)}: quem estava no lote encerrou ou já foi cobrado.` }
+      return { texto: `Lote de ${rotuloCompetencia(lote.competencia)} aprovado: ${plural(saiu.quantidade, 'cobrança', 'cobranças')} (${brl(saiu.total)}), com boleto, Pix e NFS-e por serviço${daCarteira ? `; ${vao.length} com fatura aberta aqui e ${daCarteira} da carteira só nos totais` : ''}.`, destino: { modulo: 'financeiro', aba: 'cobranca' }, rotulo: 'Ver as faturas' }
     }
     case 'cancelar_cobranca': {
       const cb = repos.cobrancas.cancelar(a.cobranca_id, a.motivo)
@@ -161,7 +202,7 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const total = centavos(cb.valor * (1 - a.desconto / 100))
       const parcela = centavos(total / a.parcelas)
       for (let i = 0; i < a.parcelas; i++) repos.parcelas.criar({ cobranca_id: cb.id, numero: i + 1, vencimento: somarDias(a.primeira, 30 * i), valor: i === a.parcelas - 1 ? centavos(total - parcela * (a.parcelas - 1)) : parcela, situacao: 'aberta' }, { texto: `Parcela ${i + 1} de ${a.parcelas} do acordo` })
-      repos.cobrancas.anotar(cb.id, `Acordo em ${a.parcelas} parcela(s)${a.desconto ? ` com ${a.desconto}% de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
+      repos.cobrancas.anotar(cb.id, `Acordo em ${plural(a.parcelas, 'parcela', 'parcelas')}${a.desconto ? ` com ${porcento(a.desconto)} de desconto` : ''}, aprovado por ${quem}; a régua para enquanto as parcelas estiverem em dia`, { situacao: 'em_acordo', regua_etapa: 'acordo' }, { ferramenta: 'cobranca.propor_acordo' })
       return { texto: `Acordo registrado: ${a.parcelas}× ${brl(parcela)}. A proposta vai ao cliente pelo número de Gestão e Atendimento.` }
     }
     case 'regua_firme':
@@ -179,24 +220,30 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       const avulsos = a.avulsos.map((id) => repos.servicosAvulsos.obter(id)!).filter(Boolean)
       const despesas = a.despesas.map((id) => repos.despesasAdiantadas.obter(id)!).filter(Boolean)
       const linhas: LinhaCobranca[] = [...avulsos.map((x, k) => ({ id: `la${k}`, tipo: 'avulso' as const, descricao: x.descricao, valor: x.valor, codigo: '17.19', servico: 'societario' as const, ref_id: x.id })), ...despesas.map((d, k) => ({ id: `lr${k}`, tipo: 'reembolso' as const, descricao: `Reembolso: ${d.descricao}`, valor: d.valor, ref_id: d.id }))]
-      const cb = criarCobranca({ cliente_id: a.cliente_id, competencia: a.vencimento.slice(0, 7), origem: avulsos.length ? 'avulsa' : 'reembolso', linhas, vencimento: a.vencimento, texto: `Cobrança avulsa combinando ${linhas.length} item(ns), aprovada por ${quem}` })
+      const cb = criarCobranca({ cliente_id: a.cliente_id, competencia: a.vencimento.slice(0, 7), origem: avulsos.length ? 'avulsa' : 'reembolso', linhas, vencimento: a.vencimento, texto: `Cobrança avulsa combinando ${plural(linhas.length, 'item', 'itens')}, aprovada por ${quem}` })
       marcarFaturados(cb)
       return { texto: `Cobrança avulsa ${cb.numero} emitida (${brl(cb.valor)}).`, destino: { modulo: 'financeiro', aba: 'cobranca', fatura: cb.id }, rotulo: 'Abrir' }
     }
     case 'aprovar_contas': {
       let total = 0
+      let agendadas = 0
+      let faltaOutro = 0
       for (const id of a.ids) {
         const c = repos.contasPagar.obter(id)
         if (!c || c.situacao === 'agendada' || c.situacao === 'paga') continue
         const pol = banco.ler('politica_financeira')[0]
         if (pol && c.valor > pol.limite_dois_aprovadores && !c.extras?.segundo_aprovador) {
           repos.contasPagar.atualizar(id, { aprovador_nome: quem, alerta: `1 de 2 aprovações (${quem}); falta o segundo sócio`, extras: { ...c.extras, primeiro_aprovador: quem } }, { ferramenta: 'conta_pagar.aprovar', texto: `${quem} aprovou ${c.fornecedor} (${brl(c.valor)}); acima de ${brl(pol.limite_dois_aprovadores)}, falta o segundo sócio` })
+          faltaOutro++
           continue
         }
         repos.contasPagar.atualizar(id, { situacao: 'agendada', aprovador_nome: quem, alerta: null }, { ferramenta: 'conta_pagar.aprovar', texto: `${quem} aprovou e agendou ${c.fornecedor} (${brl(c.valor)}); liberação final no banco` })
+        agendadas++
         total += c.valor
       }
-      return { texto: `${a.ids.length} conta(s) agendada(s) · ${brl(total)}. A liberação final sai no banco, com o token de quem libera.` }
+      const espera = faltaOutro ? `${plural(faltaOutro, 'conta espera', 'contas esperam')} a segunda aprovação.` : ''
+      if (!agendadas) return { texto: espera || 'Nada a agendar: estas contas já foram decididas.' }
+      return { texto: `${plural(agendadas, 'conta agendada', 'contas agendadas')} · ${brl(total)}. A liberação final sai no banco, com o token de quem libera.${espera && ` ${espera}`}` }
     }
     case 'ajuste_conciliacao':
       repos.lancamentos.ajustar(a.lancamento_id, a.valor, a.categoria, a.motivo)
@@ -219,17 +266,20 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
       return { texto: 'Aditivo enviado para assinatura eletrônica. Quando o cliente assinar, a versão nova vale a partir da competência.' }
     }
     case 'reajuste': {
-      for (const x of a.contratos) {
+      const vao = a.contratos.filter((x) => segue(repos.contratosHonorarios.obter(x.id)?.cliente_id))
+      for (const x of vao) {
         const c = repos.contratosHonorarios.obter(x.id)
         if (!c || banco.ler('aditivo').some((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado' && d.vigente_de === a.competencia)) continue
         const itens = banco.ler('item_contrato').filter((i) => i.contrato_id === c.id && !i.vigente_ate)
         const antes = itens.reduce((s, i) => s + i.valor, 0)
-        repos.aditivos.criar({ contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: a.competencia, resumo: `Reajuste de ${rotuloCompetencia(a.competencia)} pelo ${a.indice} (${x.percentual.toLocaleString('pt-BR')}%): carta pelo ${a.canal}`, diff: [{ campo: 'total', antes: brl(antes), depois: brl(centavos(antes * (1 + x.percentual / 100))) }], versao_para: c.versao + 1, comunicado_em: quando() })
+        repos.aditivos.criar({ contrato_id: c.id, tipo: 'reajuste', situacao: 'comunicado', vigente_de: a.competencia, resumo: `Reajuste de ${rotuloCompetencia(a.competencia)} pelo ${a.indice} (${porcento(x.percentual)}): carta pelo ${a.canal}`, diff: [{ campo: 'total', antes: brl(antes), depois: brl(centavos(antes * (1 + x.percentual / 100))) }], versao_para: c.versao + 1, comunicado_em: quando() })
       }
-      return { texto: `Cartas de reajuste enviadas a ${a.contratos.length} clientes. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
+      if (!vao.length) return { texto: 'Nenhuma carta enviada: estes clientes encerraram com o escritório.' }
+      return { texto: `Cartas de reajuste enviadas a ${plural(vao.length, 'cliente', 'clientes')}. A aplicação dos valores é outro cartão, na data-base.`, destino: { modulo: 'financeiro', aba: 'contratos' } }
     }
     case 'aplicar_reajuste': {
-      for (const x of a.contratos) {
+      const vao = a.contratos.filter((x) => segue(repos.contratosHonorarios.obter(x.id)?.cliente_id))
+      for (const x of vao) {
         const c = repos.contratosHonorarios.obter(x.id)
         if (!c) continue
         const itens = banco.ler('item_contrato').filter((i) => i.contrato_id === c.id && !i.vigente_ate)
@@ -238,12 +288,13 @@ function executar(a: AcaoCartao, quem: string, loja: Loja): Saida {
           itens: itens.map(({ servico, descricao, setor_id, valor, tipo_cobranca, faixa }) => ({ servico, descricao, setor_id, valor: centavos(valor * (1 + x.percentual / 100)), tipo_cobranca, faixa })),
           vigente_de: a.competencia,
           tipo: 'reajuste',
-          diff: [{ campo: 'reajuste', antes: '—', depois: `${x.percentual.toLocaleString('pt-BR')}% (${a.indice})` }],
+          diff: [{ campo: 'reajuste', antes: '—', depois: `${porcento(x.percentual)} (${a.indice})` }],
           resumo: `Reajuste pelo ${a.indice} aplicado por ${quem}`,
         })
         for (const ad of banco.ler('aditivo').filter((d) => d.contrato_id === c.id && d.tipo === 'reajuste' && d.situacao === 'comunicado')) repos.aditivos.atualizar(ad.id, { situacao: 'vigente' }, { texto: 'Reajuste comunicado passou a valer' })
       }
-      return { texto: `Reajuste aplicado a ${a.contratos.length} contratos a partir de ${rotuloCompetencia(a.competencia)} (nunca retroativo).` }
+      if (!vao.length) return { texto: 'Nenhum reajuste aplicado: estes clientes encerraram com o escritório.' }
+      return { texto: `Reajuste aplicado a ${plural(vao.length, 'contrato', 'contratos')} a partir de ${rotuloCompetencia(a.competencia)} (nunca retroativo).` }
     }
     case 'propor_avulso': {
       const av = repos.servicosAvulsos.atualizar(a.avulso_id, { extras: { proposta_enviada_em: quando() } }, { texto: `${quem} aprovou o envio da proposta do avulso ao cliente` })

@@ -2,6 +2,7 @@ import { usePersistente } from '@/ambiente/loja'
 import type { ArgumentoCartao } from '@/dados/tipos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { lerPerguntas, perguntaAprovada } from './perguntas'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * Envio ao cliente por categoria (04, A.11; 02, adendo "Envio ao cliente"):
@@ -70,7 +71,7 @@ export interface ArgumentosEnvio {
 }
 
 const ddmm = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : (iso ?? ''))
-const brl = (v?: number) => (v === undefined ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' '))
+const brl = (v?: number) => (v === undefined ? '' : dinheiro(v).replace(/\u00a0/g, ' '))
 
 /** Só o texto aprovado sai: a pergunta que voltou a rascunho não tem resposta. */
 const respostaPronta = (id?: string) => perguntaAprovada(id)?.resposta ?? ''

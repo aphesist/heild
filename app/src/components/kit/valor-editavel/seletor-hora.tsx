@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { BotaoLimpar, moverNaGrade } from './comum'
 import type { ConfigValor, PropsSeletor } from './tipos'
+import { plural } from '@/lib/plural'
 
 const dd = (n: number) => String(n).padStart(2, '0')
 const texto = (min: number) => `${dd(Math.floor(min / 60))}:${dd(min % 60)}`
@@ -66,11 +67,11 @@ export function SeletorHora({ config, valor, rotulo, aplicar }: PropsSeletor) {
       }}
     >
       <div className="flex items-center gap-1.5">
-        <Button type="button" size="icon-sm" variant="outline" className="rounded-full" aria-label={`Menos ${passo} minutos`} disabled={atual !== null && atual <= min} onClick={() => somar(-passo)}>
+        <Button type="button" size="icon-sm" variant="outline" className="rounded-full" aria-label={`Menos ${plural(passo, 'minuto', 'minutos')}`} disabled={atual !== null && atual <= min} onClick={() => somar(-passo)}>
           <MinusIcon />
         </Button>
         <input
-          autoFocus
+          autoFocus data-foco
           aria-label={rotulo}
           aria-invalid={!!erro}
           aria-describedby={erro ? `${id}-erro` : undefined}
@@ -88,7 +89,7 @@ export function SeletorHora({ config, valor, rotulo, aplicar }: PropsSeletor) {
           }}
           className="bg-raised shadow-contorno aria-invalid:ring-destructive/50 h-9 min-w-0 flex-1 rounded-md px-2.5 text-center text-base font-medium tabular-nums outline-none aria-invalid:ring-2 pointer-coarse:h-11"
         />
-        <Button type="button" size="icon-sm" variant="outline" className="rounded-full" aria-label={`Mais ${passo} minutos`} disabled={atual !== null && atual >= max} onClick={() => somar(passo)}>
+        <Button type="button" size="icon-sm" variant="outline" className="rounded-full" aria-label={`Mais ${plural(passo, 'minuto', 'minutos')}`} disabled={atual !== null && atual >= max} onClick={() => somar(passo)}>
           <PlusIcon />
         </Button>
       </div>
@@ -103,7 +104,7 @@ export function SeletorHora({ config, valor, rotulo, aplicar }: PropsSeletor) {
         </p>
         <div role="radiogroup" aria-labelledby={`${id}-h`} onKeyDown={andar(6)} className="grid grid-cols-6 gap-0.5">
           {Array.from({ length: 24 }, (_, h) => (
-            <button key={h} type="button" role="radio" aria-checked={h === hora} aria-label={`${h} ${h === 1 ? 'hora' : 'horas'}`} tabIndex={h === (hora !== null && horaVale(hora) ? hora : primeiraHora) ? 0 : -1} disabled={!horaVale(h)} onClick={() => por(h * 60 + (minuto ?? 0))} className={classe(h === hora)}>
+            <button key={h} type="button" role="radio" aria-checked={h === hora} aria-label={`${plural(h, 'hora', 'horas')}`} tabIndex={h === (hora !== null && horaVale(hora) ? hora : primeiraHora) ? 0 : -1} disabled={!horaVale(h)} onClick={() => por(h * 60 + (minuto ?? 0))} className={classe(h === hora)}>
               {dd(h)}
             </button>
           ))}
@@ -116,7 +117,7 @@ export function SeletorHora({ config, valor, rotulo, aplicar }: PropsSeletor) {
           </p>
           <div role="radiogroup" aria-labelledby={`${id}-m`} onKeyDown={andar(colunasMin)} className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${colunasMin}, minmax(0, 1fr))` }}>
             {minutos.map((m, i) => (
-              <button key={m} type="button" role="radio" aria-checked={m === minuto} aria-label={`${m} minutos`} tabIndex={m === minuto || (i === 0 && !minutos.includes(minuto ?? -1)) ? 0 : -1} disabled={!minutoVale(m)} onClick={() => por((hora ?? primeiraHora) * 60 + m)} className={classe(m === minuto)}>
+              <button key={m} type="button" role="radio" aria-checked={m === minuto} aria-label={plural(m, 'minuto', 'minutos')} tabIndex={m === minuto || (i === 0 && !minutos.includes(minuto ?? -1)) ? 0 : -1} disabled={!minutoVale(m)} onClick={() => por((hora ?? primeiraHora) * 60 + m)} className={classe(m === minuto)}>
                 {dd(m)}
               </button>
             ))}

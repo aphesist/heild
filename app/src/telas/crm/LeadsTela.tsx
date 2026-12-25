@@ -15,6 +15,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Campo, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Segmentado, TextoFixo } from '@/components/ui/formulario'
 import { etapasLead, metricasLeads, type EtapaLead, type Lead } from '@/dados/crm'
 import { cn } from '@/lib/utils'
+import { comMilhar, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * CRM › Leads (04, 6): o funil como quadro, do primeiro contato à
@@ -144,7 +146,7 @@ function CartaoLead({ lead: l, onClick, className }: { lead: Lead; onClick?: () 
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{l.nome}</span>
         {l.prazoMin != null && (
           <span className={cn('shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums', l.prazoMin < 0 ? 'bg-destructive/12 text-foreground' : 'bg-warning/15')}>
-            {l.prazoMin < 0 ? `−${-l.prazoMin} min` : `${l.prazoMin} min`}
+            {l.prazoMin < 0 ? `−${comMilhar(-l.prazoMin)} min` : `${comMilhar(l.prazoMin)} min`}
           </span>
         )}
       </span>
@@ -215,7 +217,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
           {etapa.rotulo} · {l.origem} · desde {l.desde.replace('há ', 'há ')}
         </SheetDescription>
       </SheetHeader>
-      <AreaRolagem className="flex flex-col gap-4 p-4 text-sm">
+      <AreaRolagem className="flex flex-col gap-4 p-4 pe-aviso text-sm">
         <ol className="flex gap-1" aria-label="Etapas">
           {etapasLead
             .filter((e) => e.id !== 'perdido')
@@ -239,8 +241,8 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
             <>
               <dt className="text-muted-foreground">Serviços</dt>
               <dd className="flex flex-wrap gap-1">
-                {l.servicos.map((s) => (
-                  <Badge key={s} variant="outline">
+                {l.servicos.map((s, i) => (
+                  <Badge key={`${i}-${s}`} variant="outline">
                     {s}
                   </Badge>
                 ))}
@@ -430,7 +432,7 @@ function DetalheLead({ lead: l, onMover, onAtualizar, onFechar, onAbrirConversa 
               icone={<FileTextIcon />}
               titulo="Gerar proposta"
               nivel="preparar · a IA rascunha da qualificação e da tabela; sai sempre por pessoa"
-              onClick={() => onMover('proposta', { valor: l.valor ?? 'R$ 2.400/mês', proxima: 'rascunho aguardando sua revisão', documentos: [...(l.documentos ?? []).filter((d) => d.tipo !== 'proposta'), { nome: `Proposta ${l.nome}.pdf`, tipo: 'proposta', situacao: 'rascunho' }] })}
+              onClick={() => onMover('proposta', { valor: l.valor ?? 'R$ 2.400,00/mês', proxima: 'rascunho aguardando sua revisão', documentos: [...(l.documentos ?? []).filter((d) => d.tipo !== 'proposta'), { nome: `Proposta ${l.nome}.pdf`, tipo: 'proposta', situacao: 'rascunho' }] })}
             />
           )}
           {l.etapa === 'proposta' && <Acao icone={<SignatureIcon />} titulo="Aceite recebido: gerar contrato" nivel="preparar · assinatura por fornecedor externo" onClick={() => onMover('contrato', { proxima: 'assinatura pendente', documentos: [...(l.documentos ?? []).filter((d) => d.tipo !== 'contrato'), { nome: `Contrato de prestação ${l.nome}.pdf`, tipo: 'contrato', situacao: 'rascunho' }] })} />}
@@ -526,8 +528,8 @@ function Metricas() {
         </Caixa>
         <Caixa titulo="Motivos de perda">
           <ul className="flex flex-col gap-1 text-sm">
-            {m.motivosPerda.map((x) => (
-              <li key={x.motivo} className="flex justify-between">
+            {m.motivosPerda.map((x, i) => (
+              <li key={`${i}-${x.motivo}`} className="flex justify-between">
                 <span>{x.motivo}</span>
                 <span className="tabular-nums">{x.n}</span>
               </li>
@@ -544,7 +546,7 @@ function Metricas() {
                 </span>
                 <span className="text-muted-foreground text-right text-xs tabular-nums">
                   {c.n}
-                  {i > 0 && ` · ${Math.round((c.n / m.conversao[i - 1].n) * 100)}%`}
+                  {i > 0 && m.conversao[i - 1].n > 0 && ` · ${porcento(Math.round((c.n / m.conversao[i - 1].n) * 100))}`}
                 </span>
               </li>
             ))}
@@ -643,7 +645,7 @@ function ListaLeads({ leads, onAbrir }: { leads: Lead[]; onAbrir: (id: string) =
       <div className="flex flex-wrap gap-2 border-b p-3">
         <CampoEscolha rotulo="Origem" valor={origem} onMudar={setOrigem} opcoes={[{ valor: 'todas', rotulo: 'Todas as origens' }, ...['whatsapp', 'site', 'indicação', 'instagram'].map((o) => ({ valor: o, rotulo: o }))]} />
         <CampoEscolha rotulo="Responsável" valor={resp} onMudar={setResp} opcoes={[{ valor: 'todos', rotulo: 'Todos os responsáveis' }, { valor: 'sem', rotulo: 'Sem responsável' }, ...responsaveis.map((r) => ({ valor: r, rotulo: r }))]} />
-        <span className="text-muted-foreground self-center text-xs">{lista.length} leads</span>
+        <span className="text-muted-foreground self-center text-xs">{plural(lista.length, 'lead', 'leads')}</span>
       </div>
       <AreaRolagem className="min-h-0 flex-1">
         <table className="w-full min-w-[720px] text-sm">

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CaretRightIcon, CheckCircleIcon, FingerprintIcon, PenNibIcon, SealCheckIcon, UploadSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
@@ -45,14 +46,16 @@ export function Assinaturas({ ctx }: { ctx: Ctx }) {
       {vis.map((a) => (
         <button key={a.id} type="button" onClick={() => ctx.ir('assinaturas', a.id)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
           <PenNibIcon className="text-muted-foreground size-5 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">{a.titulo}</span>
-            <span className="text-muted-foreground block text-xs">
-              {rotuloNivel[a.nivel]} · {a.origem}
-              {a.prazo && a.situacao === 'aguardando' ? ` · até ${a.prazo.slice(0, 5)}` : ''}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="min-w-0 flex-1 basis-44">
+              <span className="block text-sm font-medium"><SemQuebra>{a.titulo}</SemQuebra></span>
+              <span className="text-muted-foreground block text-xs">
+                {rotuloNivel[a.nivel]} · {a.origem}
+                {a.prazo && a.situacao === 'aguardando' ? ` · até ${a.prazo.slice(0, 5)}` : ''}
+              </span>
             </span>
+            <SeloSituacao a={a} />
           </span>
-          <SeloSituacao a={a} />
           <CaretRightIcon className="text-muted-foreground size-4 shrink-0" />
         </button>
       ))}
@@ -118,7 +121,7 @@ function DetalheAssinatura({ a, ctx }: { a: DocAssinar; ctx: Ctx }) {
           <span className="text-muted-foreground text-xs">{textos.produto}</span>
           <span className="text-muted-foreground text-xs">{a.enviadoEm}</span>
         </header>
-        <h2 className="text-base font-medium">{a.titulo}</h2>
+        <h2 className="text-base font-medium"><SemQuebra>{a.titulo}</SemQuebra></h2>
         <p className="text-sm leading-relaxed">{a.texto}</p>
         <p className="text-muted-foreground text-xs">
           {ctx.clienteNome} · {ctx.contato.nome} ({ctx.contato.papel})
@@ -178,7 +181,7 @@ function DetalheAssinatura({ a, ctx }: { a: DocAssinar; ctx: Ctx }) {
           )}
           {a.nivel === 'qualificada' && (
             <Bloco titulo="Assinar com o seu certificado">
-              <p className="text-sm">Este documento pede assinatura com certificado ICP-Brasil. Baixe, assine no seu emissor ou com o token A3 e mande o arquivo assinado aqui.</p>
+              <p className="text-sm"><SemQuebra>Este documento pede assinatura com certificado ICP-Brasil. Baixe, assine no seu emissor ou com o token A3 e mande o arquivo assinado aqui.</SemQuebra></p>
               <Button
                 className="rounded-full"
                 onClick={() => {

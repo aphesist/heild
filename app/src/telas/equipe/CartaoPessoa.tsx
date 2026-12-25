@@ -37,8 +37,8 @@ export function CartaoPessoa({ pessoa: p, voce, onMensagem }: { pessoa: PessoaDo
         </div>
       </div>
       <ul className="flex min-w-0 flex-wrap gap-1" aria-label="Setores">
-        {p.setores.map((s) => (
-          <li key={s} className="max-w-full min-w-0">
+        {p.setores.map((s, i) => (
+          <li key={`${i}-${s}`} className="max-w-full min-w-0">
             <Badge variant="neutro">{s}</Badge>
           </li>
         ))}

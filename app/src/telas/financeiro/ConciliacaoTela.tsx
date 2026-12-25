@@ -4,7 +4,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { BotaoAcoes, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import type { Lancamento } from '@/nucleo/modelo/financeiro'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
@@ -14,7 +14,6 @@ import { useFin, useIntegranteFin, usePodeFin, type Fin, useTitularEscritorio } 
 import { dataCurta, diasEntre, HOJE } from './dominio'
 import { SeloTitular } from './pecas'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) || 0
 
 /**
  * S07-T05 · Financeiro › Conciliação (FIN-004; 09, 6.2): o extrato chega pelo
@@ -44,7 +43,7 @@ export function ConciliacaoTela() {
   const porRegra = conciliados.filter((l) => l.regra_id).length
   const categorias = fin.categorias.filter((c) => c.ativa).map((c) => c.nome)
   const vencidas = fin.contasBancarias.filter((c) => c.situacao === 'consentimento_vencido' || (c.consentimento_ate && diasEntre(HOJE, c.consentimento_ate) <= 30))
-  const nomeConta = (id: string) => fin.contasBancarias.find((c) => c.id === id)?.nome ?? id
+  const nomeConta = (id: string) => fin.contasBancarias.find((c) => c.id === id)?.nome ?? 'conta removida'
 
   const confirmarUm = (l: Lancamento, categoria: string, texto?: string) => {
     executar(() => {
@@ -58,8 +57,8 @@ export function ConciliacaoTela() {
     })
   }
   const aceitarSeguras = () => {
-    for (const l of seguras) executar(() => repos.lancamentos.atualizar(l.id, { situacao: l.sugestao === 'Transferência entre contas' ? 'transferencia' : 'conciliado', categoria: l.sugestao ?? regraDe(l)?.categoria, regra_id: regraDe(l)?.id }, { texto: `${usuario.nome} aceitou em lote: ${l.descricao_extrato} (regra ${regraDe(l)?.padrao})` }))
-    executar(() => undefined, { sucesso: `${plural(seguras.length, 'lançamento conciliado', 'lançamentos conciliados')} pela regra aprovada.` })
+    const foram = seguras.filter((l) => executar(() => repos.lancamentos.atualizar(l.id, { situacao: l.sugestao === 'Transferência entre contas' ? 'transferencia' : 'conciliado', categoria: l.sugestao ?? regraDe(l)?.categoria, regra_id: regraDe(l)?.id }, { texto: `${usuario.nome} aceitou em lote: ${l.descricao_extrato} (regra ${regraDe(l)?.padrao})` }))).length
+    if (foram) executar(() => undefined, { sucesso: `${plural(foram, 'lançamento conciliado', 'lançamentos conciliados')} pela regra aprovada.` })
   }
   const conciliarAgora = () => {
     const conta = fin.contasBancarias.find((c) => c.situacao === 'ativa' && c.origem === 'open_finance') ?? fin.contasBancarias[0]
@@ -87,7 +86,7 @@ export function ConciliacaoTela() {
 
   return (
     <PaginaFin fin={fin}>
-      <CabecalhoFin titulo="Conciliação" exportar="extrato" status={`Casei ${plural(conciliados.length, 'lançamento', 'lançamentos')} sozinho; ${plural(sugeridos.length, 'sugestão', 'sugestões')} e ${plural(divergencias.length, 'divergência', 'divergências')} esperam você`} sub={`Extrato pelo provedor de cobrança e pelo Open Finance · ${plural(fin.contasBancarias.length, 'conta', 'contas')} · nada muda o valor do banco: correção é ajuste`}>
+      <CabecalhoFin titulo="Conciliação" exportar="extrato" status={`Casei ${plural(conciliados.length, 'lançamento', 'lançamentos')} sozinho; ${plural(sugeridos.length, 'sugestão', 'sugestões')} e ${plural(divergencias.length, 'divergência', 'divergências')} para você`} sub={`Extrato pelo provedor de cobrança e pelo Open Finance · ${plural(fin.contasBancarias.length, 'conta', 'contas')} · nada muda o valor do banco: correção é ajuste`}>
         <SeloTitular titular={titular} />
         {pode && (
           <Button size="sm" variant="outline" className="rounded-full" disabled={integrante.fazendo('conciliar')} onClick={conciliarAgora}>
@@ -101,7 +100,7 @@ export function ConciliacaoTela() {
       {vencidas.slice(0, 2).map((c) => (
         <Nota key={c.id} tom="alerta">
           <WarningIcon className="text-warning mr-1 inline size-4" weight="fill" />
-          {c.situacao === 'consentimento_vencido' ? `${c.nome}: o consentimento do Open Finance venceu em ${dataCurta(c.consentimento_ate)}; o extrato parou de chegar.` : `${c.nome}: o consentimento vence em ${dataCurta(c.consentimento_ate)} (${diasEntre(HOJE, c.consentimento_ate!)} dias).`}{' '}
+          {c.situacao === 'consentimento_vencido' ? `${c.nome}: o consentimento do Open Finance venceu em ${dataCurta(c.consentimento_ate)}; o extrato parou de chegar.` : `${c.nome}: o consentimento vence em ${dataCurta(c.consentimento_ate)} (${plural(diasEntre(HOJE, c.consentimento_ate!), 'dia', 'dias')}).`}{' '}
           {podeConectar && (
             <Button size="sm" variant="outline" className="ml-1 rounded-full" onClick={() => setModal({ tipo: 'renovar', conta: c.id })}>
               Renovar consentimento
@@ -118,10 +117,10 @@ export function ConciliacaoTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={fin.lancamentos.length} rotulo="lançamentos de 01/11 a hoje" />
-          <Numero valor={conciliados.length} rotulo="conciliados" detalhe={`${porRegra} por regra aprovada`} />
-          <Numero valor={sugeridos.length} rotulo="sugestões para confirmar" detalhe={`${plural(seguras.length, 'segura', 'seguras')} (regra aprovada)`} />
-          <Numero valor={divergencias.length} rotulo="divergências" />
+          <Numero valor={fin.lancamentos.length} rotulo={['lançamento de 01/11 a hoje', 'lançamentos de 01/11 a hoje']} />
+          <Numero valor={conciliados.length} rotulo={['conciliado', 'conciliados']} detalhe={`${porRegra} por regra aprovada`} />
+          <Numero valor={sugeridos.length} rotulo={['sugestão para confirmar', 'sugestões para confirmar']} detalhe={`${plural(seguras.length, 'segura', 'seguras')} (regra aprovada)`} />
+          <Numero valor={divergencias.length} rotulo={['divergência', 'divergências']} />
           <Numero valor={brl(fin.contasBancarias.filter((c) => c.saldo > 0).reduce((s, c) => s + c.saldo, 0))} rotulo="saldo no banco = no sistema" />
         </div>
       </Caixa>
@@ -360,7 +359,7 @@ function Regras({ fin, pode }: { fin: Fin; pode: boolean }) {
 /** S07-A31 · Ajuste manual: vira cartão; o lançamento original não muda (o ajuste é outro lançamento). */
 function Ajuste({ fin, l, onFechar }: { fin: Fin; l: Lancamento; onFechar: () => void }) {
   const integrante = useIntegranteFin()
-  const [valor, setValor] = useState(String(-l.valor).replace('.', ','))
+  const [valor, setValor] = useState<number | null>(-l.valor)
   const [categoria, setCategoria] = useState(l.sugestao ?? 'Tarifas bancárias')
   const [motivo, setMotivo] = useState('')
   return (
@@ -370,19 +369,20 @@ function Ajuste({ fin, l, onFechar }: { fin: Fin; l: Lancamento; onFechar: () =>
       titulo="Ajuste manual"
       descricao={`${l.descricao_extrato} · ${brl(l.valor, true)}. O lançamento do banco é imutável: o ajuste entra como outro lançamento, ligado a ele, depois do cartão aprovado.`}
       acao="Preparar o cartão"
-      acaoDesabilitada={!motivo.trim()}
+      acaoDesabilitada={!motivo.trim() || !valor}
       onAcao={() => {
-        integrante.pedirCartao({ id: `ajuste-${l.id}`, acao: { tipo: 'ajuste_conciliacao', lancamento_id: l.id, valor: numero(valor), categoria, motivo: motivo.trim() }, resumo: `Ajuste manual em ${l.descricao_extrato}`, argumentos: [{ rotulo: 'Ajuste', valor: brl(numero(valor), true) }, { rotulo: 'Categoria', valor: categoria }, { rotulo: 'Motivo', valor: motivo.trim() }], texto: 'Preparei o ajuste que você pediu; o lançamento do banco fica como veio e o ajuste entra ligado a ele.', aba: 'conciliacao', alcada: 'gestor', ferramenta: 'conciliacao.ajustar' })
+        if (!valor) return
+        integrante.pedirCartao({ id: `ajuste-${l.id}`, acao: { tipo: 'ajuste_conciliacao', lancamento_id: l.id, valor, categoria, motivo: motivo.trim() }, resumo: `Ajuste manual em ${l.descricao_extrato}`, argumentos: [{ rotulo: 'Ajuste', valor: brl(valor, true) }, { rotulo: 'Categoria', valor: categoria }, { rotulo: 'Motivo', valor: motivo.trim() }], texto: 'Preparei o ajuste que você pediu; o lançamento do banco fica como veio e o ajuste entra ligado a ele.', aba: 'conciliacao', alcada: 'gestor', ferramenta: 'conciliacao.ajustar' })
         onFechar()
       }}
     >
-      <Campo rotulo="Valor do ajuste (R$, com sinal)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} />}</Campo>
+      <Campo rotulo="Valor do ajuste (R$, com sinal)">{(id) => <CampoNumero id={id} tipo="dinheiro" min={-99_999_999_999.99} nome="Ajuste" valor={valor} onMudar={setValor} />}</Campo>
       <Campo rotulo="Categoria">{(id) => <CampoEscolha id={id} valor={categoria} onMudar={setCategoria} opcoes={fin.categorias.filter((c) => c.ativa).map((c) => ({ valor: c.nome, rotulo: c.nome }))} />}</Campo>
       <Campo rotulo="Motivo" ajuda="Ajuste exige o motivo.">{(id) => <CampoTexto id={id} valor={motivo} onMudar={setMotivo} placeholder="Ex.: juros recebidos a mais na baixa" />}</Campo>
       <p className="text-muted-foreground flex items-center gap-1 text-xs">
         <PencilSimpleIcon className="size-3" /> O mês fechado não aceita ajuste retroativo: reabra com motivo.
       </p>
-      <Falta itens={[!motivo.trim() && 'o motivo']} />
+      <Falta itens={[!valor && 'o valor do ajuste', !motivo.trim() && 'o motivo']} />
     </GavetaFormulario>
   )
 }

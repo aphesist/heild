@@ -10,6 +10,8 @@ import type { BpoEntrega } from '@/nucleo/modelo/entidades'
 import { useEscritorio, useTabela } from '@/nucleo/react'
 import { brl, dataHora, diasAte, quando, type ContratanteVista, type EmpresaVista } from './dados'
 import { useVariaveisContratante } from './ModuloBpo'
+import { comMilhar, faltam, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * S08d · O relatório mensal como folha (10, 7.4): o da empresa BPO com a marca
@@ -132,7 +134,7 @@ export function RelatorioEmpresa({ e, entrega, aberto, onFechar, podeFechar, onF
                     <WarningIcon className="text-warning mt-0.5 size-4 shrink-0" weight="fill" /> {m.texto}
                   </li>
                 ))}
-                {e.fila.length > 0 && <li className="text-muted-foreground text-xs">{e.fila.length} pedido(s) em andamento na fila</li>}
+                {e.fila.length > 0 && <li className="text-muted-foreground text-xs">{plural(e.fila.length, 'pedido', 'pedidos')} em andamento na fila</li>}
               </ul>
             )}
           </Secao>
@@ -177,7 +179,7 @@ export function useConteudoContratante(c: ContratanteVista) {
     const pendentes = c.fila.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final')
     const atrasadosBpo = c.fila.filter((f) => f.bola === 'bpo' && diasAte(f.prazo) < 0)
     const desvios = [
-      ...pendentes.map((f) => ({ texto: `${f.texto} (${f.cliente_final}): ${f.faltando.length ? `falta ${f.faltando.join(', ')}` : f.bola === 'contratante' ? 'aguardando vocês' : 'aguardando o cliente final'}`, de: 'contratante' as const })),
+      ...pendentes.map((f) => ({ texto: `${f.texto} (${f.cliente_final}): ${f.faltando.length ? faltam(f.faltando) : f.bola === 'contratante' ? 'aguardando vocês' : 'aguardando o cliente final'}`, de: 'contratante' as const })),
       ...atrasadosBpo.map((f) => ({ texto: `${f.texto} (${f.cliente_final}): passou do prazo do contrato`, de: 'bpo' as const })),
       ...((c.extras?.desvios as { texto: string; de: 'bpo' | 'contratante' }[] | undefined) ?? []),
     ]
@@ -197,10 +199,10 @@ export function RelatorioContratante({ c, entrega, aberto, onFechar, podeFechar,
           <DialogTitle className="text-lg font-normal">Relatório de {rotuloCompetencia(competencia)} · {c.nome}</DialogTitle>
           <DialogDescription>{enviado ? `Enviado ${dataHora(entrega?.enviado_em)} por ${entrega?.enviado_por}. Sai com a marca de ${c.nome}, nunca com a do BPO.` : 'Rascunho. Sai com a marca do contratante, nunca com a do BPO.'}</DialogDescription>
         </DialogHeader>
-        <Folha estilo={estilo} marca={c.nome} sigla={siglaDe(c.nome)} titulo={`Relatório do mês · ${rotuloCompetencia(competencia)}`} sub={`${c.clientes_finais.length} empresas atendidas · contrato de ${c.contrato.sla_h} h por pedido completo`} rodape="Desvios explicados: do lado de vocês (bola com vocês ou com o cliente final, SLA pausado) ou da equipe. Controles: trilha por contratante, acessos de convidados registrados, lista de suboperadores (LGPD).">
+        <Folha estilo={estilo} marca={c.nome} sigla={siglaDe(c.nome)} titulo={`Relatório do mês · ${rotuloCompetencia(competencia)}`} sub={`${plural(c.clientes_finais.length, 'empresa atendida', 'empresas atendidas')} · contrato de ${comMilhar(c.contrato.sla_h)} h por pedido completo`} rodape="Desvios explicados: do lado de vocês (bola com vocês ou com o cliente final, SLA pausado) ou da equipe. Controles: trilha por contratante, acessos de convidados registrados, lista de suboperadores (LGPD).">
           <div className="grid gap-4 sm:grid-cols-2">
             <Secao titulo="SLA">
-              <Linha rotulo="No prazo no mês" valor={`${c.sla_mes}%`} tom={c.sla_mes < 90 ? 'erro' : 'ok'} />
+              <Linha rotulo="No prazo no mês" valor={porcento(c.sla_mes)} tom={c.sla_mes < 90 ? 'erro' : 'ok'} />
               <Linha rotulo="Desvios do BPO" valor={desvios.filter((d) => d.de === 'bpo').length} />
               <Linha rotulo="Desvios do lado de vocês" valor={desvios.filter((d) => d.de === 'contratante').length} />
             </Secao>

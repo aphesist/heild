@@ -8,6 +8,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { Badge } from '@/components/ui/badge'
 import type { DefWidget } from '@/components/widgets/tipos'
 import type { CtxAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Widgets que toda aba tem (03, seção 5): B pendências, E ações,
@@ -19,11 +20,11 @@ function pendenciasDe(aba: CtxAba['aba'], cliente: CtxAba['cliente'], tarefas: T
   if (!cliente)
     return tarefas
       .filter((t) => t.setor === aba.setor && t.status === 'aguardando_cliente' && t.cliente)
-      .map((t) => ({ id: t.id, item: t.titulo, cliente: t.cliente, desde: t.diasAguardando ? `há ${t.diasAguardando} ${t.diasAguardando === 1 ? 'dia' : 'dias'}` : 'hoje', cobrancas: 1 }))
+      .map((t) => ({ id: t.id, item: t.titulo, cliente: t.cliente, desde: t.diasAguardando ? `há ${plural(t.diasAguardando, 'dia', 'dias')}` : 'hoje', cobrancas: 1 }))
   if (cliente.id === 'c1') return aba.pendencias
   return tarefas
     .filter((t) => t.cliente === cliente.nome && t.setor === aba.setor && t.status === 'aguardando_cliente')
-    .map((t) => ({ id: t.id, item: t.titulo, desde: t.diasAguardando ? `há ${t.diasAguardando} ${t.diasAguardando === 1 ? 'dia' : 'dias'}` : 'hoje', cobrancas: 1 }))
+    .map((t) => ({ id: t.id, item: t.titulo, desde: t.diasAguardando ? `há ${plural(t.diasAguardando, 'dia', 'dias')}` : 'hoje', cobrancas: 1 }))
 }
 
 const docsPorSetor: Partial<Record<SetorIntegrante, [string, string, string][]>> = {
@@ -65,7 +66,7 @@ function documentosDe(aba: CtxAba['aba'], cliente: CtxAba['cliente']): Documento
   }))
 }
 
-export function widgetsComuns({ aba, cliente, clientesNaCarteira, tarefas, integrante }: CtxAba): DefWidget[] {
+export function widgetsComuns({ aba, cliente, tarefas, integrante }: CtxAba): DefWidget[] {
   const pendencias = pendenciasDe(aba, cliente, tarefas)
   const documentos = documentosDe(aba, cliente)
   const doSetor = tarefas.filter((t) => t.setor === aba.setor && (!cliente || aba.id === 'gestao' || t.cliente === cliente.nome))
@@ -88,10 +89,10 @@ export function widgetsComuns({ aba, cliente, clientesNaCarteira, tarefas, integ
       acao:
         cartoes > 0 ? (
           <Badge variant="destaque">
-            {cartoes} {cartoes === 1 ? 'cartão' : 'cartões'}
+            {plural(cartoes, 'cartão', 'cartões')}
           </Badge>
         ) : undefined,
-      conteudo: () => <AcoesAba itens={aba.acoes} carteira={cliente ? undefined : clientesNaCarteira} />,
+      conteudo: () => <AcoesAba itens={aba.acoes} naCarteira={!cliente} />,
     },
     {
       id: 'tarefas',

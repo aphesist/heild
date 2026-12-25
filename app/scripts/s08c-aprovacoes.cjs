@@ -7,7 +7,7 @@
 // celular de 390 px; tema escuro, Condesp e Requinte. Termina restaurando a demonstração.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s08c-aprovacoes.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -104,7 +104,7 @@ const { chromium } = require('playwright')
   await editarEmLinha('Alçada de conferência de Lucas Prado', '2000')
   ok(await visivel(p.getByRole('button', { name: /Alçada de conferência de Lucas Prado: R\$\s?2\.000/ })), 'alçada de conferência de Lucas salva (R$ 2.000)')
   await editarEmLinha('Teto do WhatsApp', '2500')
-  ok(await visivel(p.getByText(/Lote de até R\$\s2\.500 pode ser aprovado/)), 'teto da aprovação pelo WhatsApp salvo')
+  ok(await visivel(p.getByText(/Lote de até R\$\s2\.500,00 pode ser aprovado/)), 'teto da aprovação pelo WhatsApp salvo')
   await p.getByRole('checkbox', { name: 'Contas a Pagar faz sozinho: Capturar as contas novas do ERP e do DDA' }).uncheck()
   await espera(500)
   ok(await visivel(p.getByText('tirado da lista: prepara e uma pessoa conclui')), 'o Administrador tira a captura da lista do "faz sozinho"')
@@ -181,7 +181,7 @@ const { chromium } = require('playwright')
   await p.getByRole('list', { name: 'Contas conferidas de Padaria Pão Quente ME' }).locator('li', { hasText: 'Laticínios Serra' }).getByRole('button', { name: 'Pôr no próximo lote' }).click()
   await espera(400)
   ok(await visivel(p.getByText(/aprovação reforçada \(2 pessoas\) por exceção/)), 'lote com exceção vai à aprovação reforçada')
-  ok(await visivel(p.getByText(/acima de R\$\s2\.500: só no app/)), 'lote acima do teto do WhatsApp: só no app, com segundo fator')
+  ok(await visivel(p.getByText(/acima de R\$\s2\.500,00: só no app/)), 'lote acima do teto do WhatsApp: só no app, com segundo fator')
   await shot('proximo-lote')
   await p.getByRole('button', { name: /Montar lote e enviar ao cliente/ }).click()
   await espera(400)
@@ -232,7 +232,7 @@ const { chromium } = require('playwright')
   await dlg().getByLabel('Limite por dia (R$)').fill('1000')
   await dlg().getByRole('button', { name: 'Mandar para o aceite' }).click()
   await espera(500)
-  ok(await visivel(p.getByText(/R\$\s1\.000 por dia · proposta por Fernanda/)), 'proposta de alçada com limite por dia aguarda o sócio')
+  ok(await visivel(p.getByText(/R\$\s1\.000,00 por dia · proposta por Fernanda/)), 'proposta de alçada com limite por dia aguarda o sócio')
   await appComo('João Batista')
   if (await visivel(p.getByText('O escritório propôs novas alçadas de pagamento'))) await p.getByRole('button', { name: 'Aceitar', exact: true }).click()
   await espera(500)

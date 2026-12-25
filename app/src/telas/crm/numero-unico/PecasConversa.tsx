@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsLeftRightIcon, CaretDownIcon, FlowArrowIcon, SunHorizonIcon, UserSwitchIcon, WarningIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { Aviso } from '@/components/kit'
@@ -11,6 +12,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { numeroDaConversa, numeroNoAr, numeroProprioDe, type CanalNumero } from './canais'
 import { saudeDoCanal } from './CartaoNumero'
 import { avisoDeTransferencia } from './motor'
+import { plural } from '@/lib/plural'
 
 const nomeSetor = (s: SetorIntegrante) => rotuloSetor[s] ?? s
 
@@ -93,7 +95,7 @@ export function ConversaAnterior({ anterior, renderItem }: { anterior: ConversaC
         <ArrowsLeftRightIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1">
           Antes, em {nomeSetor(anterior.setor)}
-          {anterior.responsavel ? `, com ${anterior.responsavel}` : ''}: {mensagens} {mensagens === 1 ? 'mensagem' : 'mensagens'}, só para leitura
+          {anterior.responsavel ? `, com ${anterior.responsavel}` : ''}: {plural(mensagens, 'mensagem', 'mensagens')}, só para leitura
         </span>
         <CaretDownIcon className={cn('size-3 shrink-0 transition-transform', !aberta && '-rotate-90')} aria-hidden />
       </button>
@@ -129,7 +131,7 @@ export function GavetaTransferir({ c, setor, numeros, responsavel, onFechar, onC
             <label key={String(o.v)} className={cn('bg-raised flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm', manter === o.v ? 'border-foreground' : 'border-border')}>
               <input type="radio" name="numero" checked={manter === o.v} onChange={() => setManter(o.v)} className="accent-foreground dark:[color-scheme:dark] mt-0.5 size-4 shrink-0" />
               <span className="min-w-0">
-                <span className="block font-medium break-words">{o.titulo}</span>
+                <span className="block font-medium break-words"><SemQuebra>{o.titulo}</SemQuebra></span>
                 <span className="text-muted-foreground block text-xs">{o.texto}</span>
               </span>
             </label>
@@ -163,7 +165,7 @@ export function AvisoForaDoAr({ numero, onVerNumeros }: { numero: CanalNumero; o
     <div role="alert" className="bg-destructive/10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-3 py-2 text-xs">
       <WarningIcon weight="fill" className="text-destructive size-4 shrink-0" aria-hidden />
       <span className="min-w-0 grow basis-40">
-        O {numero.numero} {numero.estado === 'desconectada' ? 'está desligado' : 'caiu'}: nada sai pelo WhatsApp até reconectar. Dá para responder por e-mail ou deixar uma nota.
+        O {numero.numero} {numero.estado === 'desconectada' ? 'está desligado' : 'caiu'}<SemQuebra>: nada sai pelo WhatsApp até reconectar. Dá para responder por e-mail ou deixar uma nota.</SemQuebra>
       </span>
       <Button size="sm" variant="outline" className="h-7 rounded-full px-2.5 text-xs" onClick={onVerNumeros}>
         Abrir Números

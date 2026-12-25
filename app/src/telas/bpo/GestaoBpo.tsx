@@ -1,12 +1,15 @@
+import { centavos, porcento } from '@/lib/numeros'
+import { comMilhar, concorda, semPlural } from '@/lib/plural'
 import { ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, DiceFiveIcon, EyeIcon, FileTextIcon, PaperPlaneTiltIcon, PlusIcon, ReceiptIcon, RobotIcon, ScalesIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { BarraUso } from '@/components/compostos/blocos'
 import { EstadoVazio, SePode, useAcao, useConfirmar, usePode, ValorEditavel, DuasPilhas } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import { P } from '@/dados/arquivos'
 import { tributacaoServico } from '@/dados/financeiro'
 import { custoHora as custoEscritorio, custoHoraPacoteBpo } from '@/dados/timesheet'
@@ -32,7 +35,7 @@ export const excedenteDe = (e: EmpresaVista) => Math.max(0, e.perfil.volume.lanc
 /** Crédito de SLA do contrato: 1% do honorário do BPO por ponto abaixo da meta, até 10%, só com desvio do BPO (desvio do cliente não gera crédito). */
 export function creditoSla(honorario: number, mes: number, meta: number, desviosBpo: number) {
   if (mes >= meta || desviosBpo === 0) return 0
-  return Math.round(honorario * Math.min(0.1, (meta - mes) / 100))
+  return centavos(honorario * Math.min(0.1, (meta - mes) / 100))
 }
 
 /** Prazo de contestação do extrato: três dias úteis depois do envio (no "hoje" do BPO, 18/11 → 23/11). */
@@ -66,18 +69,22 @@ export function margemPorDepto(c: ContratanteVista) {
     // O custo segue metade pela carteira do departamento e metade pela fila dele (a fila do mês é pequena para pesar sozinha).
     const peso = 0.5 * (empresas[i] / somaE) + 0.5 * (fila[i] / somaF)
     const cst = custo * peso
-    return { depto: d, honorario: Math.round(hon), horas: Math.round(c.horas_mes * peso), margem: hon > 0 ? Math.round(((hon - cst) / hon) * 100) : 0 }
+    return { depto: d, honorario: centavos(hon), horas: Math.round(c.horas_mes * peso), margem: hon > 0 ? Math.round(((hon - cst) / hon) * 100) : 0 }
   })
 }
 
 /** "1 lançamento", "3 admissões": a quantidade com a unidade do extrato no número certo. */
 export function qtdUnidade(q: number, unidade: string) {
-  if (q !== 1) return `${q.toLocaleString('pt-BR')} ${unidade}`
-  return `1 ${unidade
-    .split(' ')
-    .map((w) => w.replace(/ões$/, 'ão').replace(/ns$/, 'm').replace(/s$/, ''))
-    .join(' ')}`
+  return `${comMilhar(q)} ${nomeUnidade(q, unidade)}` // plural: nomeUnidade já concorda com a quantidade
 }
+/** Só o nome da unidade, concordando com a quantidade que aparece ao lado. */
+export const nomeUnidade = (q: number, unidade: string) =>
+  q !== 1
+    ? unidade
+    : unidade
+        .split(' ')
+        .map((w) => w.replace(/ões$/, 'ão').replace(/ns$/, 'm').replace(/s$/, ''))
+        .join(' ')
 
 export const rotuloDeptoG: Record<string, string> = { dp: 'DP', fiscal: 'Fiscal', contabil: 'Contábil', societario: 'Societário' }
 
@@ -158,15 +165,15 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
         const credito = creditoSla(e.perfil.honorario, e.perfil.sla.mes, e.perfil.sla.meta, e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length)
         return (
           <Caixa key={e.clienteId}>
-            <TituloBloco descricao={`SLA ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%) · ${e.perfil.analista_nome}`}>{e.nome}</TituloBloco>
+            <TituloBloco descricao={`SLA ${porcento(e.perfil.sla.mes)} (meta ${porcento(e.perfil.sla.meta)}) · ${e.perfil.analista_nome}`}>{e.nome}</TituloBloco>
             <div className="bg-sunken h-2 overflow-hidden rounded-full" role="meter" aria-label={`SLA no prazo de ${e.nome}`} aria-valuenow={e.perfil.sla.mes} aria-valuemin={0} aria-valuemax={100}>
               <div className={cn('h-full rounded-full', e.perfil.sla.mes < e.perfil.sla.meta ? 'bg-destructive' : 'bg-foreground/70')} style={{ width: `${e.perfil.sla.mes}%` }} />
             </div>
             <ListaRolavel className="max-h-40">
             <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
               {e.perfil.sla.desvios.length === 0 && <li>sem desvios no mês</li>}
-              {e.perfil.sla.desvios.map((d) => (
-                <li key={d.texto}>
+              {e.perfil.sla.desvios.map((d, i) => (
+                <li key={`${i}-${d.texto}`}>
                   desvio {d.de === 'bpo' ? 'do BPO' : 'do cliente'}: {d.texto}
                 </li>
               ))}
@@ -220,7 +227,7 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
               <li className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 gap-y-2 py-3">
                 <FileTextIcon className="text-muted-foreground mt-0.5 size-4" />
                 <span className="min-w-0">
-                  {e.contabil ? 'Fechamento ao setor Contábil (bpo.mes_fechado)' : 'Fechamento ao contador da empresa (BPO-013)'}
+                  {semQuebrarCodigo(e.contabil ? 'Fechamento ao setor Contábil (bpo.mes_fechado)' : 'Fechamento ao contador da empresa (BPO-013)')}
                   <span className="text-muted-foreground block text-xs">{fch?.situacao === 'enviado' ? `entregue ${dataHora(fch.enviado_em)}` : rel?.situacao !== 'enviado' ? 'até dia 7 · feche o relatório antes' : e.transacoes.length ? `até dia 7 · ainda há ${plural(e.transacoes.length, 'lançamento', 'lançamentos')} do extrato para conciliar` : 'até dia 7 · conciliação sem pendência e relatório aprovado'}</span>
                 </span>
                 <span className="col-start-2 flex flex-wrap items-center gap-2 empty:hidden">
@@ -255,11 +262,11 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
                 <span className="min-w-0 flex-1">
                   {a}
                   <span className="text-muted-foreground block text-xs">
-                    {deles.length} empresa{deles.length > 1 ? 's' : ''} · {plural(deles.reduce((t, e) => t + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0), 'desvio', 'desvios')} do BPO · {deles.filter((e) => e.audit.cor === 'vermelho').length} no vermelho
+                    {plural(deles.length, 'empresa', 'empresas')} · {plural(deles.reduce((t, e) => t + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0), 'desvio', 'desvios')} do BPO · {deles.filter((e) => e.audit.cor === 'vermelho').length} no vermelho
                   </span>
                 </span>
                 <span className={cn('tabular-nums', s < meta && 'text-destructive-text')}>
-                  {s}%{s < meta && <span className="text-xs"> · abaixo</span>}
+                  {porcento(s)}{s < meta && <span className="text-xs"> · abaixo</span>}
                 </span>
               </li>
             )
@@ -274,10 +281,10 @@ export function EntregasBpoTela({ empresa }: PropsBpo) {
       <CabecalhoBpo integrante="i-bpo-gerencial" titulo="Entregas e SLA" sub="Outubro a fechar e novembro em curso · o SLA é o combinado no contrato de cada empresa e pausa quando a bola está com o cliente" />
       <Caixa>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Numero valor={`${Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length)}%`} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
-          <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo="desvios no mês" detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
-          <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo="relatórios de outubro enviados" detalhe={`de ${lista.length} · até o dia 5`} />
-          <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo="fechamentos entregues" detalhe="Contábil ou contador da empresa" />
+          <Numero valor={porcento(Math.round(lista.reduce((s, e) => s + e.perfil.sla.mes, 0) / lista.length))} rotulo="SLA médio" detalhe={`${lista.filter((e) => e.perfil.sla.mes < e.perfil.sla.meta).length} abaixo da meta`} />
+          <Numero valor={lista.reduce((s, e) => s + e.perfil.sla.desvios.length, 0)} rotulo={['desvio no mês', 'desvios no mês']} detalhe={`${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'bpo').length, 0)} do BPO · ${lista.reduce((s, e) => s + e.perfil.sla.desvios.filter((d) => d.de === 'cliente').length, 0)} do cliente`} />
+          <Numero valor={lista.filter((e) => relatorioDe(e)?.situacao === 'enviado').length} rotulo={['relatório de outubro enviado', 'relatórios de outubro enviados']} detalhe={`de ${lista.length} · até o dia 5`} />
+          <Numero valor={lista.filter((e) => fechamentoDe(e)?.situacao === 'enviado').length} rotulo={['fechamento entregue', 'fechamentos entregues']} detalhe="Contábil ou contador da empresa" />
         </div>
       </Caixa>
       {empresa ? (
@@ -316,12 +323,12 @@ function RevisarSla({ e, gestor, onFechar }: { e: EmpresaVista; gestor: boolean;
       aberta
       onFechar={onFechar}
       titulo={`SLA de outubro · ${e.nome}`}
-      descricao={`${e.perfil.sla.mes}% no prazo, meta de ${e.perfil.sla.meta}% no contrato. Cada desvio é do BPO ou do cliente; o relógio pausa com o cliente. Uma pessoa revisa antes de fechar.`}
+      descricao={`${porcento(e.perfil.sla.mes)} no prazo, meta de ${porcento(e.perfil.sla.meta)} no contrato. Cada desvio é do BPO ou do cliente; o relógio pausa com o cliente. Uma pessoa revisa antes de fechar.`}
       acao="Fechar o SLA do mês"
       acaoDesabilitada={!gestor}
       onAcao={() => {
         const ok = executar(
-          () => repos.bpo.perfis.atualizar(e.perfil.id, { sla: { ...e.perfil.sla, desvios }, extras: { ...e.perfil.extras, sla_fechado: { por: usuario.nome, em: agoraBpo(), credito } } }, { texto: `${usuario.nome} fechou o SLA de outubro de ${e.nome}: ${e.perfil.sla.mes}%${credito ? `, crédito de ${brl(credito)} na próxima fatura` : ''}` }),
+          () => repos.bpo.perfis.atualizar(e.perfil.id, { sla: { ...e.perfil.sla, desvios }, extras: { ...e.perfil.extras, sla_fechado: { por: usuario.nome, em: agoraBpo(), credito } } }, { texto: `${usuario.nome} fechou o SLA de outubro de ${e.nome}: ${porcento(e.perfil.sla.mes)}${credito ? `, crédito de ${brl(credito)} na próxima fatura` : ''}` }),
           { sucesso: credito ? `SLA fechado: crédito de ${brl(credito)} avisado ao Financeiro` : 'SLA fechado sem crédito' },
         )
         if (ok && credito) loja.avisar({ para: [], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: `Crédito de SLA de ${brl(credito)} para ${e.nome}`, detalhe: 'Desconto na próxima fatura, pelo contrato do BPO', destino: { modulo: 'financeiro', aba: 'cobranca' } })
@@ -331,7 +338,7 @@ function RevisarSla({ e, gestor, onFechar }: { e: EmpresaVista; gestor: boolean;
       {desvios.length === 0 && <p className="text-muted-foreground text-sm">Sem desvios no mês.</p>}
       <ul className="flex flex-col gap-3" aria-label="Desvios do mês">
         {desvios.map((d, i) => (
-          <li key={d.texto} className="flex flex-col gap-1.5 text-sm">
+          <li key={`${i}-${d.texto}`} className="flex flex-col gap-1.5 text-sm">
             <span>{d.texto}</span>
             {gestor ? (
               <Segmentado
@@ -384,7 +391,8 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
     const candidatas = todasContas.filter(({ c }) => ['aguardando_cliente', 'aprovada', 'liberada', 'paga', 'conferida'].includes(c.etapa))
     const ids = [...candidatas].sort(() => Math.random() - 0.5).slice(0, 3).map((x) => x.c.id)
     setAmostra({ ids, resultado: {}, por: usuario.nome, em: agoraBpo() })
-    eventoBpo(banco, `Auditoria de qualidade (BPO-013): amostra de ${ids.length} contas sorteada por ${usuario.nome}`, lista.length === 1 ? lista[0].clienteId : null)
+    // plural: "sorteada" é a amostra, uma só, e não as contas.
+    eventoBpo(banco, `Auditoria de qualidade (BPO-013): amostra de ${plural(ids.length, 'conta', 'contas')} sorteada por ${usuario.nome}`, lista.length === 1 ? lista[0].clienteId : null)
   }
   const marcar = (id: string, r: { ok: boolean; motivo?: string }) => {
     if (!amostra) return
@@ -393,7 +401,7 @@ function AuditoriaQualidade({ lista }: { lista: EmpresaVista[] }) {
     if (Object.keys(resultado).length === amostra.ids.length) {
       const div = Object.values(resultado).filter((x) => !x.ok).length
       setHistorico([{ em: agoraBpo(), por: usuario.nome, total: amostra.ids.length, divergencias: div }, ...historico].slice(0, 5))
-      eventoBpo(banco, `Auditoria de qualidade concluída por ${usuario.nome}: ${plural(div, 'divergência', 'divergências')} em ${amostra.ids.length} contas`, null)
+      eventoBpo(banco, `Auditoria de qualidade concluída por ${usuario.nome}: ${plural(div, 'divergência', 'divergências')} em ${plural(amostra.ids.length, 'conta', 'contas')}`, null)
     }
   }
   const divergencia = async (id: string) => {
@@ -506,19 +514,19 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
           <div className="flex flex-col">
             <dt className="text-muted-foreground text-xs">Pacote BPO Financeiro</dt>
             <dd>
-              {incluidas.length} empresa{incluidas.length === 1 ? '' : 's'} incluída{incluidas.length === 1 ? '' : 's'} · {brl(390)} + {incluidas.length} × {brl(65)} = <span className="tabular-nums">{brl(390 + incluidas.length * 65)}</span>
+              {plural(incluidas.length, 'empresa incluída', 'empresas incluídas')} · {brl(390)} + {incluidas.length} × {brl(65)} = <span className="tabular-nums">{brl(390 + incluidas.length * 65)}</span>
             </dd>
-            <dd className="text-muted-foreground text-xs">Conta a partir do paralelo{implantando ? `; ${implantando} em implantação ainda não conta` : ''}. Empresa com BPO e contabilidade conta uma vez na faixa de clientes.</dd>
+            <dd className="text-muted-foreground text-xs">Conta a partir do paralelo{implantando ? `; ${plural(implantando, 'em implantação ainda não conta', 'em implantação ainda não contam')}` : ''}. Empresa com BPO e contabilidade conta uma vez na faixa de clientes.</dd>
           </div>
         )}
         {contratantes.length > 0 && (
           <div className="flex flex-col">
             <dt className="text-muted-foreground text-xs">Modo BPO entre escritórios</dt>
             <dd>
-              {ativos.length} contratante{ativos.length === 1 ? '' : 's'} · {brl(490)} + {ativos.length} × {brl(120)} = <span className="tabular-nums">{brl(490 + ativos.length * 120)}</span>
+              {plural(ativos.length, 'contratante', 'contratantes')} · {brl(490)} + {ativos.length} × {brl(120)} = <span className="tabular-nums">{brl(490 + ativos.length * 120)}</span>
             </dd>
             <dd className="text-muted-foreground text-xs">
-              {finais} clientes finais somam na faixa de clientes; {convidados} convidado{convidados === 1 ? '' : 's'} sem preço por usuário (teto de abuso, não cobrança).
+              {plural(finais, 'cliente final soma', 'clientes finais somam')} na faixa de clientes; {plural(convidados, 'convidado', 'convidados')} sem preço por usuário (teto de abuso, não cobrança).
             </dd>
           </div>
         )}
@@ -529,10 +537,10 @@ export function BlocoAssinatura({ empresas, contratantes }: { empresas: EmpresaV
 
 /** Gaveta de contestação do extrato de volume (unidade, quantidade e motivo). */
 export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo: string; v: BpoVolume; onFechar: () => void; aoRegistrar: (c: { unidade: string; quantidade: number; motivo: string }) => boolean | undefined }) {
-  const [r, setR] = useState({ unidade: v.itens[0]?.unidade ?? 'lançamentos', quantidade: '10', motivo: '' })
+  const [r, setR] = useState({ unidade: v.itens[0]?.unidade ?? 'lançamentos', quantidade: 10 as number | null, motivo: '' })
   const max = v.itens.find((i) => i.unidade === r.unidade)?.quantidade ?? 0
-  const q = Number(r.quantidade)
-  const erroQ = !(q > 0) ? 'Informe quantos.' : q > max ? `O extrato tem ${max}.` : undefined
+  const q = r.quantidade
+  const erroQ = !q ? 'Informe quantos.' : q > max ? `O extrato tem ${comMilhar(max)}.` : undefined
   return (
     <GavetaFormulario
       aberta
@@ -542,12 +550,12 @@ export function GavetaContestacao({ titulo, v, onFechar, aoRegistrar }: { titulo
       acao="Registrar contestação"
       acaoDesabilitada={!!erroQ || !r.motivo.trim()}
       onAcao={() => {
-        if (aoRegistrar({ unidade: r.unidade, quantidade: q, motivo: r.motivo.trim() })) onFechar()
+        if (q && aoRegistrar({ unidade: r.unidade, quantidade: q, motivo: r.motivo.trim() })) onFechar()
       }}
     >
-      <Campo rotulo="Item do extrato">{(id) => <CampoEscolha id={id} valor={r.unidade} onMudar={(x) => setR((y) => ({ ...y, unidade: x }))} opcoes={v.itens.map((i) => ({ valor: i.unidade, rotulo: `${i.unidade} (${i.quantidade.toLocaleString('pt-BR')})` }))} />}</Campo>
+      <Campo rotulo="Item do extrato">{(id) => <CampoEscolha id={id} valor={r.unidade} onMudar={(x) => setR((y) => ({ ...y, unidade: x }))} opcoes={v.itens.map((i) => ({ valor: i.unidade, rotulo: `${i.unidade} (${comMilhar(i.quantidade)})` }))} />}</Campo>
       <Campo rotulo="Quantos contestar" erro={erroQ}>
-        {(id) => <CampoTexto id={id} tipo="number" min={1} valor={r.quantidade} onMudar={(x) => setR((y) => ({ ...y, quantidade: x }))} />}
+        {(id) => <CampoNumero id={id} tipo="quantidade" min={1} fracao={!Number.isInteger(max)} valor={r.quantidade} onMudar={(x) => setR((y) => ({ ...y, quantidade: x }))} />}
       </Campo>
       <Campo rotulo="Motivo">{(id) => <CampoTexto id={id} valor={r.motivo} onMudar={(x) => setR((y) => ({ ...y, motivo: x }))} placeholder="Ex.: dez lançamentos duplicados no ERP" />}</Campo>
       <Falta itens={[!!erroQ && 'a quantidade', !r.motivo.trim() && 'o motivo']} />
@@ -577,7 +585,7 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
   const [contestando, setContestando] = useState<EmpresaVista | null>(null)
 
   const registrarContestacao = (e: EmpresaVista, c: { unidade: string; quantidade: number; motivo: string }) =>
-    executar(() => repos.bpo.volumes.atualizar(e.volume!.id, { situacao: 'contestado', contestacoes: [...e.volume!.contestacoes, { id: `ct${Date.now().toString(36)}`, ...c, por: usuario.nome, situacao: 'aberta' }] }, { texto: `Contestação no volume de ${e.nome}: ${c.quantidade} ${c.unidade} (${c.motivo})` }), { sucesso: 'Contestação registrada: a fatura espera a decisão' })
+    executar(() => repos.bpo.volumes.atualizar(e.volume!.id, { situacao: 'contestado', contestacoes: [...e.volume!.contestacoes, { id: `ct${Date.now().toString(36)}`, ...c, por: usuario.nome, situacao: 'aberta' }] }, { texto: `Contestação no volume de ${e.nome}: ${qtdUnidade(c.quantidade, c.unidade)} (${c.motivo})` }), { sucesso: 'Contestação registrada: a fatura espera a decisão' })
   const decidir = async (e: EmpresaVista, v: BpoVolume, id: string, situacao: 'aceita' | 'recusada') => {
     let motivo: string | undefined
     if (situacao === 'recusada') {
@@ -599,21 +607,18 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
   }
   const faturar = async (e: EmpresaVista) => {
     const n = excedenteDe(e)
-    const ok = await confirmar({ titulo: `Lançar ${n} lançamentos acima da faixa (${brl(n * PRECO_EXCEDENTE)}) como extra?`, descricao: `Vira serviço avulso aceito na próxima fatura única de ${e.nome}, numa linha própria; a NFS-e sai por serviço (${tributacaoServico.bpo.codigo}).`, acao: 'Lançar o extra' })
+    const ok = await confirmar({ titulo: `Lançar ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) como extra?`, descricao: `Vira serviço avulso aceito na próxima fatura única de ${e.nome}, numa linha própria; a NFS-e sai por serviço (${tributacaoServico.bpo.codigo}).`, acao: 'Lançar o extra' })
     if (ok !== true || !e.volume) return
     const antes = e.volume
     const r = executar(
       () => {
-        const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${n} lançamentos acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
+        const av = repos.servicosAvulsos.criar({ cliente_id: e.clienteId, descricao: `Excedente do BPO: ${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${rotuloCompetencia(COMPETENCIA_BPO)})`, valor: n * PRECO_EXCEDENTE, origem: 'faixa', situacao: 'a_faturar', aceite_ref: `ok de ${usuario.nome} no BPO › Volume (faixa: ${e.perfil.volume.faixa})` }, { texto: `Excedente do BPO de ${e.nome} entra na próxima fatura` })
         repos.bpo.volumes.atualizar(antes.id, { situacao: 'faturado', extra_valor: n * PRECO_EXCEDENTE, faturado_por: usuario.nome, extras: { ...antes.extras, avulso_id: av.id } }, { ferramenta: 'bpo.volume.faturar', texto: `${usuario.nome} lançou o excedente de ${e.nome} (${brl(n * PRECO_EXCEDENTE)}) na fatura única` })
         return av
       },
       {
-        sucesso: `${n} lançamentos acima da faixa (${brl(n * PRECO_EXCEDENTE)}) vão na próxima fatura única`,
-        desfazer: (av) => {
-          repos.servicosAvulsos.atualizar(av.id, { situacao: 'cancelado', motivo: 'desfeito no BPO › Volume' })
-          repos.bpo.volumes.reverter(antes)
-        },
+        sucesso: `${plural(n, 'lançamento', 'lançamentos')} acima da faixa (${brl(n * PRECO_EXCEDENTE)}) ${concorda(n, 'vai', 'vão')} na próxima fatura única`,
+        desfazer: 'bpo/excedente/faturar',
       },
     )
     if (r) eventoBpo(banco, `Excedente de ${e.nome} visível em Financeiro › Contratos › Avulsos`, e.clienteId)
@@ -621,8 +626,8 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
   const proporAditivo = (e: EmpresaVista) => {
     const v = e.volume
     if (!v) return
-    const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, aditivo_proposto_em: agoraBpo(), aditivo_proposto_por: usuario.nome } }, { texto: `faixa.estourar: ${usuario.nome} propôs aditivo de faixa para ${e.nome} (${e.perfil.volume.lancamentos} lançamentos para ${e.perfil.volume.faixa})` }), { sucesso: 'Proposta de aditivo enviada ao Financeiro (Contratos)' })
-    if (ok) loja.avisar({ para: [], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: `Aditivo de faixa do BPO para ${e.nome}`, detalhe: `${e.perfil.volume.lancamentos} lançamentos no mês para a faixa ${e.perfil.volume.faixa}`, destino: { modulo: 'financeiro', aba: 'contratos' } })
+    const ok = executar(() => repos.bpo.volumes.atualizar(v.id, { extras: { ...v.extras, aditivo_proposto_em: agoraBpo(), aditivo_proposto_por: usuario.nome } }, { texto: `faixa.estourar: ${usuario.nome} propôs aditivo de faixa para ${e.nome} (${plural(e.perfil.volume.lancamentos, 'lançamento', 'lançamentos')} para ${e.perfil.volume.faixa})` }), { sucesso: 'Proposta de aditivo enviada ao Financeiro (Contratos)' })
+    if (ok) loja.avisar({ para: [], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: `Aditivo de faixa do BPO para ${e.nome}`, detalhe: `${plural(e.perfil.volume.lancamentos, 'lançamento', 'lançamentos')} no mês para a faixa ${e.perfil.volume.faixa}`, destino: { modulo: 'financeiro', aba: 'contratos' } })
   }
 
   return (
@@ -641,10 +646,10 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
         <>
           <Caixa>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0).toLocaleString('pt-BR')} rotulo="lançamentos" detalhe={`${lista.reduce((s, e) => s + glosaDe(e.volume), 0)} glosados`} />
-              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo="pagamentos preparados" />
-              <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0))} rotulo="honorário BPO no mês" />
-              <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo="acima da faixa" detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
+              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.lancamentos, 0)} rotulo={['lançamento', 'lançamentos']} detalhe={plural(lista.reduce((s, e) => s + glosaDe(e.volume), 0), 'glosado', 'glosados')} />
+              <Numero valor={lista.reduce((s, e) => s + e.perfil.volume.pagamentos, 0)} rotulo={['pagamento preparado', 'pagamentos preparados']} />
+              <Numero valor={brl(lista.reduce((s, e) => s + e.perfil.honorario, 0), false)} rotulo="honorário BPO no mês" />
+              <Numero valor={lista.filter((e) => excedenteDe(e) > 0).length} rotulo={semPlural('acima da faixa')} detalhe={plural(lista.reduce((s, e) => s + (e.volume?.contestacoes.filter((c) => c.situacao === 'aberta').length ?? 0), 0), 'contestação aberta', 'contestações abertas')} />
             </div>
           </Caixa>
           <Caixa className="gap-0 p-0 sm:p-0">
@@ -664,10 +669,10 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                         <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={() => setAberto((x) => (x === e.clienteId ? null : e.clienteId))} aria-expanded={aberto === e.clienteId}>
                           <span className="block truncate text-sm font-medium" title={e.nome}>{e.nome}</span>
                           <span className="text-muted-foreground block text-xs">
-                            {e.perfil.volume.faixa} · {e.perfil.volume.contas} conta{e.perfil.volume.contas > 1 ? 's' : ''} · {e.perfil.volume.conciliacoes.toLocaleString('pt-BR')} conciliações · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
+                            {e.perfil.volume.faixa} · {plural(e.perfil.volume.contas, 'conta', 'contas')} · {plural(e.perfil.volume.conciliacoes, 'conciliação', 'conciliações')} · {aberto === e.clienteId ? 'fechar extrato' : 'ver extrato'}
                           </span>
                           <span className="text-muted-foreground block text-xs">
-                            {e.contabil && loja.estado.cenario !== 'bpo_puro' ? `Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})` : `Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}
+                            {e.contabil && loja.estado.cenario !== 'bpo_puro' ? <SemQuebra>{`Fatura única: contábil + BPO${exc > 0 ? ' + excedente' : ''} · NFS-e por serviço (${tributacaoServico.contabil.codigo} e ${tributacaoServico.bpo.codigo})`}</SemQuebra> : <SemQuebra>{`Fatura do BPO${exc > 0 ? ' com a linha do excedente' : ''} · NFS-e ${tributacaoServico.bpo.codigo}`}</SemQuebra>}
                           </span>
                           {enviadoEm && <span className="text-muted-foreground block text-xs">extrato no app desde {dataHora(enviadoEm)} · contestação até {quando(prazo)}</span>}
                         </button>
@@ -693,9 +698,9 @@ export function VolumeBpoTela({ empresa }: PropsBpo) {
                           <ul className="flex flex-col gap-1">
                             {v.itens.map((i) => (
                               <li key={i.unidade} className="flex gap-2">
-                                <span className="flex-1">{i.unidade}</span>
-                                <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
-                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{glosaDe(v, i.unidade)}</span>}
+                                <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
+                                <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
+                                {glosaDe(v, i.unidade) > 0 && <span className="text-muted-foreground w-16 text-right text-xs tabular-nums">−{comMilhar(glosaDe(v, i.unidade))}</span>}
                               </li>
                             ))}
                             {glosaDe(v) > 0 && (
@@ -890,8 +895,8 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
   const aplicar = () => {
     executar(() => {
       for (const i of propItens) repos.bpo.fila.reatribuir(i.id, i.para)
-      return repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)
-    }, { sucesso: `${propItens.length} item(ns) reatribuído(s) conforme a sugestão` })
+      return repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null, null)
+    }, { sucesso: `${plural(propItens.length, 'item reatribuído', 'itens reatribuídos')} conforme a sugestão` })
   }
 
   return (
@@ -923,7 +928,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
             {lista.length > 0 && (
               <Caixa className="gap-0">
                 <TituloBloco descricao={base === 'faturado' ? 'Honorário do BPO no mês menos as horas da equipe e os custos variáveis.' : 'O que já entrou no caixa do escritório (fatura de novembro paga) menos os mesmos custos.'}>Margem por empresa</TituloBloco>
-                <div className="text-muted-foreground mt-2 hidden grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_4rem_3.5rem] gap-3 text-xs sm:grid">
+                <div className="text-muted-foreground mt-2 hidden grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_5rem_3.5rem] gap-3 text-xs sm:grid">
                   <span />
                   <span className="text-right">{base === 'faturado' ? 'faturado' : 'recebido'}</span>
                   <span className="text-right">horas</span>
@@ -932,17 +937,17 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                   <span className="text-right">margem</span>
                 </div>
                 <ListaRolavel principal>
-                  <ul className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
+                  <ul data-resumo className="divide-border/70 flex flex-col divide-y" aria-label="Margem por empresa">
                     {linhas.map(({ e, custoHoras, variaveis, receita, margem }) => (
-                      <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_4rem_3.5rem]">
+                      <li key={e.clienteId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_3.5rem_6rem_5rem_3.5rem]">
                         <span className="truncate" title={e.nome}>{e.nome}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(receita)}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{e.perfil.horas_mes.toLocaleString('pt-BR')} h</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(custoHoras)}</span>
-                        <span className="text-muted-foreground hidden text-right text-xs tabular-nums sm:block">{brl(variaveis)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(receita, false)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{comMilhar(e.perfil.horas_mes)} h</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(custoHoras, false)}</span>
+                        <span className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums sm:block">{brl(variaveis, false)}</span>
                         <span className={cn('text-right tabular-nums', margem !== null && margem < 20 && 'text-destructive-text')}>{margem === null ? <span className="text-muted-foreground text-xs">a receber</span> : pct(margem)}</span>
                         <span className="text-muted-foreground col-span-2 text-xs sm:hidden">
-                          {brl(receita)} · {e.perfil.horas_mes.toLocaleString('pt-BR')} h ({brl(custoHoras)}) · variáveis {brl(variaveis)}
+                          {brl(receita, false)} · {comMilhar(e.perfil.horas_mes)} h ({brl(custoHoras, false)}) · variáveis {brl(variaveis, false)}
                         </span>
                       </li>
                     ))}
@@ -951,15 +956,15 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
               </Caixa>
             )}
             <Caixa>
-              <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${Math.round(capSemanal)} h).`}>Carga por semana</TituloBloco>
-              <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${s.total} h`).join('; ')}; capacidade ${Math.round(capSemanal)} h`}>
+              <TituloBloco descricao={`Fila pelo prazo, rotinas pela periodicidade e, no BPO entre escritórios, folha no início do mês, DCTFWeb e EFD-Reinf no meio, Simples no dia 20. Linha: capacidade da equipe por semana (${comMilhar(Math.round(capSemanal))} h).`}>Carga por semana</TituloBloco>
+              <div className="relative flex h-36 items-end gap-3" role="img" aria-label={`Carga por semana: ${semanas.map((s) => `${s.rotulo} ${comMilhar(s.total)} h`).join('; ')}; capacidade ${comMilhar(Math.round(capSemanal))} h`}>
                 <span className="border-destructive/60 pointer-events-none absolute inset-x-0 border-t border-dashed" style={{ bottom: `${(capSemanal / maxSemana) * 100 * 0.78 + 18}px` }} aria-hidden />
-                {semanas.map((s) => (
-                  <div key={s.rotulo} className="flex flex-1 flex-col items-center gap-1">
-                    <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{s.total} h</span>
+                {semanas.map((s, k) => (
+                  <div key={`${k}-${s.rotulo}`} className="flex flex-1 flex-col items-center gap-1">
+                    <span className={cn('relative rounded-full bg-[var(--surface)] px-1 text-xs tabular-nums', s.total > capSemanal && 'text-destructive-text')}>{comMilhar(s.total)} h</span>
                     <span className="flex w-full max-w-10 flex-col-reverse overflow-hidden rounded-t-sm" style={{ height: `${(s.total / maxSemana) * 78}px` }}>
                       {pessoas.map((p, i) => (
-                        <span key={p} title={`${p}: ${Math.round(s.porPessoa[p])} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
+                        <span key={p} title={`${p}: ${comMilhar(Math.round(s.porPessoa[p]))} h`} className={i % 2 ? 'bg-foreground/35' : 'bg-foreground/65'} style={{ height: `${s.total ? (s.porPessoa[p] / s.total) * 100 : 0}%` }} />
                       ))}
                     </span>
                     <span className="text-muted-foreground text-xs">{s.rotulo}</span>
@@ -972,7 +977,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                     <span className={cn('inline-block size-2.5 shrink-0 rounded-xs', i % 2 ? 'bg-foreground/35' : 'bg-foreground/65')} aria-hidden /> {p}
                   </li>
                 ))}
-                {semanas.some((s) => s.marcos.length) && <li>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</li>}
+                {semanas.some((s) => s.marcos.length) && <li><SemQuebra>marcos: {semanas.map((s) => (s.marcos.length ? `${s.rotulo}: ${s.marcos.join(', ')}` : null)).filter(Boolean).join(' · ')}</SemQuebra></li>}
               </ul>
               <div className="border-border/70 flex flex-col gap-2 border-t pt-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1003,7 +1008,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                           <CheckIcon /> Aplicar a sugestão
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null)}>
+                      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => repos.telas.lembrar(CHAVE_REDISTRIBUICAO, null, null)}>
                         Descartar
                       </Button>
                     </div>
@@ -1024,7 +1029,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                       const usado = empresas.filter((e) => e.perfil.analista_nome === p).reduce((s, e) => s + e.perfil.horas_mes, 0) + contratantes.reduce((s, c) => s + c.fila.filter((f) => f.responsavel_nome === p).length * 1.5, 0)
                       return (
                         <li key={p} className="flex flex-col gap-1">
-                          <BarraUso rotulo={p} usado={Math.round(usado * 10) / 10} total={capacidade[p]} unidade=" h" />
+                          <BarraUso rotulo={p} usado={Math.round(usado * 10) / 10} total={capacidade[p]} unidade="h" />
                           {gestor ? (
                             <span className="text-muted-foreground flex items-center gap-1 text-xs">
                               capacidade no mês, em horas:
@@ -1041,13 +1046,13 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
             )}
             <Caixa>
               <TituloBloco descricao="GES-056: o que os integrantes fizeram, pela duração padrão de cada atividade. Série separada: não entra no custo nem na margem.">Horas poupadas pelos integrantes</TituloBloco>
-              <span className="text-2xl font-light tabular-nums">{poupadas.horas.toLocaleString('pt-BR')} h</span>
+              <span className="text-2xl font-light tabular-nums">{comMilhar(poupadas.horas)} h</span>
               <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
-                {poupadas.linhas.map((l) => (
-                  <li key={l.rotulo} className="flex gap-2">
-                    <span className="flex-1">{l.rotulo}</span>
+                {poupadas.linhas.map((l, i) => (
+                  <li key={`${i}-${l.rotulo}`} className="flex gap-2">
+                    <span className="flex-1">{semQuebrarCodigo(l.rotulo)}</span>
                     <span className="shrink-0 tabular-nums">
-                      {l.n.toLocaleString('pt-BR')} × {l.min} min
+                      {comMilhar(l.n)} × {comMilhar(l.min)} min
                     </span>
                   </li>
                 ))}
@@ -1065,7 +1070,7 @@ export function RentabilidadeBpoTela({ empresa }: PropsBpo) {
                         <li key={c.id} className="flex flex-col gap-1 py-2.5">
                           <span className="flex items-center gap-2">
                             <span className="min-w-0 flex-1 truncate">{c.nome}</span>
-                            <span className="text-muted-foreground text-xs tabular-nums">{c.horas_mes} h</span>
+                            <span className="text-muted-foreground text-xs tabular-nums">{comMilhar(c.horas_mes)} h</span>
                             <span className={cn('min-w-12 whitespace-nowrap text-right tabular-nums', c.margem < 20 && 'text-destructive-text')}>{pct(c.margem)}</span>
                           </span>
                           <span className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">

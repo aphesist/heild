@@ -13,6 +13,7 @@ import { useTabela } from '@/nucleo/react'
 import { extrasDaConta } from '@/nucleo/repositorios/equipe'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CartaoPessoa, type PessoaDoDiretorio } from './CartaoPessoa'
+import { comMilhar, plural } from '@/lib/plural'
 
 const LOTE = 60
 const rotuloPapel = { administrador: 'Administrador', gestor: 'Gestor', colaborador: 'Membro' }
@@ -78,7 +79,7 @@ export function ListaDiretorio({ pessoas, euId, onMensagem }: { pessoas: PessoaD
           opcoes={[{ valor: '', rotulo: 'Todos os setores' }, ...setores.map((s) => ({ valor: s, rotulo: s }))]}
         />
         <span className="text-muted-foreground text-sm" role="status">
-          {achadas.length.toLocaleString('pt-BR')} {achadas.length === 1 ? 'pessoa' : 'pessoas'}
+          {plural(achadas.length, 'pessoa', 'pessoas')}
         </span>
       </div>
       {!achadas.length ? (
@@ -113,7 +114,7 @@ export function ListaDiretorio({ pessoas, euId, onMensagem }: { pessoas: PessoaD
       )}
       {achadas.length > teto && (
         <Button variant="ghost" size="sm" className="self-center rounded-full" onClick={() => setTeto((t) => t + LOTE)}>
-          Mostrar mais ({(achadas.length - teto).toLocaleString('pt-BR')})
+          Mostrar mais ({comMilhar(achadas.length - teto)})
         </Button>
       )}
     </div>
@@ -127,7 +128,7 @@ export function DiretorioTela() {
   const acoes = useAcoesInternas()
   const { irPara } = useNavegacao()
   return (
-    <AreaRolagem className="h-full px-4 pb-24 sm:px-5">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <header className="min-w-0">
           <h1 className="text-2xl font-light tracking-tight sm:text-3xl">Diretório</h1>

@@ -182,7 +182,7 @@ function MenuInferior({ maisAberto, onMais, onFecharMais }: { maisAberto: boolea
             {ativo === id && <motion.span layoutId="menu-inferior-traco" className="bg-foreground absolute top-0 h-[3px] w-8 rounded-b-full" />}
             <span className="relative">
               <Icone className="size-6" weight={ativo === id ? 'fill' : 'duotone'} />
-              <Contador valor={contador ?? 0} className="absolute -top-1 -right-2.5" />
+              <Contador valor={contador ?? 0} className="absolute -top-1 left-[calc(100%-0.625rem)]" />
             </span>
             {rotulo}
           </button>
@@ -194,7 +194,7 @@ function MenuInferior({ maisAberto, onMais, onFecharMais }: { maisAberto: boolea
             <SheetTitle>{gaveta === 'tarefas' ? 'Tarefas' : 'Pendências'}</SheetTitle>
             <SheetDescription>{gaveta === 'tarefas' ? 'As tarefas dos seus setores: decidir num toque; editar, na ficha da tarefa.' : 'O que os clientes devem. Cobrar vai pela conversa do setor, com o seu nome.'}</SheetDescription>
           </SheetHeader>
-          <AreaRolagem className="flex-1 p-4">{gaveta === 'tarefas' ? <TarefasTela /> : <ListaPendencias compacta />}</AreaRolagem>
+          <AreaRolagem className="flex-1 p-4 pe-aviso">{gaveta === 'tarefas' ? <TarefasTela /> : <ListaPendencias compacta />}</AreaRolagem>
         </SheetContent>
       </Sheet>
     </>

@@ -10,6 +10,8 @@ import { useAparencia } from '@/hooks/useAparencia'
 import { useMedia } from '@/hooks/useMedia'
 import { rotuloDoEstado } from '@/lib/integrante'
 import { cn } from '@/lib/utils'
+import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 interface Props {
   integrante: Integrante
@@ -65,26 +67,26 @@ export function CabecalhoIntegrante({ integrante: it, contexto, limite, onPausar
         <p className="text-muted-foreground hidden truncate text-sm sm:block">
           {it.setorRotulo} · {it.funcao}
         </p>
-        <div className="text-muted-foreground mt-0.5 hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:flex">
+        <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs sm:gap-x-4 sm:gap-y-1">
           <Tooltip conteudo="O que está fazendo agora e as tarefas do Painel com ele que ainda não terminaram">
             <span>
               <Meta icone={<SpinnerGapIcon className={cn(it.estado === 'trabalhando' && 'animate-spin')} />}>
-                fila: {it.fila} {it.fila === 1 ? 'item' : 'itens'}
+                fila: {plural(it.fila, 'item', 'itens')}
               </Meta>
             </span>
           </Tooltip>
           <span className={cn(it.pendentes > 0 && 'text-foreground font-medium')}>
-            {it.pendentes} {it.pendentes === 1 ? 'cartão pendente' : 'cartões pendentes'}
+            {plural(it.pendentes, 'cartão pendente', 'cartões pendentes')}
           </span>
           {contexto && <span>contexto: {contexto}</span>}
           {limite && (
-            <Tooltip conteudo={`Você usou ${limite.usado}% do seu limite de 5 horas · renova ${limite.renova}`}>
+            <Tooltip conteudo={`Você usou ${porcento(limite.usado)} do seu limite de 5 horas · renova ${limite.renova}`}>
               <span className="flex items-center gap-1.5">
                 limite de IA
-                <span className="bg-sunken h-1 w-16 overflow-hidden rounded-full" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={limite.usado} aria-label="Limite de IA de 5 horas">
+                <span className="bg-sunken hidden h-1 w-16 overflow-hidden rounded-full sm:block" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={limite.usado} aria-label="Limite de IA de 5 horas">
                   <span className="block h-full rounded-full" style={{ width: `${Math.min(limite.usado, 100)}%`, background: tomLimite }} />
                 </span>
-                <span className="tabular-nums">{limite.usado}%</span>
+                <span className="tabular-nums">{porcento(limite.usado)}</span>
               </span>
             </Tooltip>
           )}

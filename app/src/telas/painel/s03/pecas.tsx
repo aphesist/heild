@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useConectores, useEstadoConector, type IdConector } from '@/dados/conectores'
 import { cn, textoDoNo } from '@/lib/utils'
+import { plural, faltam } from '@/lib/plural'
 
 export type Nivel = 'preparar' | 'executar com aprovação' | 'executar' | 'só pessoa'
 
@@ -20,13 +21,14 @@ const icone: Record<Nivel, ReactNode> = {
 /**
  * Botão de ação com o nível no rótulo (03, 5 E; mapa 1.3). Some quando a conta
  * não pode chamar a ferramenta (03, 9.1); com pré-requisito faltando vira
- * "falta X" e não deixa clicar.
+ * "falta X", e parado, "parado: X"; nos dois não deixa clicar.
  */
 export function BotaoNivel({
   nivel,
   ferramenta,
   setor,
   falta,
+  parado,
   onClick,
   children,
   compacto,
@@ -37,7 +39,10 @@ export function BotaoNivel({
   nivel: Nivel
   ferramenta?: string
   setor?: string
+  /** O que falta, em sintagma: "a conferência", "3 notas sem XML". */
   falta?: string
+  /** O que segura a ação agora, como situação: "aguardando o cliente", "Integra Contador desconectado". */
+  parado?: string
   onClick: () => void
   children: ReactNode
   compacto?: boolean
@@ -47,12 +52,12 @@ export function BotaoNivel({
 }) {
   const d = usePermissao(ferramenta ?? 'tarefa.listar', { setor_id: setor })
   if (ferramenta && !d.permitido) return null
-  if (falta)
+  if (falta || parado)
     return (
-      <Tooltip conteudo={`Falta ${falta}`}>
+      <Tooltip conteudo={falta ? faltam(falta, ['Falta', 'Faltam']) : `Parado: ${parado}`}>
         <span>
           <Button size="sm" variant="outline" disabled className={cn('rounded-full', className)}>
-            <WarningIcon /> falta {falta}
+            <WarningIcon /> {falta ? faltam(falta) : `parado: ${parado}`}
           </Button>
         </span>
       </Tooltip>
@@ -87,7 +92,7 @@ export function Rotulo({ tom, children, className }: { tom: 'ok' | 'atencao' | '
   const texto = textoDoNo(children)
   return (
     <span title={texto || undefined} className={cn('inline-flex w-fit max-w-[60%] min-w-0 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs whitespace-nowrap', cor, className)}>
-      <span className="min-w-0 truncate [&_svg]:inline [&_svg]:align-[-2px]">{children}</span>
+      <span className="min-w-0 truncate [&_svg]:mr-1 [&_svg]:inline [&_svg]:align-[-2px]">{children}</span>
     </span>
   )
 }
@@ -116,7 +121,7 @@ export function SaudeConectores({ ids, className }: { ids: IdConector[]; classNa
           </>
         ) : (
           <>
-            <strong className="font-medium">{parados.length} conectores parados:</strong> {parados.map((c) => `${c.nome} (${c.rotulo.toLowerCase()})`).join(', ')}. O integrante faz o resto e espera estes.
+            <strong className="font-medium">{plural(parados.length, 'conector parado', 'conectores parados')}:</strong> {parados.map((c) => `${c.nome} (${c.rotulo.toLowerCase()})`).join(', ')}. O integrante faz o resto e espera estes.
           </>
         )}
       </span>

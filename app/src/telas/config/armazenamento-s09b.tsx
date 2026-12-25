@@ -64,8 +64,8 @@ export function JanelaAutorizacao({ tipo, workspace, liberadoPeloAdmin, onFechar
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/40" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-raised text-foreground shadow-cartao fixed top-1/2 left-1/2 z-[70] flex w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-5 outline-none">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-confirmacao) bg-black/40" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-raised text-foreground shadow-cartao fixed top-1/2 left-1/2 z-(--camada-confirmacao) flex w-[min(92vw,26rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl p-5 outline-none">
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
             <LockKeyIcon className="size-3.5" /> janela de {p.empresa} (simulada)
             <DialogPrimitive.Close asChild>
@@ -132,8 +132,8 @@ export function AutorizarNuvem({ tipo, onAutorizado }: { tipo: TipoArmazenamento
           </span>
           <span className="text-muted-foreground text-xs">Muitos Workspaces bloqueiam apps de terceiros. Mande este passo a passo para quem administra o Google do escritório:</span>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs">
-            {passosWorkspace.map((x) => (
-              <li key={x}>{x}</li>
+            {passosWorkspace.map((x, i) => (
+              <li key={`${i}-${x}`}>{x}</li>
             ))}
           </ol>
           <span className="flex flex-wrap items-center gap-2 text-xs">
@@ -260,8 +260,8 @@ export function ParearAgente({ onPareado }: { onPareado: (a: { dispositivo: stri
           </p>
           <span className="font-medium">Pastas que a Heild pode ler e gravar</span>
           <ul className="flex flex-col gap-1">
-            {pastasDoServidor[so].map((pasta) => (
-              <li key={pasta}>
+            {pastasDoServidor[so].map((pasta, i) => (
+              <li key={`${i}-${pasta}`}>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input type="checkbox" className="accent-foreground size-4" checked={pastas.includes(pasta)} onChange={(e) => setPastas((xs) => (e.target.checked ? [...xs, pasta] : xs.filter((x) => x !== pasta)))} />
                   <code className="text-xs">{pasta}</code>
@@ -358,7 +358,7 @@ export function CartaoAgente({ agenteId, onRevogado }: { agenteId: string; onRev
             if (!pastas.length) throw new Error('O agente precisa de pelo menos uma pasta; para parar de ler, revogue o dispositivo.')
             setAgentes((xs) => xs.map((x) => (x.id === a.id ? { ...x, pastas } : x)))
           }}
-          className="min-w-0 font-mono break-all"
+          className="min-w-0 font-mono wrap-anywhere"
         />
       </span>
       {!revogado && (

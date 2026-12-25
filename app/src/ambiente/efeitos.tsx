@@ -56,7 +56,7 @@ export function useEfeitosCartao() {
     const texto = decisao === 'recusar' ? `Recusado: ${comentario}` : decisao === 'editar_e_aprovar' ? `Corrigido antes de aprovar: ${comentario}` : `Aprovado, com a observação: ${comentario}`
     const lista = (repos.telas.obter(CHAVE_APRENDIZADOS)?.valor as Aprendizado[] | undefined) ?? []
     const licao: Aprendizado = { integrante: String(c.extras?.integrante ?? rotuloSetorCurto[setor as SetorIntegrante] ?? setor), setor, acao: String(c.extras?.acao ?? (c.argumentos as { tipo?: string })?.tipo ?? c.ferramenta), texto, quando: new Date().toISOString(), por: usuario.nome }
-    repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, licao])
+    repos.telas.lembrar(CHAVE_APRENDIZADOS, [...lista, licao], [])
   }
 
   function executar(cartao: string, decisao: string, comentario?: string) {
@@ -141,12 +141,6 @@ export function useEfeitosCartao() {
         })
         loja.registrar(quem, `Aprovou${editado} o envio para assinatura de Helena Andrade (SOC-031 · Metalúrgica Andrade Ltda)`)
         loja.toast('Pedido de assinatura enviado à Helena Andrade.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
-        return
-      }
-      case 'fik1': {
-        loja.registrar(quem, `Aprovou${editado} as cobranças de dezembro: 142 clientes, R$ 203.120 (FIN-005)`)
-        loja.avisar({ para: [usuario.id], tipo: 'sistema', setor: 'financeiro_escritorio', titulo: 'Cobranças de dezembro aprovadas', detalhe: 'saem em 01/12 às 06:00, com NFS-e; a régua acompanha cada uma', destino: { modulo: 'financeiro', aba: 'cobranca' } })
-        loja.toast('Cobranças de dezembro aprovadas: saem em 01/12 às 06:00.', { modulo: 'financeiro', aba: 'cobranca' }, 'Ver na Cobrança')
         return
       }
       // S01: promoção e fim da observação do integrante (02, 3.3 e 11.1).

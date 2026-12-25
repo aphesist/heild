@@ -1,6 +1,7 @@
 import { DotsThreeIcon } from '@phosphor-icons/react'
 import { ContextMenu, DropdownMenu } from 'radix-ui'
 import type { ReactNode } from 'react'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { cn } from '@/lib/utils'
 
 /**
@@ -27,13 +28,14 @@ export interface AcaoMenu {
 }
 
 const classeItem = 'data-[highlighted]:bg-accent flex w-full cursor-pointer items-start gap-2.5 rounded-md px-3 py-2 text-left text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 [&_svg]:mt-0.5 [&_svg]:size-4'
-const classeConteudo = 'bg-popover text-popover-foreground shadow-campo z-50 min-w-52 rounded-md p-1'
+const classeConteudo = 'bg-popover text-popover-foreground shadow-campo z-(--camada-flutuante) min-w-52 rounded-md p-1'
 
 function Itens({ acoes, Item, Separador }: { acoes: AcaoMenu[]; Item: typeof ContextMenu.Item | typeof DropdownMenu.Item; Separador: typeof ContextMenu.Separator | typeof DropdownMenu.Separator }) {
+  // Não cabendo nem para cima nem para baixo, rola por dentro em vez de sair da tela.
   return (
-    <>
+    <AreaRolagem data-sem-recuo className={Item === ContextMenu.Item ? 'max-h-[calc(var(--radix-context-menu-content-available-height)-0.5rem)]' : 'max-h-[calc(var(--radix-dropdown-menu-content-available-height)-0.5rem)]'}>
       {acoes.map((a, i) => (
-        <div key={a.rotulo} className="contents">
+        <div key={`${i}-${a.rotulo}`} className="contents">
           {a.separar && i > 0 && <Separador className="bg-border my-1 h-px" />}
           <Item disabled={!!a.motivo} onSelect={a.onSelecionar} className={cn(classeItem, a.perigo && 'text-destructive-text')}>
             {a.icone && <span className={a.perigo ? 'text-destructive-text' : 'text-muted-foreground'}>{a.icone}</span>}
@@ -44,7 +46,7 @@ function Itens({ acoes, Item, Separador }: { acoes: AcaoMenu[]; Item: typeof Con
           </Item>
         </div>
       ))}
-    </>
+    </AreaRolagem>
   )
 }
 
@@ -53,7 +55,7 @@ export function MenuContexto({ acoes, children, rotulo = 'Ações' }: { acoes: A
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content aria-label={rotulo} className={classeConteudo}>
+        <ContextMenu.Content aria-label={rotulo} collisionPadding={8} className={classeConteudo}>
           <Itens acoes={acoes} Item={ContextMenu.Item} Separador={ContextMenu.Separator} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
@@ -71,7 +73,7 @@ export function BotaoAcoes({ acoes, rotulo = 'Mais ações', className }: { acoe
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} className={classeConteudo}>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={classeConteudo}>
           <Itens acoes={acoes} Item={DropdownMenu.Item} Separador={DropdownMenu.Separator} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

@@ -33,6 +33,8 @@ export interface Adaptador {
   persistir(escritorioId: Id, alteracoes: Alteracao[], foto: Fotografia): Promise<void>
   /** Troca tudo do escritório por esta fotografia (semente, restaurar demonstração). */
   substituir(escritorioId: Id, foto: Fotografia): Promise<void>
+  /** A versão dos dados de exemplo guardados (semente/versao.ts). Só os adaptadores do navegador têm: no Supabase os dados são do escritório. */
+  semente?: { versao(escritorioId: Id): Promise<number>; marcar(escritorioId: Id, versao: number): Promise<void> }
   /** Apaga os dados guardados do escritório (o próximo carregar devolve `null`). */
   esquecer(escritorioId: Id): Promise<void>
 }

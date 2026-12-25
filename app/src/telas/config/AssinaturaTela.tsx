@@ -13,10 +13,12 @@ import { assinatura as inicial, modulosAssinatura, planos } from '@/dados/config
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { plural } from '@/telas/financeiro/comum'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { erroDeCnpj } from './cnpj-campo'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Complementos, Pacotes, PlanosIa } from './assinatura-s09'
 import { quebravel } from './quebravel'
+import { comMilhar } from '@/lib/plural'
 
 type Cobranca = typeof inicial.cobranca
 const formasPagamento = [
@@ -42,7 +44,7 @@ export function AssinaturaTela() {
   const mudarCobranca = (p: Partial<Cobranca>) => setA((x) => ({ ...x, cobranca: { ...x.cobranca, ...p } }))
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Assinatura"
@@ -64,7 +66,7 @@ export function AssinaturaTela() {
                   <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full', m.contratado || m.id === 'app_cliente' ? 'bg-success/15' : 'bg-sunken')}>{(m.contratado || m.id === 'app_cliente') && <CheckIcon weight="bold" className="text-success size-3.5" />}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm">{m.nome}</span>
-                    <span className="text-muted-foreground block text-xs">{m.descricao}</span>
+                    <span className="text-muted-foreground block text-xs">{semQuebrarCodigo(m.descricao)}</span>
                   </span>
                   {m.id === 'app_cliente' && <Badge variant="sucesso">incluído</Badge>}
                   {!m.contratado && m.id !== 'app_cliente' && (
@@ -106,7 +108,8 @@ export function AssinaturaTela() {
               <div className="flex flex-col gap-3">
                 <BarraUso rotulo="Usuários" usado={a.uso.usuarios} total={plano.usuarios} />
                 <BarraUso rotulo="Clientes" usado={a.uso.clientes} total={plano.clientes} />
-                <BarraUso rotulo="Armazenamento" usado={a.uso.gb} total={plano.gb} unidade=" GB" />
+                <BarraUso rotulo="Armazenamento" usado={a.uso.gb} total={plano.gb} unidade="GB" />
+                {/* numero: teto do plano, escrito nos dados */}
                 <BarraUso rotulo="Uso de IA no mês (milhões de tokens)" usado={a.uso.tokens} total={parseInt(plano.tokens)} />
               </div>
               <p className="text-muted-foreground text-xs">A 90% de qualquer limite você recebe um aviso. Uso de IA acima do plano é cobrado à parte, com teto que você define em Integrantes › Limites.</p>
@@ -207,14 +210,14 @@ export function AssinaturaTela() {
           onFechar={() => setModal(null)}
           titulo={`Adicionar ${modulos.find((m) => m.id === modulo)!.nome}`}
           descricao="Entra na próxima fatura, proporcional aos dias do mês. Aparece no menu na hora para quem tiver permissão."
-          acao="Adicionar por R$ 290/mês"
+          acao="Adicionar por R$ 290,00/mês"
           onAcao={() => {
             setModulos((xs) => xs.map((x) => (x.id === modulo ? { ...x, contratado: true } : x)))
             setModal(null)
           }}
         >
           <ul className="text-muted-foreground list-disc pl-5 text-sm">
-            <li>Convites para as pessoas dos clientes, pelo WhatsApp ou e-mail.</li>
+            <li><SemQuebra>Convites para as pessoas dos clientes, pelo WhatsApp ou e-mail.</SemQuebra></li>
             <li>Pastas visíveis ao cliente já configuradas em Armazenamento.</li>
             <li>Ícone, nome e cores do app saem do Tema.</li>
           </ul>
@@ -254,14 +257,14 @@ function TrocarPlano({ atual, uso, onFechar, onTrocar }: { atual: string; uso: t
             </span>
             <span className="font-heading text-lg font-light">{x.preco}</span>
             <span className="text-muted-foreground text-xs">
-              {plural(x.usuarios, 'usuário', 'usuários')} · {plural(x.clientes, 'cliente', 'clientes')} · {x.gb} GB · {x.tokens} tokens/mês
+              {plural(x.usuarios, 'usuário', 'usuários')} · {plural(x.clientes, 'cliente', 'clientes')} · {comMilhar(x.gb)} GB · {x.tokens} tokens/mês
             </span>
           </button>
         ))}
       </div>
       {estoura && (
         <p className="bg-destructive/8 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
-          <WarningIcon className="text-destructive mt-0.5 size-4 shrink-0" /> O escritório já usa mais do que esse plano permite ({plural(uso.clientes, 'cliente', 'clientes')}, {uso.gb.toLocaleString('pt-BR')} GB). Reduza antes de trocar.
+          <WarningIcon className="text-destructive mt-0.5 size-4 shrink-0" /> O escritório já usa mais do que esse plano permite ({plural(uso.clientes, 'cliente', 'clientes')}, {comMilhar(uso.gb)} GB). Reduza antes de trocar.
         </p>
       )}
     </GavetaFormulario>
@@ -283,7 +286,7 @@ function Encerrar({ onFechar }: { onFechar: () => void }) {
     >
       {pedido ? (
         <p className="bg-sunken rounded-lg px-3 py-2.5 text-sm">
-          Pedido registrado. A exportação completa fica pronta em até 24 h e chega ao e-mail dos administradores. Até 01/03/2027, o escritório funciona só para leitura. Dá para desistir até lá.
+          <SemQuebra>Pedido registrado. A exportação completa fica pronta em até 24 h e chega ao e-mail dos administradores. Até 01/03/2027, o escritório funciona só para leitura. Dá para desistir até lá.</SemQuebra>
         </p>
       ) : (
         <>

@@ -3,6 +3,7 @@ import { empresasBpo, escalonamentoBpo, filaBpo, lotesBpo, type EmpresaBpo } fro
 import { banco } from '../banco'
 import type { BpoConta, BpoPerfil, CartaoAprovacao, EtapaContaBpo, Fotografia, NomeTabela, Tabelas } from '../modelo/entidades'
 import { montador } from './comum'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S08 · Semente do BPO (subplano 10): o que estava fixo em src/dados/bpo.ts,
@@ -207,7 +208,7 @@ export function sementeS08(foto: Fotografia, add: Add, completo = true) {
       id: `ca-${l.id}`,
       ferramenta: 'pagamento_lote.aprovar',
       argumentos: { lote_id: l.id, cliente_id: l.clienteId, total },
-      resumo_humano: `${l.titulo} (${total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })})`,
+      resumo_humano: `${l.titulo} (${dinheiro(total)})`,
       pedido_por_tipo: 'usuario',
       pedido_por_id: 'u8',
       pode_aprovar: podem,

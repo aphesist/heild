@@ -176,8 +176,8 @@ function Grupo({ titulo, linhas, sinal }: { titulo: string; linhas: LinhaDre[]; 
         </th>
         <td className="py-1.5 text-right font-medium tabular-nums">{brl(sinal * total).replace('-', '−')}</td>
       </tr>
-      {linhas.map((l) => (
-        <tr key={l.rotulo}>
+      {linhas.map((l, i) => (
+        <tr key={`${i}-${l.rotulo}`}>
           <td className="text-muted-foreground py-0.5 pl-3">{l.rotulo}</td>
           <td className="text-muted-foreground py-0.5 text-right tabular-nums">{brl(sinal * l.valor).replace('-', '−')}</td>
         </tr>
@@ -219,8 +219,8 @@ export function RelatorioGerencial({ dre }: { dre: RascunhoGerencial }) {
             <span className="text-muted-foreground text-xs">{t as string}</span>
             {(l as string[]).length ? (
               <ul className="list-disc pl-4 text-xs">
-                {(l as string[]).map((x) => (
-                  <li key={x}>{x}</li>
+                {(l as string[]).map((x, i) => (
+                  <li key={`${i}-${x}`}>{x}</li>
                 ))}
               </ul>
             ) : (

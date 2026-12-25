@@ -9,6 +9,7 @@ import type { Cliente } from '@/dados/tipos'
 import { normalizar } from '@/dados/busca'
 import { cn } from '@/lib/utils'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /** `null` = modo "Todos" (visão de carteira). */
 export type SelecaoCliente = string | null
@@ -24,7 +25,7 @@ interface Props {
   semAtalho?: boolean
 }
 
-const situacaoRotulo: Record<NonNullable<Cliente['situacao']>, string> = { ativo: 'ativo', implantacao: 'em implantação', saida: 'em saída' }
+const situacaoRotulo: Record<NonNullable<Cliente['situacao']>, string> = { proposta: 'em proposta', ativo: 'ativo', implantacao: 'em implantação', saida: 'em saída', encerrado: 'encerrado' }
 
 /**
  * Seletor do cliente em contexto (S01-T10; 03, 3): busca por nome, CNPJ/CPF
@@ -126,21 +127,26 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
           aria-label={`Cliente: ${grupo ? grupo.nome : atual ? atual.nome : 'carteira'} (Ctrl+J)`}
           className={cn('hover:bg-raised/60 font-heading flex h-10 max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-full px-3 text-base font-light tracking-tight transition-colors sm:text-lg 2xl:text-xl', className)}
         >
-          <span className="truncate">
+          {/* O nome encurta; a quantidade fica sempre inteira. */}
+          <span className="flex min-w-0">
             {grupo ? (
               <>
-                <span className="sm:hidden">{grupo.nome.replace(/^Grupo /, '')}</span>
-                <span className="hidden sm:inline">
-                  {grupo.nome} · {grupo.visiveis.length === grupo.empresas.length ? `${grupo.empresas.length} empresas` : `${grupo.visiveis.length} de ${grupo.empresas.length}`}
+                <span className="truncate sm:hidden">{grupo.nome.replace(/^Grupo /, '')}</span>
+                <span className="hidden truncate sm:block">{grupo.nome}</span>
+                <span className="hidden shrink-0 whitespace-pre sm:block">
+                  {` · ${grupo.visiveis.length === grupo.empresas.length ? `${plural(grupo.empresas.length, 'empresa', 'empresas')}` : `${grupo.visiveis.length} de ${grupo.empresas.length}`}`}
                 </span>
               </>
             ) : atual ? (
-              <>
+              <span className="truncate">
                 {atual.codigo}
                 <span className="hidden sm:inline"> - {atual.nome}</span>
-              </>
+              </span>
             ) : (
-              `${carteira ? 'Meus' : 'Carteira'} · ${clientes.length}`
+              <>
+                <span className="truncate">{carteira ? 'Meus' : 'Carteira'}</span>
+                <span className="shrink-0 whitespace-pre">{` · ${clientes.length}`}</span>
+              </>
             )}
           </span>
           <CaretDownIcon className="text-muted-foreground size-4 shrink-0" />
@@ -165,7 +171,7 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
         <AreaRolagem as="ul" role="listbox" aria-label="Clientes" className="max-h-[min(26rem,60vh)] p-1">
           {!busca && (
             <>
-              <Opcao ativo={selecionado === null} onClick={() => escolher(null)} titulo={carteira ? 'Todos os meus' : 'Todos'} descricao={`Visão de carteira · ${clientes.length} ${clientes.length === 1 ? 'cliente' : 'clientes'}`} icone={<BriefcaseIcon />} />
+              <Opcao ativo={selecionado === null} onClick={() => escolher(null)} titulo={carteira ? 'Todos os meus' : 'Todos'} descricao={`Visão de carteira · ${plural(clientes.length, 'cliente', 'clientes')}`} icone={<BriefcaseIcon />} />
               {favoritosVisiveis.length > 0 && <Secao icone={<StarIcon weight="fill" />}>Favoritos</Secao>}
               {favoritosVisiveis.map((c) => opcaoCliente(c, `f-${c.id}`))}
               {recentesVisiveis.length > 0 && <Secao icone={<ClockCounterClockwiseIcon />}>Recentes neste aparelho</Secao>}
@@ -177,7 +183,7 @@ export function SeletorCliente({ clientes: doModulo, selecionado, onSelecionar, 
                   ativo={grupo?.id === g.id}
                   onClick={() => escolher(g.visiveis.some((c) => c.id === g.principal) ? g.principal : g.visiveis[0].id, g.id)}
                   titulo={g.nome}
-                  descricao={`${g.visiveis.length === g.empresas.length ? `${g.empresas.length} empresas` : `${g.visiveis.length} de ${g.empresas.length} empresas visíveis`} · ${g.visiveis.map((c) => c.nome.split(' ')[0]).join(', ')}`}
+                  descricao={`${g.visiveis.length === g.empresas.length ? `${plural(g.empresas.length, 'empresa', 'empresas')}` : `${g.visiveis.length} de ${plural(g.empresas.length, 'empresa visívei', 'empresas visíveis')}`} · ${g.visiveis.map((c) => c.nome.split(' ')[0]).join(', ')}`}
                   icone={<TreeStructureIcon />}
                 />
               ))}

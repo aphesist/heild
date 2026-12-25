@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
 import { OQueClienteRecebe } from './ao-cliente'
 import { CartaoRascunho } from './cartao-rascunho'
@@ -9,6 +10,8 @@ import { clientePorNome, integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { usePedirIntegrante } from '@/ambiente/pedir'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { ehCartaoDeLote } from '@/telas/financeiro/cartoes'
+import { ValorDoLote } from '@/telas/financeiro/numeros-lote'
 import { ValorEditavel, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
 import { repos } from '@/nucleo/repositorios'
@@ -27,6 +30,7 @@ import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 type Por<T extends Cartao['tipo']> = Extract<Cartao, { tipo: T }>
 
@@ -101,18 +105,21 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
       <div className="flex items-start gap-2">
         <ShieldCheckIcon className="text-warning mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${cartao.lote}` : ''}</div>
-          <div className="text-sm font-medium break-words">{cartao.resumo}</div>
+        {/* O prazo fica à direita; onde não cabe, desce para baixo do resumo, alinhado a ele. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-0.5">
+          <div className="min-w-0 grow basis-32">
+            <div className="text-muted-foreground text-xs">Pede sua aprovação{cartao.lote ? ` · lote de ${plural(cartao.lote, 'item', 'itens')}` : ''}</div>
+            <div className="text-sm font-medium break-words">{cartao.resumo}</div>
+          </div>
+          {cartao.expiraEm && !decidido && <span className="text-muted-foreground max-w-full text-xs break-words">{cartao.expiraEm}</span>}
         </div>
-        {cartao.expiraEm && !decidido && <span className="text-muted-foreground shrink-0 text-xs">{cartao.expiraEm}</span>}
       </div>
       {args.length > 0 && (
-        <dl className="bg-muted/60 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
+        <dl className="bg-muted/60 grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs">
           {args.map((a, i) => (
-            <div key={a.rotulo} className="contents">
-              <dt className="text-muted-foreground">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+            <div key={`${i}-${a.rotulo}`} className="contents">
+              <dt className="text-muted-foreground min-w-0 break-words">{a.rotulo}</dt>
+              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : ehCartaoDeLote(cartao.id) ? <ValorDoLote cartao={cartao.id} rotulo={a.rotulo} valor={a.valor} /> : a.valor}</dd>
             </div>
           ))}
         </dl>
@@ -265,7 +272,7 @@ export function CartaoTabela({ cartao, onVerNaAba, className }: { cartao: Por<'t
     <div className={cn('bg-card overflow-hidden rounded-xl border', className)}>
       <div className="flex items-center gap-2 border-b px-4 py-2.5">
         <TableIcon className="text-muted-foreground size-4" />
-        <span className="text-sm font-medium">{cartao.titulo}</span>
+        <span className="text-sm font-medium"><SemQuebra>{cartao.titulo}</SemQuebra></span>
         {cartao.total != null && <Badge variant="secondary">{cartao.total}</Badge>}
         {onVerNaAba && (
           <Button size="sm" variant="link" className="ml-auto h-auto px-0" onClick={onVerNaAba}>
@@ -390,16 +397,20 @@ export function CartaoPassagem({ cartao, onAbrir, className }: { cartao: Por<'pa
       <ArrowsLeftRightIcon className="text-muted-foreground size-4 shrink-0" />
       <span className="flex items-center gap-1.5">
         <Orb cor={de.cor} corOlhos={de.corOlhos} tamanho={18} extras={false} cutucavel={false} />
-        <strong className="font-medium">{cartao.de.pessoa}</strong>
-        <span className="text-muted-foreground">(de {cartao.de.dono})</span>
+        {/* Nome e dono num texto só: com dono comprido, a linha quebra entre palavras, e não o nome no meio. */}
+        <span className="min-w-0">
+          <strong className="font-medium">{cartao.de.pessoa}</strong> <span className="text-muted-foreground">(de {cartao.de.dono})</span>
+        </span>
       </span>
       <span className="text-muted-foreground">passou</span>
       <strong className="font-medium">{cartao.assunto}</strong>
       <span className="text-muted-foreground">da {cartao.cliente} para</span>
       <span className="flex items-center gap-1.5">
         <Orb cor={para.cor} corOlhos={para.corOlhos} tamanho={18} extras={false} cutucavel={false} />
-        <strong className="font-medium">{cartao.para.pessoa}</strong>
-        <span className="text-muted-foreground">(de {cartao.para.dono})</span>
+        {/* Nome e dono num texto só: com dono comprido, a linha quebra entre palavras, e não o nome no meio. */}
+        <span className="min-w-0">
+          <strong className="font-medium">{cartao.para.pessoa}</strong> <span className="text-muted-foreground">(de {cartao.para.dono})</span>
+        </span>
       </span>
       {onAbrir && (
         <Button size="sm" variant="link" className="ml-auto h-auto px-0" onClick={onAbrir}>

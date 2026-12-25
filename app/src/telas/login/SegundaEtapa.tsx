@@ -1,3 +1,4 @@
+import { concorda, plural } from '@/lib/plural'
 import { ArrowLeftIcon, LockKeyIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,7 @@ export function SegundaEtapa({ usuarioId, motivo, onConfirmado, onVoltar, inicio
       setErro(null)
       return
     }
-    setErro(`${mensagem} Restam ${r.restantes} ${r.restantes === 1 ? 'tentativa' : 'tentativas'}.`)
+    setErro(`${mensagem} ${concorda(r.restantes, 'Resta', 'Restam')} ${plural(r.restantes, 'tentativa', 'tentativas')}.`)
   }
   const certo = () => {
     acertouSegundaEtapa(usuarioId)

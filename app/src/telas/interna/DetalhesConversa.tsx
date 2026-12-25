@@ -4,6 +4,7 @@ import { useDocumentos } from '@/ambiente/documentos'
 import { useAcoesInternas, usePreferenciasInternas, usePresenca, useResumoDaManha, rotuloPresenca } from '@/ambiente/interna'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { EdicaoEmLinha, useConfirmar } from '@/components/kit'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -49,7 +50,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
           <XIcon />
         </Button>
       </div>
-      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4 text-sm">
+      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4 pe-aviso text-sm">
         <section className="flex flex-col gap-1">
           <span className="text-muted-foreground text-xs">{rotuloTipo[conversa.tipo]}</span>
           {conversa.tipo === 'grupo' && participo ? (
@@ -97,7 +98,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
                   {!p.saiu_em && <PontoPresenca presenca={presenca(p.usuario_id)} className="absolute -right-0.5 -bottom-0.5 size-2" />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{acoes.nomeDe(p.usuario_id)}{p.usuario_id === usuario.id ? ' (você)' : ''}</span>
+                  <TextoLinha>{acoes.nomeDe(p.usuario_id)}{p.usuario_id === usuario.id ? ' (você)' : ''}</TextoLinha>
                   <span className="text-muted-foreground block text-xs">
                     {p.saiu_em ? `entrou ${quando(p.entrou_em)} · saiu ${quando(p.saiu_em)}` : `${rotuloPresenca[presenca(p.usuario_id)]} · entrou ${quando(p.entrou_em)}${p.extras?.automatica ? ' (pelo setor)' : ''}`}
                   </span>
@@ -136,7 +137,7 @@ export function DetalhesConversa({ conversa, onFechar }: { conversa: ConversaInt
                   <button type="button" onClick={() => docs.abrir(a.nome)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left">
                     <PaperclipIcon className="text-muted-foreground size-4" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm">{a.nome}</span>
+                      <TextoLinha className="text-sm">{a.nome}</TextoLinha>
                       <span className="text-muted-foreground block text-xs">
                         {a.por} · {quando(a.em)} · {a.tamanho}
                       </span>

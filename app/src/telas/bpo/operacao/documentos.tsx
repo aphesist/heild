@@ -1,9 +1,10 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowRightIcon, CaretDownIcon, CircleNotchIcon, EnvelopeSimpleIcon, FileTextIcon, LinkIcon, MagnifyingGlassIcon, PaperclipIcon, ReceiptIcon, TrashIcon, WarningIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { BotaoAcoes, SeloDemonstracao, SePode, useAcao, useConfirmar, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import type { BpoDocumento } from '@/nucleo/modelo/entidades'
 import { documentosBpo } from '@/nucleo/repositorios/s08b-operacao'
@@ -12,6 +13,7 @@ import { brl, Caixa, TituloBloco, ListaRolavel } from '../comum'
 import { dataCurta, dataHora, type EmpresaVista } from '../dados'
 import { docAberto, rotuloCanal, useDocumentosBpo } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
+import { plural } from '@/lib/plural'
 
 /**
  * S08b · Captura de documentos (10, 3.5): o que chega pelo WhatsApp, e-mail,
@@ -77,7 +79,7 @@ export function CaixaDocumentos({ empresas, mostrarEmpresa, onEscolher }: { empr
       </TituloBloco>
       {verTodos === 0 ? (
         <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
-          <PaperclipIcon className="shrink-0" /> Nenhum documento esperando: o que chegar pelo app, WhatsApp, e-mail ou DDA aparece aqui antes de virar conta.
+          <PaperclipIcon className="shrink-0" /> <SemQuebra>Nenhum documento esperando: o que chegar pelo app, WhatsApp, e-mail ou DDA aparece aqui antes de virar conta.</SemQuebra>
         </p>
       ) : (
         <ListaRolavel principal>
@@ -95,7 +97,7 @@ export function CaixaDocumentos({ empresas, mostrarEmpresa, onEscolher }: { empr
       )}
       {tratados.length > 0 && (
         <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setVerTratados((v) => !v)}>
-          <CaretDownIcon className={cn('transition-transform', verTratados && 'rotate-180')} /> {verTratados ? 'Esconder' : 'Ver'} {tratados.length} já tratado{tratados.length > 1 ? 's' : ''} (lançados, anexados, descartados)
+          <CaretDownIcon className={cn('transition-transform', verTratados && 'rotate-180')} /> {verTratados ? 'Esconder' : 'Ver'} {plural(tratados.length, 'já tratado (lançado, anexado ou descartado)', 'já tratados (lançados, anexados ou descartados)')}
         </button>
       )}
       {docRevisar && empresaDe(docRevisar) && <GavetaRevisarDocumento d={docRevisar} e={empresaDe(docRevisar)!} onFechar={() => setRevisar(null)} />}
@@ -123,7 +125,7 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
       <span className="bg-sunken text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-full [&_svg]:size-4">{iconeCanal(d.canal)}</span>
       <span className="min-w-0 flex-1 basis-56">
         <span className="block truncate" title={d.nome_arquivo}>{d.nome_arquivo}</span>
-        <span className="text-muted-foreground line-clamp-2 block text-xs">
+        <span className="text-muted-foreground line-clamp-4 text-pretty block text-xs">
           {mostrarEmpresa && e && `${e.nome} · `}
           {d.remetente} · {rotuloCanal[d.canal]} · {dataHora(d.recebido_em)}
           {typeof d.extras?.mensagem === 'string' && ` · “${d.extras.mensagem}”`}
@@ -184,10 +186,10 @@ function LinhaDocumento({ d, e, mostrarEmpresa, lendo, onLer, onRevisar, onEscol
 function GavetaRevisarDocumento({ d, e, onFechar }: { d: BpoDocumento; e: EmpresaVista; onFechar: () => void }) {
   const executar = useAcao()
   const l = d.leitura!
-  const [r, setR] = useState({ fornecedor: l.fornecedor, valor: String(l.valor), vencimento: l.vencimento, categoria: l.categoria, duplicidade: '' })
-  const checagens = documentosBpo.checar(d.cliente_id, { ...l, fornecedor: r.fornecedor, valor: Number(r.valor) || 0, vencimento: r.vencimento, categoria: r.categoria }, d.id)
+  const [r, setR] = useState({ fornecedor: l.fornecedor, valor: l.valor as number | null, vencimento: l.vencimento, categoria: l.categoria, duplicidade: '' })
+  const checagens = documentosBpo.checar(d.cliente_id, { ...l, fornecedor: r.fornecedor, valor: r.valor ?? 0, vencimento: r.vencimento, categoria: r.categoria }, d.id)
   const dup = checagens.some((c) => c.tipo === 'duplicidade')
-  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !(Number(r.valor) > 0) ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : dup && !r.duplicidade.trim() ? 'Diga por que não é duplicada, ou descarte o documento.' : undefined
+  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !r.valor ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : dup && !r.duplicidade.trim() ? 'Diga por que não é duplicada, ou descarte o documento.' : undefined
   return (
     <GavetaFormulario
       aberta
@@ -197,7 +199,9 @@ function GavetaRevisarDocumento({ d, e, onFechar }: { d: BpoDocumento; e: Empres
       acao="Lançar a conta"
       acaoDesabilitada={!!erro}
       onAcao={() => {
-        const conta = executar(() => documentosBpo.lancar(d.id, { ajuste: { fornecedor: r.fornecedor.trim(), valor: Number(r.valor), vencimento: r.vencimento, categoria: r.categoria }, confirmarDuplicidade: r.duplicidade }), {
+        const { valor } = r
+        if (!valor) return
+        const conta = executar(() => documentosBpo.lancar(d.id, { ajuste: { fornecedor: r.fornecedor.trim(), valor, vencimento: r.vencimento, categoria: r.categoria }, confirmarDuplicidade: r.duplicidade }), {
           sucesso: e.erp.modo === 'E2' ? `Conta lançada; fica em “lançar no ${e.erp.provedor}” e outra pessoa confere` : `Conta lançada no ${e.erp.modo === 'E1' ? e.erp.provedor : 'livro próprio'}; outra pessoa confere em Aprovações`,
         })
         if (conta) onFechar()
@@ -209,7 +213,7 @@ function GavetaRevisarDocumento({ d, e, onFechar }: { d: BpoDocumento; e: Empres
       </div>
       <Campo rotulo="Fornecedor">{(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}</Campo>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento">{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria">{(id) => <CampoTexto id={id} valor={r.categoria} onMudar={(v) => setR((x) => ({ ...x, categoria: v }))} />}</Campo>
@@ -231,7 +235,7 @@ function GavetaRevisarDocumento({ d, e, onFechar }: { d: BpoDocumento; e: Empres
 /** Simula um documento chegando (o cliente manda pelo app ou WhatsApp; o DDA entra sozinho). */
 function GavetaNovoDocumento({ aberto, onFechar, empresas, onRecebido }: { aberto: boolean; onFechar: () => void; empresas: EmpresaVista[]; onRecebido: (d: BpoDocumento) => void }) {
   const executar = useAcao()
-  const vazio = { empresa: empresas[0]?.clienteId ?? '', arquivo: '', canal: 'whatsapp' as BpoDocumento['canal'], tipo: 'boleto' as BpoDocumento['tipo_documento'], fornecedor: '', valor: '', vencimento: '', ler: true }
+  const vazio = { empresa: empresas[0]?.clienteId ?? '', arquivo: '', canal: 'whatsapp' as BpoDocumento['canal'], tipo: 'boleto' as BpoDocumento['tipo_documento'], fornecedor: '', valor: null as number | null, vencimento: '', ler: true }
   const [r, setR] = useState(vazio)
   const [tentou, setTentou] = useState(false)
   const e = empresas.find((x) => x.clienteId === r.empresa) ?? empresas[0]
@@ -246,7 +250,7 @@ function GavetaNovoDocumento({ aberto, onFechar, empresas, onRecebido }: { abert
       onAcao={() => {
         setTentou(true)
         if (erro || !e) return
-        const conteudo: ConteudoDocumento | undefined = r.fornecedor.trim() ? { fornecedor: r.fornecedor.trim(), valor: Number(r.valor) || 0, vencimento: r.vencimento, categoria: 'Despesas gerais', confianca: Number(r.valor) > 0 && r.vencimento ? 'alta' : 'baixa' } : undefined
+        const conteudo: ConteudoDocumento | undefined = r.fornecedor.trim() ? { fornecedor: r.fornecedor.trim(), valor: r.valor ?? 0, vencimento: r.vencimento, categoria: 'Despesas gerais', confianca: r.valor && r.vencimento ? 'alta' : 'baixa' } : undefined
         const d = executar(() => documentosBpo.receber({ cliente_id: e.clienteId, nome_arquivo: r.arquivo.trim(), tipo_documento: r.tipo, canal: r.canal, remetente: r.canal === 'dda' ? 'DDA do banco' : (e.ficha?.contatos?.[0]?.nome ?? 'cliente'), extras: { conteudo } }), { sucesso: `Chegou ${r.arquivo.trim()}` })
         if (!d) return
         if (r.ler) onRecebido(d)
@@ -292,7 +296,7 @@ function GavetaNovoDocumento({ aberto, onFechar, empresas, onRecebido }: { abert
       <p className="text-muted-foreground text-xs">O que está no documento (o integrante vai ler isto; deixe em branco para uma leitura incerta):</p>
       <Campo rotulo="Fornecedor no documento">{(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}</Campo>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor no documento (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor no documento (R$)">{(id) => <CampoNumero opcional id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento no documento">{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <label className="flex items-center gap-2 text-sm">

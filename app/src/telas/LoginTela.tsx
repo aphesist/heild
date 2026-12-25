@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
@@ -17,6 +18,7 @@ import { Campo, CampoTexto } from '@/components/ui/formulario'
 import { useEscritorio } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import { papelExibido, permissoesDe, useSessao } from '@/ambiente/sessao'
+import { plural } from '@/lib/plural'
 
 /**
  * Entrada do painel da equipe (Fundações 2.1): e-mail e senha, verificação em
@@ -59,7 +61,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
   const [novaSenha, setNovaSenha] = useState('')
   const [senhaTrocada, setSenhaTrocada] = useState(false)
   /** Mais de um contexto: equipe do BPO com subinquilino (01, 2.5). */
-  const contextos = (u: UsuarioCfg) => (u.vinculos.some((v) => v.setor === 'bpo_financeiro') && (modoBpo || subs.length > 0) ? [{ id: 'mae', nome: escritorio.razaoSocial, sub: 'escritório principal' }, ...subs.map((x) => ({ id: x.id, nome: x.nome, sub: `subinquilino · ${x.clientes} clientes` }))] : [])
+  const contextos = (u: UsuarioCfg) => (u.vinculos.some((v) => v.setor === 'bpo_financeiro') && (modoBpo || subs.length > 0) ? [{ id: 'mae', nome: escritorio.razaoSocial, sub: 'escritório principal' }, ...subs.map((x) => ({ id: x.id, nome: x.nome, sub: `subinquilino · ${plural(x.clientes, 'cliente', 'clientes')}` }))] : [])
   const concluirEntrada = (u: UsuarioCfg) => (contextos(u).length > 1 ? setPasso('contexto') : onEntrar(u.id))
   const conta = usuariosCfg.find((u) => u.email.toLowerCase() === email.trim().toLowerCase())
 
@@ -207,7 +209,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                 setPasso('enviado')
               }}
             >
-              <p className="text-muted-foreground text-sm">Mandamos um código para o seu e-mail. Ele vale por 30 minutos.</p>
+              <p className="text-muted-foreground text-sm"><SemQuebra>Mandamos um código para o seu e-mail. Ele vale por 30 minutos.</SemQuebra></p>
               <Campo rotulo="E-mail">{(id) => <CampoTexto id={id} tipo="email" valor={email} onMudar={setEmail} />}</Campo>
               <Button type="submit" className="rounded-full" disabled={!email}>
                 Enviar código
@@ -229,7 +231,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
                 } else setErro('Digite os 6 números que chegaram no e-mail.')
               }}
             >
-              <p className="text-muted-foreground">Se {email} tiver conta aqui, chega um código de 6 números em instantes (vale 30 minutos). Por segurança, não dizemos se o e-mail existe.</p>
+              <p className="text-muted-foreground">Se {email} <SemQuebra>tiver conta aqui, chega um código de 6 números em instantes (vale 30 minutos). Por segurança, não dizemos se o e-mail existe.</SemQuebra></p>
               <Campo rotulo="Código do e-mail" erro={erro ?? undefined} ajuda="Na demonstração, qualquer sequência de 6 números segue.">
                 {(id) => <CampoTexto id={id} valor={codigoEmail} onMudar={(v) => setCodigoEmail(v.replace(/\D/g, '').slice(0, 6))} mono placeholder="000000" />}
               </Campo>

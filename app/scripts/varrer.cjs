@@ -4,7 +4,7 @@
 // Ex.: node scripts/varrer.cjs '^#/(arquivos|config)'. Com `cliente`, as telas que têm carteira abrem
 // na Metalúrgica (?cliente=c1). Sai com código 1 se achar botão sem efeito (só mudar o endereço não conta) ou que não recebe o
 // clique de primeira. O que sumiu antes do teste é listado à parte.
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar } = require('./lib/entrar.cjs')
 const { rotas } = require('./lib/rotas-qa.cjs')
 

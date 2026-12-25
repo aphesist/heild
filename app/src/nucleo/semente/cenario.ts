@@ -8,6 +8,9 @@ import { cenarioConfig } from './cenarios/config'
 import { cenarioCrm } from './cenarios/crm'
 import { cenarioEquipe } from './cenarios/equipe'
 import { cenarioFinanceiro } from './cenarios/financeiro'
+import { cenarioInterna } from './cenarios/interna'
+import { cenarioTarefas } from './cenarios/tarefas'
+import { cenarioTimesheet } from './cenarios/timesheet'
 
 /**
  * Cenários do UI Lab: o mesmo escritório de exemplo (Andrade & Lima) com os
@@ -192,8 +195,8 @@ const dominio = (() => {
 
 /* ---------- A transformação ---------- */
 
-/** Chaves que identificam ou classificam: nunca mudam de texto nem de valor. */
-const CHAVE_FIXA = /^(id|.*_id|ids|chave|codigo|atividade_id|escritorio_id|criado_em|atualizado_em|arquivado_em|ordem|tipo|setor|setor_id|papel|modo|cor|cor_olhos|icone|rota|aba|href|url|link|destino|origem|tom|variante|nivel|versao|ano|mes|dia|semana|hora|competencia|cnpj|cpf|email.*|telefone|whatsapp|uf|regime|status|situacao|estado|etapa|prioridade|fase|canal|formato|extensao|mime|hash.*|token|senha|segundo_fator|ferramenta|nome_tabela|tabela|campo|chave_.*)$/i
+/** Chaves que identificam ou classificam: nunca mudam de texto nem de valor (`seg` e `inicioEm` são o relógio do trabalho simulado: zerados, um trabalho puxa o outro sem parar). */
+const CHAVE_FIXA = /^(id|.*_id|ids|chave|codigo|atividade_id|escritorio_id|criado_em|atualizado_em|arquivado_em|ordem|tipo|setor|setor_id|papel|modo|cor|cor_olhos|icone|rota|aba|href|url|link|destino|origem|tom|variante|nivel|versao|ano|mes|dia|semana|hora|competencia|cnpj|cpf|email.*|telefone|whatsapp|uf|regime|status|situacao|estado|etapa|seg|inicioem|prioridade|fase|canal|formato|extensao|mime|hash.*|token|senha|segundo_fator|ferramenta|nome_tabela|tabela|campo|chave_.*)$/i
 const PERCENTUAL = /(pct|percent|aliquota|taxa|margem|cobertura|uso|progresso|confianca|indice)/i
 const CHAVE_ESTADO = /^(status|situacao|estado|etapa|prioridade)$/i
 /** Campos do banco que se misturam (todos os valores do domínio); regime, tipo e papel definem o que a tela mostra e ficam. */
@@ -220,7 +223,7 @@ function novaData(s: string, c: Cenario, i: number): string {
 function novoTexto(s: string, c: Cenario, i: number): string {
   if (c.texto === 'longo') return s + TEXTO_LONGO
   if (c.texto === 'sem-espaco') return s.replace(/\s+/g, '') + SEM_ESPACO
-  if (c.texto === 'curto') return s.split(/\s+/).slice(0, 2).join(' ') || s
+  if (c.texto === 'curto') return s.split(/\s+/).slice(0, 2).join(' ').replace(/[\s·,;:–-]+$/, '') || s
   void i
   return s
 }
@@ -242,6 +245,12 @@ function clonar<T>(item: T, k: number): T {
   if (!item || typeof item !== 'object') return item
   const c: Record<string, unknown> = { ...(item as Record<string, unknown>) }
   for (const chave of ['id', 'codigo', 'chave']) if (typeof c[chave] === 'string') c[chave] = `${c[chave]}~${k}`
+  // A mensagem guarda o item da tela, com o id dele, dentro da linha (mapeadores): o clone é outra mensagem.
+  const extras = c.extras as Record<string, unknown> | null | undefined
+  for (const dentro of ['item', 'mensagem']) {
+    const x = extras?.[dentro] as { id?: unknown } | undefined
+    if (typeof x?.id === 'string') c.extras = { ...(c.extras as object), [dentro]: { ...x, id: `${x.id}~${k}` } }
+  }
   return c as T
 }
 
@@ -294,6 +303,9 @@ const MODULOS: CenarioDeModulo[] = [
   cenarioFinanceiro,
   cenarioBpo,
   cenarioCrm,
+  cenarioTimesheet,
+  cenarioTarefas,
+  cenarioInterna,
   noBanco(cenarioArquivos),
   noBanco(cenarioConfig),
   noBanco(cenarioAppCliente),
@@ -343,5 +355,8 @@ export function fotografiaDoCenario(base: Fotografia, c: Cenario, escritorioId: 
     ;(foto as Record<string, unknown>)[tabela] = novas
   }
   for (const montar of MODULOS) montar(foto, base, c, escritorioId)
+  // A carteira de verdade tem quem já saiu: o último cliente do contábil fica encerrado (os dois primeiros são os das versões "cliente").
+  const saiu = c.itens !== undefined && c.itens > 3 ? foto.cliente.findLastIndex((x) => x.servicos_contratados.includes('contabil')) : -1
+  if (saiu > 2) foto.cliente = foto.cliente.map((x, i) => (i === saiu ? { ...x, estado_ciclo: 'encerrado' } : x))
   return foto
 }

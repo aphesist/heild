@@ -36,10 +36,11 @@ const igual = (a: string[], b: string[]) => a.length === b.length && a.every((x,
 const comeca = (a: string[], prefixo: string[]) => prefixo.every((x, i) => a[i] === x)
 const dataDe = (q: string) => {
   const m = q.match(/(\d{2})\/(\d{2})(?:\/(\d{4}))?/)
+  // numero: data virando chave de ordem
   return m ? Number(`${m[3] ?? '2026'}${m[2]}${m[1]}`) : q === 'hoje' ? 99999999 : 0
 }
 
-const contado = (n: number) => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'arquivo' : 'arquivos'}`
+const contado = (n: number) => plural(n, 'arquivo', 'arquivos')
 
 /** O subtítulo diz onde os arquivos estão, com o que o escritório conectou (não a lista de fábrica). */
 function ondeEstao(conectores: ConectorArmazenamento[]) {
@@ -47,7 +48,7 @@ function ondeEstao(conectores: ConectorArmazenamento[]) {
   if (!conectores.length) return 'Nenhum armazenamento conectado'
   if (conectores.length <= 2) return conectores.map(nome).join(' · ')
   const padrao = conectores.find((c) => c.padrao) ?? conectores[0]
-  return `${nome(padrao)} e mais ${conectores.length - 1} lugares`
+  return `${nome(padrao)} e mais ${plural(conectores.length - 1, 'lugar', 'lugares')}`
 }
 
 /**
@@ -108,7 +109,7 @@ export function ArquivosTela({ aba, inicial, onConfigurar }: { aba: 'pastas' | '
   const irParaPastaDe = (d: { clienteId?: string; pasta: string[] }) =>
     aba === 'recentes' ? nav.irPara({ modulo: 'arquivos', aba: 'pastas', pasta: { clienteId: d.clienteId, caminho: d.pasta } }) : irPara(d.clienteId ?? '_escritorio', d.pasta)
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <header className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-72">
@@ -314,9 +315,10 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
               icone: visivel ? <EyeSlashIcon /> : <EyeIcon />,
               motivo: leitura ? 'Somente leitura' : !podeForcar ? 'Só Gestor ou Administrador força' : undefined,
               onSelecionar: () => {
-                loja.ajustarDocumento(d.id, { forcarVisivel: !visivel, s09: { ...d.s09, forcadoPor: `${usuario.nome} em ${new Date().toLocaleDateString('pt-BR')}` } })
-                loja.registrar(usuario.nome, `${!visivel ? 'Mostrou ao cliente' : 'Ocultou do cliente'}: ${d.nome}`)
-                loja.toastDesfazer(`${d.nome}: ${!visivel ? 'visível' : 'oculto'} no app do cliente.`, () => loja.ajustarDocumento(d.id, { forcarVisivel: d.forcarVisivel, s09: d.s09 }))
+                loja.fazerComDesfazer('arquivos/no-app', `${d.nome}: ${!visivel ? 'visível' : 'oculto'} no app do cliente.`, () => {
+                  loja.ajustarDocumento(d.id, { forcarVisivel: !visivel, s09: { ...d.s09, forcadoPor: `${usuario.nome} em ${new Date().toLocaleDateString('pt-BR')}` } })
+                  loja.registrar(usuario.nome, `${!visivel ? 'Mostrou ao cliente' : 'Ocultou do cliente'}: ${d.nome}`)
+                })
               },
             },
           ]
@@ -345,7 +347,7 @@ function ListaArquivos({ itens, comCaminho, onAbrir, onPasta, teto = 40, titulo 
               <span className="block break-words">{d.nome}</span>
               <span className="text-muted-foreground block text-xs break-words">
                 {rotuloTipoDoc[d.tipo]}
-                {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]}{d.por === rotuloOrigem[d.origem] ? '' : ` · ${d.por}`} · {d.quando}
+                {d.competencia ? ` · ${d.competencia}` : ''} · {rotuloOrigem[d.origem]}{d.por && d.por !== rotuloOrigem[d.origem] ? ` · ${d.por}` : ''}{d.quando ? ` · ${d.quando}` : ''}
               </span>
             </button>
             {comCaminho && onPasta && (

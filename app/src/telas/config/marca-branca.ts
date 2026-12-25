@@ -14,7 +14,7 @@ export interface Complementos {
 export const CHAVE_COMPLEMENTOS = 's09:assinatura:complementos'
 export const complementosIniciais: Complementos = { marca_branca: true, app_loja: false }
 
-export const precoComplemento: Record<keyof Complementos, string> = { marca_branca: 'R$ 290/mês', app_loja: 'R$ 190/mês + publicação' }
+export const precoComplemento: Record<keyof Complementos, string> = { marca_branca: 'R$ 290,00/mês', app_loja: 'R$ 190,00/mês + publicação' }
 
 export function useComplementos() {
   return usePersistente<Complementos>(CHAVE_COMPLEMENTOS, complementosIniciais)

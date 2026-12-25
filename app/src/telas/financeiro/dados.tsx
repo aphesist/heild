@@ -1,3 +1,4 @@
+import { continua } from '@/lib/carteira'
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -14,6 +15,7 @@ import { ID_ANDRADE } from '@/nucleo/semente'
 import { montador } from '@/nucleo/semente/comum'
 import { sementeS07Andrade, sementeS07Horizonte } from '@/nucleo/semente/s07'
 import { emAberto, HOJE, itensVigentes, situacaoDaCobranca, somaItens } from './dominio'
+import { plural } from '@/lib/plural'
 
 /*
  * S07 · Leitura do Financeiro no banco (entidades do 09, 3.1) e a ponte com o
@@ -76,7 +78,7 @@ export function useFin() {
 
   return useMemo(() => {
     const clientes = ativos(tCliente)
-    const nomeCliente = (id?: string | null) => clientes.find((c) => c.id === id)?.nome ?? tCliente.find((c) => c.id === id)?.nome ?? id ?? '—'
+    const nomeCliente = (id?: string | null) => clientes.find((c) => c.id === id)?.nome ?? tCliente.find((c) => c.id === id)?.nome ?? (id ? 'cliente fora da lista' : '—')
     const regimeRotulo = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real', mei: 'MEI', imune_isento: 'Imune ou isento', pf: 'Pessoa física' } as const
     const contratos: ContratoTela[] = ativos(tContratos)
       .filter((c) => c.situacao !== 'cancelado')
@@ -87,7 +89,9 @@ export function useFin() {
       })
       .sort((a, b) => a.cliente.localeCompare(b.cliente))
     const contratoDe = (clienteId: string) => contratos.find((c) => c.cliente_id === clienteId && c.situacao !== 'encerrado')
-    const semContrato = clientes.filter((c) => !contratoDe(c.id) && c.estado_ciclo !== 'encerrado' && c.estado_ciclo !== 'prospect')
+    // O que se fatura, reajusta ou convida em lote: contrato ativo de quem não encerrou, inclusive quem acabou de entrar.
+    const vigentes = contratos.filter((c) => c.situacao === 'ativo' && continua(tCliente.find((x) => x.id === c.cliente_id)))
+    const semContrato = clientes.filter((c) => !contratoDe(c.id) && continua(c) && c.estado_ciclo !== 'prospect')
     const cobrancas = ativos(cobrancasT).sort((a, b) => b.competencia.localeCompare(a.competencia) || a.vencimento.localeCompare(b.vencimento))
     const informada = (c: Cobranca) => recebimentos.some((r) => r.cobranca_id === c.id && r.situacao === 'informado')
     const situacao = (c: Cobranca) => situacaoDaCobranca(c, HOJE, informada(c))
@@ -100,6 +104,7 @@ export function useFin() {
       nomeCliente,
       politica,
       contratos,
+      vigentes,
       contratoDe,
       semContrato,
       aditivos,
@@ -217,7 +222,7 @@ function gravarCartao(p: PedidoCartao, visivelApos = 0): string {
   return id
 }
 
-const cartaoChat = (id: string, p: PedidoCartao): Cartao => ({ tipo: 'aprovacao', id, resumo: p.resumo, argumentos: p.argumentos, expiraEm: `expira em ${p.expiraDias ?? 5} dias` })
+const cartaoChat = (id: string, p: PedidoCartao): Cartao => ({ tipo: 'aprovacao', id, resumo: p.resumo, argumentos: p.argumentos, expiraEm: `expira em ${plural(p.expiraDias ?? 5, 'dia', 'dias')}` })
 
 /**
  * Hook com as duas formas de o integrante entregar trabalho:

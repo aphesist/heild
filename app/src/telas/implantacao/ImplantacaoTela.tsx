@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckCircleIcon, CheckIcon, CircleIcon, EnvelopeSimpleIcon, MagnifyingGlassIcon, PaletteIcon, SkipForwardIcon, SpinnerIcon, UploadSimpleIcon, UserPlusIcon, WhatsappLogoIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useEscritorioCfg, useSetoresCfg } from '@/ambiente/configuracoes'
@@ -12,11 +13,15 @@ import type { UsuarioCfg } from '@/dados/configuracoes'
 import { agoraDemo } from '@/dados/timesheet-tempo'
 import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { CHAVE_IMPLANTACAO, estadoImplantacaoInicial, modelosPapel, passosImplantacao, previaImportacao, type EstadoImplantacao, type IdPasso } from '@/dados/implantacao'
+import { useColecao } from '@/dados/s02/colecao'
+import { useTabela } from '@/nucleo/react'
 import { CHAVE_RAIOX, estadoRaioXInicial, type EstadoRaioX } from '@/dados/raiox'
+import { jaECliente } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { registrar, repos } from '@/nucleo/repositorios'
 import { plural } from '@/telas/financeiro/comum'
+import { acessosSemente, type AcessoOrgao } from '@/telas/painel/societario/dados'
 import { erroDeCnpj } from '../config/cnpj-campo'
 import { esperarDemonstracao } from '../config/comum-s09'
 import { MolduraTelaCheia, useTelasCheias } from '../config/telas-cheias'
@@ -50,7 +55,7 @@ export function ImplantacaoTela({ onFechar }: { onFechar: () => void }) {
   }
 
   return (
-    <MolduraTelaCheia titulo="Implantação do escritório" sub={e.concluida_em ? `Concluída em ${new Date(e.concluida_em).toLocaleDateString('pt-BR')}` : `${prontos} de ${passosImplantacao.length} passos · o Assistente conduz`} onFechar={onFechar}>
+    <MolduraTelaCheia titulo="Implantação do escritório" sub={e.concluida_em ? `Concluída em ${new Date(e.concluida_em).toLocaleDateString('pt-BR')}` : `${prontos} de ${plural(passosImplantacao.length, 'passo', 'passos')} · o Assistente conduz`} onFechar={onFechar}>
       <div className="pagina grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <Caixa className="h-fit">
           <ol className="flex flex-col gap-0.5" aria-label="Passos">
@@ -59,7 +64,7 @@ export function ImplantacaoTela({ onFechar }: { onFechar: () => void }) {
                 <button type="button" onClick={() => ir(i)} aria-current={i === e.atual ? 'step' : undefined} className={cn('hover:bg-sunken/60 flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm', i === e.atual && 'bg-sunken font-medium')}>
                   {feito(p.id) ? <CheckCircleIcon weight="fill" className="text-success mt-0.5 size-4 shrink-0" /> : e.pulados.includes(p.id) ? <SkipForwardIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" /> : <CircleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />}
                   <span className="min-w-0 flex-1">
-                    {i + 1}. {p.titulo}
+                    <SemQuebra>{i + 1}. {p.titulo}</SemQuebra>
                     {e.pulados.includes(p.id) && !feito(p.id) && <span className="text-muted-foreground block text-[11px] font-normal">pulado: volte quando quiser</span>}
                   </span>
                 </button>
@@ -283,7 +288,7 @@ function PassoClientes({ e, setE }: { e: EstadoImplantacao; setE: (f: (x: Estado
     setE((x) => ({ ...x, importacao: x.importacao && { ...x.importacao, enviada_em: new Date().toISOString() } }))
     loja.mensagemTime('i-geral', {
       autor: { tipo: 'integrante', setor: 'geral' },
-      texto: `Conferi a importação de ${imp!.fonte}: ${plural(n, 'cliente novo pronto', 'clientes novos prontos')} para gravar; ${imp!.linhas.filter((l) => l.divergencia).length} com divergência ficaram de fora; ${imp!.linhas.filter((l) => l.existente).length} já estavam no cadastro.`,
+      texto: `Conferi a importação de ${imp!.fonte}: ${plural(n, 'cliente novo pronto', 'clientes novos prontos')} para gravar; de fora, por divergência: ${imp!.linhas.filter((l) => l.divergencia).length}; já no cadastro: ${imp!.linhas.filter((l) => l.existente).length}.`,
       cartoes: [{ tipo: 'aprovacao', id: `s09-importar-${Date.now()}`, resumo: `Gravar ${plural(n, 'cliente importado', 'clientes importados')}`, argumentos: [{ rotulo: 'Fonte', valor: imp!.fonte }, { rotulo: 'Novos', valor: String(n) }, { rotulo: 'Situação', valor: 'em implantação' }], lote: n, expiraEm: 'expira em 3 dias' }],
     })
     registrar(`${usuario.nome} enviou a importação de ${plural(n, 'cliente', 'clientes')} para aprovação`, 'implantacao.importar')
@@ -417,7 +422,7 @@ function PassoCanais({ onFeito }: { onFeito: () => void }) {
           <EnvelopeSimpleIcon className="size-5" /> E-mail do escritório (lê entrada, enviados e anexos): {email.rotulo}
           {!email.funcionando && (
             <Button size="sm" variant="outline" className="rounded-full" disabled={ligando === 'email'} onClick={() => void ligar('email')}>
-              {ligando === 'email' ? 'Conectando…' : 'Conectar e-mail'}
+              {ligando === 'email' ? 'Conectando…' : <SemQuebra>{'Conectar e-mail'}</SemQuebra>}
             </Button>
           )}
         </li>
@@ -467,7 +472,13 @@ function PassoTema({ onFeito, onFechar }: { onFeito: () => void; onFechar: () =>
 function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   const loja = useLoja()
   const { usuario } = useSessao()
-  const semAcesso = loja.clientes.filter((_, i) => i % 3 !== 0)
+  const acessos = useColecao<AcessoOrgao>('acessos', acessosSemente)
+  const noBanco = useTabela('cliente')
+  // Quem falta é quem o Societário mostra em falta: nenhum acesso confirmado ainda, ou algum por confirmar. Quem acabou de entrar é quem mais precisa. Cliente só de BPO não tem procuração a pedir; encerrado, prospect e proposta, também não.
+  const semAcesso = loja.clientes.filter((c) => {
+    const dele = acessos.filter((a) => a.cliente_id === c.id)
+    return (!c.servicos || c.servicos.includes('contabil')) && jaECliente(noBanco.find((x) => x.id === c.id)) && (!dele.length || dele.some((a) => a.situacao !== 'confirmada'))
+  })
   const disparar = () => {
     loja.mensagemTime('i-societario', {
       autor: { tipo: 'integrante', setor: 'societario' },
@@ -479,7 +490,7 @@ function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   }
   return (
     <>
-      <p className="text-sm">{plural(semAcesso.length, 'cliente', 'clientes')} ainda sem procuração RFB ou sem login de portal no cofre. O Societário prepara o pedido para todos de uma vez.</p>
+      <p className="text-sm">{plural(semAcesso.length, 'cliente', 'clientes')} ainda sem procuração RFB ou sem login de portal no cofre. O Societário prepara o pedido{semAcesso.length > 1 && ' para todos de uma vez'}.</p>
       <ul className="text-muted-foreground flex flex-wrap gap-1.5 text-xs">
         {semAcesso.map((c) => (
           <li key={c.id} className="bg-sunken rounded-full px-2 py-0.5">

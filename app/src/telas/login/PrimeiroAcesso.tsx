@@ -1,3 +1,5 @@
+import { SemQuebra, semQuebrarCodigo } from '@/lib/siglas'
+import { concorda, plural } from '@/lib/plural'
 import { ArrowLeftIcon, ClockCounterClockwiseIcon, KeyIcon, LockKeyIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -21,7 +23,7 @@ export interface Recusa {
 export function AvisoRecusa({ recusa, onEntrada }: { recusa: Recusa; onEntrada: () => void }) {
   const hora = recusa.liberaEm ? new Date(recusa.liberaEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
   const textos: Record<MotivoRecusa, string> = {
-    CODIGO_INVALIDO: `E-mail ou código não conferem. Confira as letras e os números; se recebeu mais de um código, vale o mais novo.${recusa.restantes !== undefined ? ` Restam ${recusa.restantes} ${recusa.restantes === 1 ? 'tentativa' : 'tentativas'}.` : ''}`,
+    CODIGO_INVALIDO: `E-mail ou código não conferem. Confira as letras e os números; se recebeu mais de um código, vale o mais novo.${recusa.restantes !== undefined ? ` ${concorda(recusa.restantes, 'Resta', 'Restam')} ${plural(recusa.restantes, 'tentativa', 'tentativas')}.` : ''}`,
     CODIGO_VENCIDO: 'Este código venceu: ele vale 48 horas. Peça um novo ao Administrador do escritório.',
     CODIGO_JA_USADO: 'Este código já foi usado. Se foi você, entre com o e-mail e a senha; se não foi, avise o Administrador.',
     LIMITE_TAXA: `Muitas tentativas. Tente de novo${hora ? ` depois das ${hora}` : ' mais tarde'} ou peça um código novo ao Administrador.`,
@@ -31,7 +33,7 @@ export function AvisoRecusa({ recusa, onEntrada }: { recusa: Recusa; onEntrada: 
     <div role="alert" data-recusa={recusa.motivo} className="bg-warning/15 flex min-w-0 items-start gap-2 rounded-md px-3 py-2.5 text-sm">
       <Icone className="text-warning mt-0.5 size-4 shrink-0" />
       <span className="flex min-w-0 flex-col items-start gap-1">
-        <span className="text-pretty">{textos[recusa.motivo]}</span>
+        <span className="text-pretty">{semQuebrarCodigo(textos[recusa.motivo])}</span>
         {recusa.motivo === 'CODIGO_JA_USADO' && (
           <button type="button" className="cursor-pointer font-medium underline underline-offset-2" onClick={onEntrada}>
             Ir para a entrada
@@ -119,7 +121,7 @@ export function PrimeiroAcesso({ emailInicial = '', escritorio, politica, contas
     <div className="flex min-w-0 flex-col gap-4 text-sm" data-primeiro-acesso={passo}>
       <p className="text-muted-foreground text-pretty">
         {passo === 0 || !conta
-          ? 'Use o e-mail do trabalho e o código que o Administrador do escritório entregou. O código vale uma vez, por 48 horas.'
+          ? <SemQuebra>{'Use o e-mail do trabalho e o código que o Administrador do escritório entregou. O código vale uma vez, por 48 horas.'}</SemQuebra>
           : `${conta.email} entra como ${rotuloPapel[conta.papel]}${conta.vinculos.length ? ` em ${conta.vinculos.map((v) => `${rotuloSetorCurto[v.setor]}${v.modo === 'gestao' ? ' (gestão)' : ''}`).join(', ')}` : ''}.`}
       </p>
       <Passos passos={PASSOS_PRIMEIRO_ACESSO} atual={passo} />

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsLeftRightIcon, CaretRightIcon, CloudSlashIcon, CopyIcon, DownloadSimpleIcon, EyeIcon, EyeSlashIcon, FolderOpenIcon, LockSimpleIcon, PaperPlaneTiltIcon, PencilSimpleIcon, PrinterIcon, ReceiptIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import type { ReactNode } from 'react'
@@ -9,6 +10,7 @@ import * as exemplo from '@/dados/exemplo'
 import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /* ---------- A folha (pré-visualização, com a marca do tema) ---------- */
 
@@ -26,8 +28,8 @@ function Tabela({ linhas }: { linhas: [string, string][] }) {
   return (
     <table className="w-full text-xs">
       <tbody>
-        {linhas.map(([a, b]) => (
-          <tr key={a} className="border-b border-black/10">
+        {linhas.map(([a, b], i) => (
+          <tr key={`${i}-${a}`} className="border-b border-black/10">
             <td className="py-1.5 pr-2 text-black/55">{a}</td>
             <td className="py-1.5 text-right font-medium tabular-nums">{b}</td>
           </tr>
@@ -141,7 +143,7 @@ export function PaginaDocumento({ d, className }: { d: Documento; className?: st
         <Conteudo d={d} />
       </div>
       <footer className="flex justify-between border-t border-black/10 pt-1.5 font-mono text-[8.5px] text-black/45">
-        <span>SHA-256 {d.hash}…</span>
+        <span><SemQuebra>SHA-256</SemQuebra> {d.hash}…</span>
         <span>v{d.versao}</span>
       </footer>
     </div>
@@ -182,8 +184,8 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[60] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6 lg:inset-x-[6vw]">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-documento) bg-black/45" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-(--camada-documento) flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6 lg:inset-x-[6vw]">
           <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2 sm:px-4">
             <SiglaMarca />
             <span className="hidden text-sm font-medium sm:block">{tema.nome_produto}</span>
@@ -239,7 +241,7 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
                 <PaginaDocumento d={d} />
               )}
             </AreaRolagem>
-            <AreaRolagem as="aside" className="flex flex-col gap-4 border-t p-4 lg:border-t-0 lg:border-l">
+            <AreaRolagem as="aside" className="flex flex-col gap-4 border-t p-4 pe-aviso lg:border-t-0 lg:border-l">
               {d.s09?.semOrigem && (
                 <div className="bg-warning/15 flex flex-col gap-2 rounded-md p-3 text-sm">
                   <span className="flex items-start gap-1.5">
@@ -289,7 +291,7 @@ export function VisualizadorDocumento({ d, onFechar, acoes }: { d: Documento; on
                   v{d.versao}
                   {acoes.onAcao && (d.s09?.versoes?.length ?? 0) > 0 && (
                     <button type="button" className="text-muted-foreground hover:text-foreground ml-2 inline-flex cursor-pointer items-center gap-1 text-xs underline-offset-2 hover:underline" onClick={() => acoes.onAcao?.('versoes')}>
-                      <ArrowsLeftRightIcon className="size-3.5" /> comparar {d.s09!.versoes!.length + 1} versões
+                      <ArrowsLeftRightIcon className="size-3.5" /> comparar {plural(d.s09!.versoes!.length + 1, 'versão', 'versões')}
                     </button>
                   )}
                 </Linha>

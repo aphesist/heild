@@ -1,8 +1,9 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsClockwiseIcon, CheckCircleIcon, EnvelopeSimpleIcon, LockSimpleIcon, PlugsConnectedIcon, ProhibitIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { SeloDemonstracao, useConfirmar } from '@/components/kit'
+import { ListaComTeto, SeloDemonstracao, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -16,6 +17,7 @@ import { EnvioPorCategoria } from '../numero-unico/EnvioPorCategoria'
 import { usePilotos } from '../numero-unico/pilotos'
 import { assinar, useBloqueados, useCaixasEmail, useCfgAtendimento, useProvedores } from './config'
 import { agoraCrm, hojeCrm } from '../numero-unico/relogio'
+import { plural } from '@/lib/plural'
 
 function SoAdministrador() {
   return (
@@ -137,7 +139,7 @@ export function CaixasEmail() {
           {conectando?.passo === 1 && (
             <div className="bg-sunken rounded-lg p-4 text-sm">
               <p className="font-medium">Janela do provedor (simulada)</p>
-              <p className="text-muted-foreground text-xs">A Heild quer: ler e-mails e anexos (entrada e enviados). Não envia nem apaga.</p>
+              <p className="text-muted-foreground text-xs"><SemQuebra>A Heild quer: ler e-mails e anexos (entrada e enviados). Não envia nem apaga.</SemQuebra></p>
               <SeloDemonstracao fonte="E-mail (Gmail, Microsoft Graph, IMAP)" />
             </div>
           )}
@@ -188,7 +190,7 @@ export function Bloqueados() {
               <ProhibitIcon className="text-destructive size-4" />
               <span className="font-medium tabular-nums">{b.numero}</span>
               <span className="text-muted-foreground min-w-0 grow basis-40 text-xs">
-                {b.motivo} · por {b.por} em {b.em} · {b.mensagens} mensagens guardadas
+                {b.motivo} · por {b.por} em {b.em} · {plural(b.mensagens, 'mensagem guardada', 'mensagens guardadas')}
               </span>
               <Button
                 size="sm"
@@ -196,8 +198,7 @@ export function Bloqueados() {
                 className="rounded-full"
                 onClick={async () => {
                   if (!(await confirmar({ titulo: `Desbloquear ${b.numero}?`, descricao: 'A próxima mensagem desse número volta a abrir conversa.', acao: 'Desbloquear' }))) return
-                  setLista((xs) => xs.filter((x) => x.numero !== b.numero))
-                  loja.toastDesfazer(`${b.numero} desbloqueado`, () => setLista((xs) => [...xs, b]))
+                  loja.fazerComDesfazer('crm/desbloquear', `${b.numero} desbloqueado`, () => setLista((xs) => xs.filter((x) => x.numero !== b.numero)))
                 }}
               >
                 Desbloquear
@@ -228,8 +229,9 @@ export function Privacidade() {
         Remover conteúdo de lead perdido depois de
         <CampoEscolha
           valor={String(cfg.retencaoMeses)}
+          // numero: opção de uma lista fechada
           onMudar={(v) => admin && setCfg({ ...cfg, retencaoMeses: Number(v) })}
-          opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: `${m} meses` }))}
+          opcoes={[6, 12, 24, 60].map((m) => ({ valor: String(m), rotulo: plural(m, 'mês', 'meses') }))}
         />
       </label>
       <p className="text-muted-foreground text-xs">Exportação geral das conversas: só o Administrador, com registro (04, 10.3). Exportar uma conversa: Gestor, pelo menu da conversa.</p>
@@ -275,11 +277,16 @@ export function Provedores() {
         }
       />
       {!admin && <SoAdministrador />}
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {numeros.map((n) => {
+      <ListaComTeto
+        titulo="Provedor e saúde"
+        teto={12}
+        itens={numeros}
+        chave={(n) => n.id}
+        vazio={<p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}
+        render={(n) => {
           const p = provedorDe(n)
           return (
-            <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 text-sm">
               <span className="w-40 min-w-0 font-medium break-words">{nomeDe(n)}</span>
               <span className="tabular-nums">{n.numero}</span>
               <Badge variant="outline">{rotuloProvedor[p]}</Badge>
@@ -301,11 +308,10 @@ export function Provedores() {
                   Migrar para a Cloud API
                 </Button>
               )}
-            </li>
+            </div>
           )
-        })}
-      </ul>
-      {!numeros.length && <p className="text-muted-foreground text-sm">Nenhum número conectado ainda.</p>}
+        }}
+      />
       <SeloDemonstracao fonte="WhatsApp Cloud API (Meta)" />
     </div>
   )

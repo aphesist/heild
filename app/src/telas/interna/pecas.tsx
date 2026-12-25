@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import {
   ArrowBendUpLeftIcon,
   CheckSquareOffsetIcon,
@@ -30,6 +31,7 @@ import { useFluxos } from '@/ambiente/fluxos'
 import { useAcoesInternas, usePresenca, rotuloPresenca, type DadosEnvio, type Presenca } from '@/ambiente/interna'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { FormularioModal, SeloDemonstracao, useFormulario } from '@/components/kit'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -40,6 +42,7 @@ import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { Orb } from '@/components/ui/orb'
 import { Tooltip } from '@/components/ui/tooltip'
 import { dadoSensivel, extrasDe, linkReuniao, partesDoTexto, quando, type Citacao, type Mencao } from '@/dados/interna'
+import { useDesvioCampo } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 import type { PedidoNovaTarefa } from '@/dados/tipos'
 import type { ConversaInterna, Id, MensagemInterna } from '@/nucleo/modelo/entidades'
@@ -49,6 +52,7 @@ import { repos } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { plural } from '@/lib/plural'
 
 /* ---------- Presença e autor ---------- */
 
@@ -122,15 +126,15 @@ export function CartaoCitacao({ c }: { c: Citacao }) {
       type="button"
       onClick={abrir}
       disabled={!pode}
-      className={cn('bg-raised shadow-contorno flex max-w-xs items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
+      className={cn('bg-raised shadow-contorno flex w-fit max-w-[min(20rem,100%)] items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs', pode ? 'hover:bg-sunken cursor-pointer' : 'cursor-not-allowed opacity-80')}
     >
       <span className="bg-sunken text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-full">
         <Icone className="size-3.5" />
       </span>
       <span className="min-w-0">
         <span className="text-muted-foreground block text-xs tracking-wide uppercase">{pode ? rotuloCitacao[c.tipo] : 'Sem acesso'}</span>
-        <span className="block truncate font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</span>
-        {pode && tarefa && <span className="text-muted-foreground block truncate">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</span>}
+        <TextoLinha className="font-medium">{pode ? c.rotulo : `${rotuloCitacao[c.tipo]} de um cliente que você não vê`}</TextoLinha>
+        {pode && tarefa && <TextoLinha className="text-muted-foreground">{tarefa.status.replace(/_/g, ' ')}{tarefa.prazo_legal ? ` · prazo ${tarefa.prazo_legal.split('-').reverse().slice(0, 2).join('/')}` : ''}</TextoLinha>}
       </span>
     </button>
   )
@@ -144,11 +148,11 @@ export function ListaAnexos({ m }: { m: MensagemInterna }) {
   if (!anexos.length) return null
   return (
     <div className="flex flex-wrap gap-2">
-      {anexos.map((a) => (
-        <button key={a.nome} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
-          <PaperclipIcon className="text-muted-foreground size-3.5" />
+      {anexos.map((a, i) => (
+        <button key={`${i}-${a.nome}`} type="button" onClick={() => docs.abrir(a.nome)} className="bg-raised shadow-contorno hover:bg-sunken flex max-w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
+          <PaperclipIcon className="text-muted-foreground size-3.5 shrink-0" />
           <span className="max-w-48 truncate font-medium">{a.nome}</span>
-          <span className="text-muted-foreground">{a.tamanho}</span>
+          <span className="text-muted-foreground shrink-0 whitespace-nowrap">{a.tamanho}</span>
         </button>
       ))}
     </div>
@@ -425,7 +429,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
         {e.proposta && (
           <div className="bg-raised shadow-contorno flex max-w-md flex-col gap-2 rounded-md p-3 text-xs">
             <span className="text-muted-foreground">Proposta de tarefa · {rotuloSetorCurto[e.proposta.setor as SetorIntegrante] ?? e.proposta.setor}</span>
-            <span className="text-sm font-medium">{e.proposta.titulo}</span>
+            <span className="text-sm font-medium"><SemQuebra>{e.proposta.titulo}</SemQuebra></span>
             {e.proposta.situacao === 'aberta' && !acoes.somenteLeitura ? (
               <div className="flex gap-2">
                 <Button size="sm" className="rounded-full" onClick={() => acoes.onVirarTarefa(m, { titulo: e.proposta!.titulo, setor: e.proposta!.setor, cliente_id: e.proposta!.cliente_id })}>
@@ -443,7 +447,7 @@ export function Mensagem({ m, conversa, respostas = [], destaque, vistoPor, acoe
         {e.ia?.demonstracao && <SeloDemonstracao fonte="Integrante (IA)" />}
         {!!respostas.length && acoes.onFio && (
           <button type="button" onClick={() => acoes.onFio?.(m)} className="text-primary-text flex w-fit cursor-pointer items-center gap-1.5 text-xs font-medium underline-offset-2 hover:underline">
-            <ArrowBendUpLeftIcon className="size-3.5 -scale-x-100" /> {respostas.length} {respostas.length === 1 ? 'resposta' : 'respostas'} · última {quando(respostas.at(-1)!.criado_em)}
+            <ArrowBendUpLeftIcon className="size-3.5 -scale-x-100" /> {plural(respostas.length, 'resposta', 'respostas')} · última {quando(respostas.at(-1)!.criado_em)}
           </button>
         )}
         {vistoPor && vistoPor.length > 0 && <span className="text-muted-foreground text-xs">visto por {vistoPor.join(', ')}</span>}
@@ -551,6 +555,8 @@ function useSugestoes() {
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMoverParaTarefa, placeholder }: { conversa: ConversaInterna; respondeA?: Id | null; compacto?: boolean; onEnviado?: () => void; onMoverParaTarefa: (texto: string) => void; placeholder?: string }) {
+  // O campo fica no canto de baixo: os avisos sobem a altura dele e não cobrem o enviar.
+  const refCampo = useDesvioCampo()
   const loja = useLoja()
   const acoes = useAcoesInternas()
   const sugestoes = useSugestoes()
@@ -616,7 +622,7 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
     }
   }
   return (
-    <div className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
+    <div ref={refCampo} className={cn('relative flex flex-col gap-2', compacto ? 'p-2' : 'p-3')}>
       {lista.length > 0 && (
         <AreaRolagem as="ul" role="listbox" aria-label={gatilho?.[1] === '@' ? 'Mencionar' : 'Citar'} className="bg-popover shadow-lg absolute right-3 bottom-full left-3 z-20 mb-1 flex max-h-72 flex-col rounded-lg border p-1">
           <li className="text-muted-foreground px-3 py-1 text-xs">{gatilho?.[1] === '@' ? 'Mencionar pessoa, equipe ou integrante' : 'Citar cliente, tarefa, obrigação ou documento'}</li>
@@ -624,8 +630,8 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
             <li key={s.chave} role="option" aria-selected={i === sel}>
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(s)} className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm', i === sel ? 'bg-sunken' : 'hover:bg-sunken')}>
                 <span className="text-muted-foreground flex size-5 items-center justify-center">{s.icone}</span>
-                <span className="min-w-0 flex-1 truncate">{s.rotulo}</span>
-                <span className="text-muted-foreground max-w-[50%] min-w-0 shrink-0 truncate text-xs">{s.detalhe}</span>
+                <TextoLinha className="flex-1">{s.rotulo}</TextoLinha>
+                <TextoLinha className="text-muted-foreground max-w-[50%] shrink-0 text-right text-xs">{s.detalhe}</TextoLinha>
               </button>
             </li>
           ))}
@@ -659,8 +665,8 @@ export function CampoInterno({ conversa, respondeA, compacto, onEnviado, onMover
       )}
       {arquivos.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {arquivos.map((f) => (
-            <span key={f.name} className="bg-sunken flex items-center gap-1.5 rounded-full py-1 pr-1 pl-3 text-xs">
+          {arquivos.map((f, i) => (
+            <span key={`${i}-${f.name}`} className="bg-sunken flex items-center gap-1.5 rounded-full py-1 pr-1 pl-3 text-xs">
               <PaperclipIcon className="size-3" /> <span className="max-w-40 truncate">{f.name}</span>
               <button type="button" aria-label={`Tirar ${f.name}`} className="hover:bg-raised cursor-pointer rounded-full p-0.5" onClick={() => setArquivos((x) => x.filter((y) => y !== f))}>
                 <XIcon className="size-3" />

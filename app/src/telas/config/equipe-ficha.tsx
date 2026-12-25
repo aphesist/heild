@@ -21,6 +21,7 @@ import { BlocoVerificacao } from '@/telas/login/BlocoVerificacao'
 import { useFimDaEspera } from '@/telas/login/fim-da-espera'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { perfilApoio, telasApoio } from './usuarios-s09'
+import { plural } from '@/lib/plural'
 
 export const setoresEquipe: SetorIntegrante[] = ['societario', 'fiscal', 'notas', 'dp', 'contabil', 'consultor', 'gestao_atendimento', 'financeiro_escritorio', 'bpo_financeiro']
 export const rotuloPapel: Record<Papel, string> = {
@@ -81,9 +82,9 @@ function Secao({ titulo, acao, children }: { titulo: string; acao?: ReactNode; c
 /** "4 tarefas abertas", "1 conversa em atendimento"…: o que não for zero. */
 const emPalavras = (c: Contagem) =>
   [
-    c.tarefas && `${c.tarefas} ${c.tarefas === 1 ? 'tarefa aberta' : 'tarefas abertas'}`,
-    c.conversas && `${c.conversas} ${c.conversas === 1 ? 'conversa em atendimento' : 'conversas em atendimento'}`,
-    c.setores && `o lugar de responsável padrão de ${c.setores} ${c.setores === 1 ? 'setor' : 'setores'}`,
+    c.tarefas && `${plural(c.tarefas, 'tarefa aberta', 'tarefas abertas')}`,
+    c.conversas && `${plural(c.conversas, 'conversa em atendimento', 'conversas em atendimento')}`,
+    c.setores && `o lugar de responsável padrão de ${plural(c.setores, 'setor', 'setores')}`,
   ].filter(Boolean) as string[]
 const listar = (itens: string[]) => new Intl.ListFormat('pt-BR').format(itens)
 
@@ -307,8 +308,7 @@ export function FichaPessoa({ u, acesso, onSalvar, onFechar }: { u: UsuarioCfg; 
                     : async () => {
                         if (!(await confirmar({ titulo: `Redefinir a verificação de ${nome}?`, descricao: 'O aplicativo e os códigos de recuperação dela deixam de valer. Ela configura de novo na próxima entrada. Você não vê o segredo nem os códigos.', acao: 'Redefinir', perigo: true }))) return
                         tentar(() => {
-                          const desfazer = redefinirVerificacao(u.id)
-                          loja.toastDesfazer(`Verificação de ${nome} redefinida.`, desfazer)
+                          loja.fazerComDesfazer('equipe/verificacao/redefinir', `Verificação de ${nome} redefinida.`, () => redefinirVerificacao(u.id))
                         })
                       }
                 }

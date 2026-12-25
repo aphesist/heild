@@ -1,10 +1,13 @@
 // S03: gatilhos do Painel B no painel Demonstração (o integrante acorda e trabalha como no produto).
+import { doContabil } from '@/lib/carteira'
+import { SemQuebra } from '@/lib/siglas'
 import { LightningIcon } from '@phosphor-icons/react'
 import { useLoja } from '@/ambiente/loja'
 import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { brl, COMPETENCIA, ddmm, fiscalS03, HOJE, perfilS03, somarDias } from '@/dados/painel-s03'
 import { usePostarS03 } from './cartoes'
 import { chaveContabil, chaveFiscal, contabilVazio, fiscalVazio, gravarEstado, hojeCurto } from './estado'
+import { plural } from '@/lib/plural'
 
 /**
  * Cada botão dispara o que no produto viria de um evento ou de um job (02, 7.1
@@ -15,7 +18,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
   const loja = useLoja()
   const postar = usePostarS03()
   const integra = useEstadoConector('integra_contador')
-  const clientes = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  const clientes = loja.clientes.filter(doContabil)
   const metal = clientes.find((c) => c.id === 'c1') ?? clientes[0]
   const btn = 'text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm'
   const feito = () => onFeito?.()
@@ -81,7 +84,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
 
   const jobPgdas = () => {
     const simples = clientes.filter((c) => c.regime === 'Simples Nacional')
-    loja.iniciarTrabalho({ id: `s03-gatilho-pgdas-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'PGDAS-D da carteira (job do dia 8)', inicio: `Vou apurar o PGDAS-D de ${COMPETENCIA} de ${simples.length} clientes do Simples.`, etapas: ['Somando as notas de saída de cada cliente', 'Segregando por anexo e calculando o fator R', 'Separando quem tem pendência'], seg: 1.1, fim: { texto: `PGDAS-D de ${COMPETENCIA} apurado para ${simples.length} clientes. Os prontos estão no lote da carteira (aba Fiscal sem cliente); os de fora, com o motivo.`, aviso: `PGDAS-D da carteira apurado (${simples.length} clientes)`, cartoes: [] } })
+    loja.iniciarTrabalho({ id: `s03-gatilho-pgdas-${Date.now()}`, integrante: 'i-fiscal', setor: 'fiscal', titulo: 'PGDAS-D da carteira (job do dia 8)', inicio: `Vou apurar o PGDAS-D de ${COMPETENCIA} de ${plural(simples.length, 'cliente', 'clientes')} do Simples.`, etapas: ['Somando as notas de saída de cada cliente', 'Segregando por anexo e calculando o fator R', 'Separando quem tem pendência'], seg: 1.1, fim: { texto: `PGDAS-D de ${COMPETENCIA} apurado para ${plural(simples.length, 'cliente', 'clientes')}. Os prontos estão no lote da carteira (aba Fiscal sem cliente); os de fora, com o motivo.`, aviso: `PGDAS-D da carteira apurado (${plural(simples.length, 'cliente', 'clientes')})`, cartoes: [] } })
     feito()
   }
 
@@ -91,7 +94,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
         <LightningIcon className="size-3.5" /> Gatilhos do Painel B (Fiscal, Contábil)
       </span>
       <button type="button" className={btn} onClick={mensagemCaixa}>
-        Mensagem nova no e-CAC (Metalúrgica)
+        <SemQuebra>Mensagem nova no e-CAC (Metalúrgica)</SemQuebra>
       </button>
       <button type="button" className={btn} onClick={extratoChegou}>
         Extrato chega pelo WhatsApp (Metalúrgica)
@@ -103,7 +106,7 @@ export function SecaoS03({ onFeito }: { onFeito?: () => void }) {
         Sócio passa de R$ 50 mil de lucro no mês
       </button>
       <button type="button" className={btn} onClick={jobPgdas}>
-        Job do dia 8: PGDAS-D da carteira
+        <SemQuebra>Job do dia 8: PGDAS-D da carteira</SemQuebra>
       </button>
       <button type="button" className={btn} onClick={() => definirEstadoConector('integra_contador', { estado: integra.funcionando ? 'fora_do_ar' : 'ativo', mensagem: undefined })}>
         Integra Contador: {integra.funcionando ? 'derrubar (simular fora do ar)' : 'religar'}

@@ -4,7 +4,8 @@ import { useDocumentos } from '@/ambiente/documentos'
 import { useAcoesInternas, useInvestigacoes, useMinhasConversasInternas, usePreferenciasInternas, useRotuloConversa, useSincronizarCanais } from '@/ambiente/interna'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EstadoVazio, useConfirmar } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { EstadoVazio, ListaComTeto, useConfirmar } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { CampoTexto, Interruptor, Segmentado } from '@/components/ui/formulario'
@@ -164,7 +165,7 @@ function Preferencias({ onInvestigar }: { onInvestigar: (id: Id) => void }) {
               const ja = investigacoes.find((i) => i.conversa === c.id)
               return (
                 <li key={c.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-                  <span className="min-w-0 flex-1 truncate">{rotulo(c)}</span>
+                  <TextoLinha className="flex-1">{rotulo(c)}</TextoLinha>
                   <Button
                     size="sm"
                     variant={ja ? 'ghost' : 'outline'}
@@ -213,7 +214,7 @@ function ArquivosInternos({ onAbrir }: { onAbrir: (conversa: Id, mensagem: Id) =
     .flatMap((m) => (extrasDe(m).anexos ?? []).map((a) => ({ ...a, m })))
     .sort((a, b) => b.m.criado_em.localeCompare(a.m.criado_em))
   return (
-    <AreaRolagem className="h-full px-4 pb-6 sm:px-5">
+    <AreaRolagem className="pe-pagina h-full px-4 sm:px-5">
       <div className="mx-auto flex max-w-5xl flex-col gap-4">
         <header className="flex flex-wrap items-end justify-between gap-3 pt-2">
           <div>
@@ -232,31 +233,35 @@ function ArquivosInternos({ onAbrir }: { onAbrir: (conversa: Id, mensagem: Id) =
           />
         </header>
         <div className="bg-surface shadow-painel overflow-hidden rounded-campo">
-          {anexos.length === 0 ? (
-            <EstadoVazio icone={PaperclipIcon} titulo="Nenhum anexo ainda" descricao="O que a equipe anexar nas conversas aparece aqui." />
-          ) : (
-            <ul className="divide-y">
-              {anexos.map((a, i) => {
-                const c = conversas.find((x) => x.id === a.m.conversa_interna_id)!
-                return (
-                  <li key={i} className="flex items-center gap-3 px-4 py-3">
-                    <span className="bg-sunken text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
-                      <PaperclipIcon className="size-4" />
-                    </span>
-                    <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => docs.abrir(a.nome)}>
-                      <span className="block truncate text-sm font-medium">{a.nome}</span>
-                      <span className="text-muted-foreground block truncate text-xs">
-                        {acoes.nomeDe(a.m.autor_id)} · {quando(a.m.criado_em)} · {a.tamanho}
-                      </span>
-                    </button>
-                    <Button size="sm" variant="ghost" className="shrink-0 rounded-full" onClick={() => onAbrir(c.id, a.m.id)}>
-                      {rotulo(c)}
-                    </Button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+          <ListaComTeto
+            itens={anexos}
+            chave={(a, i) => `${a.m.id}-${i}`}
+            teto={30}
+            titulo="Arquivos das conversas"
+            className={anexos.length > 30 ? 'pb-2 [&>button]:ml-2' : undefined}
+            classeLista="flex flex-col divide-y"
+            vazio={<EstadoVazio icone={PaperclipIcon} titulo="Nenhum anexo ainda" descricao="O que a equipe anexar nas conversas aparece aqui." />}
+            render={(a) => {
+              const c = conversas.find((x) => x.id === a.m.conversa_interna_id)!
+              return (
+                <div className="flex flex-wrap items-center gap-x-3 px-4 py-3 sm:flex-nowrap">
+                  <span className="bg-sunken text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
+                    <PaperclipIcon className="size-4" />
+                  </span>
+                  <button type="button" className="min-w-0 grow basis-[calc(100%-3rem)] cursor-pointer text-left sm:basis-0" title={a.nome} onClick={() => docs.abrir(a.nome)}>
+                    <TextoLinha className="text-sm font-medium">{a.nome}</TextoLinha>
+                    <TextoLinha className="text-muted-foreground text-xs">
+                      {acoes.nomeDe(a.m.autor_id)} · {quando(a.m.criado_em)} · {a.tamanho}
+                    </TextoLinha>
+                  </button>
+                  {/* No celular a conversa desce para a linha de baixo (os dois nomes inteiros); no largo, cede antes do nome do arquivo. */}
+                  <Button size="sm" variant="ghost" className="ml-9 max-w-[calc(100%-2.25rem)] min-w-0 shrink-0 rounded-full sm:ml-0 sm:max-w-[40%]" title={rotulo(c)} onClick={() => onAbrir(c.id, a.m.id)}>
+                    <TextoLinha>{rotulo(c)}</TextoLinha>
+                  </Button>
+                </div>
+              )
+            }}
+          />
         </div>
       </div>
     </AreaRolagem>

@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CopyIcon, NotePencilIcon } from '@phosphor-icons/react'
 import { usePersistente, useLoja } from '@/ambiente/loja'
 import { RascunhoComLacunas, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
@@ -27,7 +28,7 @@ export function CartaoRascunho({ cartao, className }: { cartao: Por<'rascunho'>;
   return (
     <div className={cn('bg-card shadow-contorno flex flex-col gap-2 rounded-lg p-3', className)}>
       <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-        <NotePencilIcon className="size-4" aria-hidden /> {cartao.titulo}
+        <NotePencilIcon className="size-4" aria-hidden /> <SemQuebra>{cartao.titulo}</SemQuebra>
       </div>
       {estado.pronto ? (
         <>

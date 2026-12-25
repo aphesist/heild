@@ -38,7 +38,7 @@ import {
   type Consulta,
 } from '@/nucleo/mapeadores'
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
-import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
+import { agora, anotando, comoAtor, contextoAtual, desfazerAgora, exigirVolta, linhaNova, registrarEvento, repos, retoques, type Devolver, type OpcoesDesfazer, type PontoDesfazer } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
 
 /**
@@ -431,7 +431,7 @@ function aplicar(a: Acao): void {
       const r = banco.obter('registro_tela', a.chave)
       const antes = r ? r.valor : a.inicial
       const depois = typeof a.valor === 'function' ? (a.valor as (x: unknown) => unknown)(antes) : a.valor
-      repos.telas.lembrar(a.chave, depois)
+      repos.telas.lembrar(a.chave, depois, a.inicial)
       return
     }
     case 'trabalho':
@@ -446,15 +446,15 @@ function aplicar(a: Acao): void {
       const resto = { ...valorTela<Record<string, PropostaAlcada>>(CHAVES_BPO.alcadaProposta, {}) }
       if (a.proposta) resto[a.clienteId] = a.proposta
       else delete resto[a.clienteId]
-      return repos.telas.lembrar(CHAVES_BPO.alcadaProposta, resto)
+      return repos.telas.lembrar(CHAVES_BPO.alcadaProposta, resto, {})
     }
     case 'alcadaAceita':
-      return repos.telas.lembrar(CHAVES_BPO.alcadas, { ...valorTela(CHAVES_BPO.alcadas, {}), [a.clienteId]: a.alcadas })
+      return repos.telas.lembrar(CHAVES_BPO.alcadas, { ...valorTela(CHAVES_BPO.alcadas, {}), [a.clienteId]: a.alcadas }, {})
     case 'bpoLote':
-      return repos.telas.lembrar(CHAVES_BPO.lotes, { ...valorTela(CHAVES_BPO.lotes, {}), [a.id]: a.decisao })
+      return repos.telas.lembrar(CHAVES_BPO.lotes, { ...valorTela(CHAVES_BPO.lotes, {}), [a.id]: a.decisao }, {})
     case 'bpoConta': {
       const contas = valorTela<Record<string, Partial<ContaBpo>>>(CHAVES_BPO.contas, {})
-      return repos.telas.lembrar(CHAVES_BPO.contas, { ...contas, [a.id]: { ...contas[a.id], ...a.patch } })
+      return repos.telas.lembrar(CHAVES_BPO.contas, { ...contas, [a.id]: { ...contas[a.id], ...a.patch } }, retoques())
     }
   }
 }
@@ -471,7 +471,9 @@ interface Loja {
   conversasTime: Record<string, Mensagem[]>
   toast: (texto: string, destino?: Destino, rotuloDestino?: string, quem?: QuemToast) => void
   /** Toast com o botão Desfazer (o kit usa depois de editar, mover ou excluir). */
-  toastDesfazer: (texto: string, desfazer: () => void) => void
+  toastDesfazer: (texto: string, desfazer: Devolver) => void
+  /** Faz e avisa com "Desfazer", que devolve as linhas inteiras de antes (tudo o que `fazer` gravou). */
+  fazerComDesfazer: <R>(ponto: PontoDesfazer, texto: string, fazer: () => R, opcoes?: OpcoesDesfazer) => R
   /** Toast de erro (permissão negada, regra de negócio). */
   toastErro: (texto: string) => void
   fecharToast: (id: string) => void
@@ -530,11 +532,20 @@ export { avisosIniciais } from '@/dados/avisos'
 /** Mensagem "pensando" que ficou para trás num recarregar (o relógio dela se perdeu): sai da conversa. */
 const PENSANDO_MAX_MS = 60_000
 
+/** O QA para o trabalho de fundo do time nesta aba (`sessionStorage`), para comparar o banco antes e depois de uma edição. */
+const semRotinasNaAba = () => {
+  try {
+    return window.sessionStorage.getItem('heild:sem-rotinas') === '1'
+  } catch {
+    return false
+  }
+}
+
 /** `semRotinas`: sem o trabalho de fundo do time (a demonstração do site mostra só o pedido da pessoa). */
 export function LojaProvider({ children, semRotinas }: { children: ReactNode; semRotinas?: boolean }) {
   return (
     <BancoOpcional>
-      <LojaInterna semRotinas={semRotinas}>{children}</LojaInterna>
+      <LojaInterna semRotinas={semRotinas || semRotinasNaAba()}>{children}</LojaInterna>
     </BancoOpcional>
   )
 }
@@ -819,6 +830,23 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
 
 
   const valor = useMemo<Loja>(() => {
+    const toastDesfazer: Loja['toastDesfazer'] = (texto, desfazer) => {
+      exigirVolta(desfazer)
+      toast(texto, undefined, undefined, undefined, {
+        acao: {
+          rotulo: 'Desfazer',
+          executar: () => {
+            try {
+              // Alguma parte mudou depois e ficou: a pessoa fica sabendo qual.
+              const ficou = desfazerAgora(desfazer)
+              if (ficou) toast(ficou)
+            } catch (e) {
+              toast(e instanceof Error ? e.message : String(e), undefined, undefined, undefined, { erro: true })
+            }
+          },
+        },
+      })
+    }
     const fichaDe = (id?: string) => (id ? ((tCliente.find((c) => c.id === id)?.extras?.ficha as FichaCliente | undefined) ?? (banco.escritorioId === 'esc-andrade' ? fichas[id] : undefined)) : undefined)
     return {
       estado,
@@ -827,19 +855,12 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       tarefas,
       conversasTime,
       toast,
-      toastDesfazer: (texto, desfazer) =>
-        toast(texto, undefined, undefined, undefined, {
-          acao: {
-            rotulo: 'Desfazer',
-            executar: () => {
-              try {
-                desfazer()
-              } catch (e) {
-                toast(e instanceof Error ? e.message : String(e), undefined, undefined, undefined, { erro: true })
-              }
-            },
-          },
-        }),
+      toastDesfazer,
+      fazerComDesfazer: (ponto, texto, fazer, opcoes) => {
+        const { resultado, desfazer } = anotando(ponto, texto.replace(/[.…]$/, ''), fazer, opcoes)
+        toastDesfazer(texto, desfazer)
+        return resultado
+      },
       toastErro: (texto) => toast(texto, undefined, undefined, undefined, { erro: true }),
       fecharToast: (id) => despachar({ t: 'fecharToast', id }),
       avisar: (a) => despachar({ t: 'avisar', aviso: { ...a, id: novoId('av'), quando: hora(), lidoPor: [] } }),
@@ -926,6 +947,7 @@ export function useLoja(): Loja {
     conversasTime: exemplo.conversasPorIntegrante,
     toast: nada,
     toastDesfazer: nada,
+    fazerComDesfazer: (_ponto, _texto, fazer) => fazer(),
     toastErro: nada,
     fecharToast: nada,
     avisar: nada,
@@ -1039,9 +1061,11 @@ export function LojaOpcional({ children }: { children: ReactNode }) {
 export function usePersistente<T>(chave: string, inicial: T | (() => T)): [T, (v: T | ((x: T) => T)) => void] {
   const l = useContext(Ctx)
   const [local, setLocal] = useState(inicial)
-  const base = useRef<T | null>(null)
-  if (base.current === null) base.current = comCenarioTela(banco.escritorioId, chave, typeof inicial === 'function' ? (inicial as () => T)() : inicial)
+  // O valor inicial é da chave: trocou a chave (outro tema, outro cliente), o inicial é outro.
+  const base = useRef<{ chave: string; valor: T } | null>(null)
+  if (base.current?.chave !== chave) base.current = { chave, valor: comCenarioTela(banco.escritorioId, chave, typeof inicial === 'function' ? (inicial as () => T)() : inicial) }
+  const doComeco = base.current.valor
   if (!l) return [local, setLocal]
-  const valor = (chave in l.estado.memoria ? l.estado.memoria[chave] : base.current) as T
-  return [valor, (v) => l.lembrar(chave, base.current, v)]
+  const valor = (chave in l.estado.memoria ? l.estado.memoria[chave] : doComeco) as T
+  return [valor, (v) => l.lembrar(chave, doComeco, v)]
 }

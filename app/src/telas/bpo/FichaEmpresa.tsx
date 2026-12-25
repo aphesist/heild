@@ -24,6 +24,8 @@ import { textoCaptura, usePedirBpo } from './integrantes'
 import { explicarAudit, usePedirS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, slaPadrao, type SlaTermos } from './perfil-s08a'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { comMilhar } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /** Passos da implantação (10, 3.3); a lista mora em `ImplantacaoBpo.tsx` (S08a). */
 export const passosOnboarding = passosImplantacao
@@ -69,12 +71,12 @@ export function useAcoesErp(e: EmpresaVista | undefined) {
           integrante: 'i-bpo',
           titulo: `Capturar as contas novas do ${e.erp.provedor}`,
           cliente: e.nome,
-          inicio: `Recebi ${r.dados.novas.length} conta${r.dados.novas.length > 1 ? 's' : ''} nova${r.dados.novas.length > 1 ? 's' : ''} do ${e.erp.provedor}. Vou ler, checar duplicidade e o fornecedor.`,
+          inicio: `Recebi ${plural(r.dados.novas.length, 'conta nova', 'contas novas')} do ${e.erp.provedor}. Vou ler, checar duplicidade e o fornecedor.`,
           etapas: ['Lendo as contas novas do espelho', 'Checando duplicidade e o cadastro do fornecedor', 'Deixando em “para conferir”'],
-          fim: { texto: textoCaptura(r.dados.novas, e.erp.provedor), aviso: `Contas a Pagar capturou ${r.dados.novas.length} conta${r.dados.novas.length > 1 ? 's' : ''} de ${e.nome}` },
+          fim: { texto: textoCaptura(r.dados.novas, e.erp.provedor), aviso: `Contas a Pagar capturou ${plural(r.dados.novas.length, 'conta', 'contas')} de ${e.nome}` },
           efeito: { tipo: 'capturar', clienteId: e.clienteId, novas: r.dados.novas },
         })
-      else loja.toast(arquivo ? `Arquivo do ${e.erp.provedor} importado: ${arquivo.dados.linhas} linhas, ${arquivo.dados.baixasParaLancar} baixas para lançar à mão` : `${e.erp.provedor} sincronizado: ${r?.dados.lidos ?? 0} registros lidos, nada novo`)
+      else loja.toast(arquivo ? `Arquivo do ${e.erp.provedor} importado: ${plural(arquivo.dados.linhas, 'linha', 'linhas')}, ${plural(arquivo.dados.baixasParaLancar, 'baixa', 'baixas')} para lançar à mão` : `${e.erp.provedor} sincronizado: ${plural(r?.dados.lidos ?? 0, 'registro lido', 'registros lidos')}, nada novo`)
     } catch (err) {
       setEstado({ erro: err instanceof ErroServico ? err.message : `O ${e.erp.provedor} não respondeu.` })
     }
@@ -175,7 +177,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
   }, [secao])
   if (!perfilBruto) return null
   const perfil = perfilBruto
-  const nome = e?.nome ?? banco.obter('cliente', clienteId)?.nome ?? clienteId
+  const nome = e?.nome ?? banco.obter('cliente', clienteId)?.nome ?? 'cliente fora da lista'
   const x = extrasS08a(perfil)
   const implantando = perfil.situacao === 'onboarding' || perfil.situacao === 'paralelo'
   const saindo = perfil.situacao === 'encerrando' && !!perfil.encerramento
@@ -218,7 +220,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>
       <SheetContent className="gap-0 sm:max-w-2xl">
-        <AreaRolagem className="flex flex-1 flex-col">
+        <AreaRolagem className="pe-aviso flex flex-1 flex-col [--pe:0px]">
         <SheetHeader data-cabecalho-fixo className="bg-background/95 sticky top-0 z-10 gap-2 px-5 pt-5 pb-3 backdrop-blur">
           <SheetTitle className="pr-8 text-xl font-light">{nome}</SheetTitle>
           <SheetDescription>
@@ -265,10 +267,10 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                   <Propriedade rotulo="Saldo nos bancos">
                     <span className={e.bancos.length && e.caixa < perfil.caixa_minimo ? 'text-destructive-text' : e.bancos.length ? undefined : 'text-muted-foreground'}>{e.bancos.length ? brl(e.caixa) : 'nenhum banco conectado'}</span>
                   </Propriedade>
-                  <Propriedade rotulo="A pagar em aberto">{`${e.contas.filter(contaAberta).length} contas · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
+                  <Propriedade rotulo="A pagar em aberto">{`${plural(e.contas.filter(contaAberta).length, 'conta', 'contas')} · ${brl(e.contas.filter(contaAberta).reduce((s, c) => s + c.valor, 0))}`}</Propriedade>
                   <Propriedade rotulo="Lotes com o cliente">{e.lotesAbertos.length ? e.lotesAbertos.map((l) => `${brl(l.total)} (expira ${quando(l.expira_em.slice(0, 10))})`).join(' · ') : 'nenhum'}</Propriedade>
                   <Propriedade rotulo="Fila">{`${plural(e.fila.length, 'item', 'itens')} · ${e.fila.filter((f) => f.bola === 'bpo').length} conosco · ${e.fila.filter((f) => f.bola === 'cliente').length} com o cliente`}</Propriedade>
-                  <Propriedade rotulo="SLA do mês">{`${perfil.sla.mes}% (meta ${perfil.sla.meta}%)`}</Propriedade>
+                  <Propriedade rotulo="SLA do mês">{`${porcento(perfil.sla.mes)} (meta ${porcento(perfil.sla.meta)})`}</Propriedade>
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" className="rounded-full" onClick={() => (onFechar(), onIr(clienteId, 'aprovacoes'))}>
@@ -295,7 +297,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                 </>
               ) : implantando ? (
                 <>
-                  <TituloBloco descricao={`${feitos} de ${passosImplantacao.length} passos (10, 3.3). Cada passo tem a ação dele; a caixa marca o que foi feito fora da plataforma.`}>Implantação</TituloBloco>
+                  <TituloBloco descricao={`${feitos} de ${plural(passosImplantacao.length, 'passo', 'passos')} (10, 3.3). Cada passo tem a ação dele; a caixa marca o que foi feito fora da plataforma.`}>Implantação</TituloBloco>
                   <ImplantacaoBpo e={e} perfil={perfil} nome={nome} onConectar={setConectar} onAba={irPara} />
                 </>
               ) : (
@@ -334,7 +336,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
               <Propriedade rotulo="Modo de execução">{e ? `${e.erp.provedor} · ${rotuloModoErp[e.erp.modo]}` : 'ERP ainda não conectado'}</Propriedade>
               <Propriedade rotulo="Modo de pagamento">{`${rotuloModoPagamento[perfil.modo_pagamento]}${perfil.modo_pagamento === 'M2' && perfil.teto_m2 ? ` · teto ${brl(perfil.teto_m2)}` : ''}`}</Propriedade>
               <Propriedade rotulo="Alçada">
-                {e?.alcada ? `faixa 1 até ${brl(e.alcada.faixa1)} · faixa 2 até ${brl(e.alcada.faixa2)} · aceita por ${e.alcada.aceito_por ?? 'sócio'}` : 'padrão do plano (faixa 1 até R$ 2.000, faixa 2 até R$ 20.000), sem aceite'}
+                {e?.alcada ? `faixa 1 até ${brl(e.alcada.faixa1)} · faixa 2 até ${brl(e.alcada.faixa2)} · aceita por ${e.alcada.aceito_por ?? 'sócio'}` : 'padrão do plano (faixa 1 até R$ 2.000,00, faixa 2 até R$ 20.000,00), sem aceite'}
                 {e?.proposta && <span className="text-muted-foreground block text-xs">proposta de {e.proposta.proposta_por_nome} aguardando o aceite do sócio no app</span>}
               </Propriedade>
               <Propriedade rotulo="Responsável (confere)">
@@ -348,9 +350,9 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
                 <ValorEditavel rotulo="Caixa mínimo" valor={perfil.caixa_minimo} config={{ tipo: 'dinheiro', min: 0 }} formatar={brl} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`caixa mínimo: ${brl(n)}`, () => ({ caixa_minimo: n }))} />
               </Propriedade>
               <Propriedade rotulo="SLA">
-                meta <ValorEditavel rotulo="Meta de SLA" valor={perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => `${n}%`} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`meta de SLA: ${n}%`, (p) => ({ sla: { ...p.sla, meta: n } }))} /> no prazo · conta capturada em{' '}
-                <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: conta capturada em ${n} h`, undefined, { captura_h: n })} /> · lote{' '}
-                <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_h_antes} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: lote ${n} h antes do vencimento`, undefined, { lote_h_antes: n })} /> antes do vencimento · conciliação até o dia{' '}
+                meta <ValorEditavel rotulo="Meta de SLA" valor={perfil.sla.meta} config={{ tipo: 'numero', min: 1, max: 100, unidade: '%' }} formatar={(n) => porcento(n)} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`meta de SLA: ${porcento(n)}`, (p) => ({ sla: { ...p.sla, meta: n } }))} /> no prazo · conta capturada em{' '}
+                <ValorEditavel rotulo="Conta capturada em até" valor={sla.captura_h} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: conta capturada em ${comMilhar(n)} h`, undefined, { captura_h: n })} /> · lote{' '}
+                <ValorEditavel rotulo="Lote enviado antes do vencimento" valor={sla.lote_h_antes} config={{ tipo: 'numero', min: 1, unidade: 'h' }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: lote ${comMilhar(n)} h antes do vencimento`, undefined, { lote_h_antes: n })} /> antes do vencimento · conciliação até o dia{' '}
                 <ValorEditavel rotulo="Conciliação até o dia" valor={sla.conciliacao_dia} config={{ tipo: 'numero', min: 1, max: 28 }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: conciliação até o dia ${n}`, undefined, { conciliacao_dia: n })} /> · relatório até o dia{' '}
                 <ValorEditavel rotulo="Relatório até o dia" valor={sla.relatorio_dia} config={{ tipo: 'numero', min: 1, max: 28 }} desabilitado={!editavel} className="tabular-nums" onMudar={(n) => gravarPerfil(`prazos do SLA: relatório até o dia ${n}`, undefined, { relatorio_dia: n })} />
               </Propriedade>
@@ -495,7 +497,7 @@ export function ConectarGaveta({ tipo, perfil, nome, onFechar }: { tipo: 'erp' |
         if (atual) repos.bpo.conexoes.atualizar(atual.id, linha, { texto: `Conectou o ${provedor} de ${nome}` })
         else repos.bpo.conexoes.criar({ cliente_id: perfil.cliente_id, ...linha }, { texto: `Conectou o ${provedor} de ${nome}` })
       }
-      executar(() => repos.bpo.perfis.atualizar(perfil.id, { onboarding: { ...perfil.onboarding, [tipo === 'banco' ? 'bancos' : 'erp']: true } }, { ferramenta: 'bpo.onboarding' }))
+      if (!executar(() => repos.bpo.perfis.atualizar(perfil.id, { onboarding: { ...perfil.onboarding, [tipo === 'banco' ? 'bancos' : 'erp']: true } }, { ferramenta: 'bpo.onboarding' }))) return setEstado({})
       loja.toast(tipo === 'banco' ? `${instituicao} conectado por Open Finance (demonstração)` : provedor === 'sem ERP' ? 'Livro próprio ligado: a empresa não tem ERP' : `${provedor} conectado (demonstração)`)
       onFechar()
     } catch (err) {
@@ -591,7 +593,7 @@ export function NovaEmpresaBpo({ aberta, onFechar, onCriada, inicial }: { aberta
           if (antigo) repos.bpo.perfis.atualizar(antigo.id, { ...perfil, encerramento: null }, { ferramenta: 'bpo.onboarding', texto: 'Reabriu o BPO da empresa (nova implantação)' })
           else repos.bpo.perfis.criar(perfil, { texto: `Começou a implantação do BPO de ${banco.obter('cliente', clienteId)?.nome}` })
           if (!banco.ler('bpo_rotina').some((x) => x.cliente_id === clienteId)) for (const rt of rotinasPadrao) repos.bpo.rotinas.criar({ ...rt, cliente_id: clienteId }, { ferramenta: 'bpo.onboarding' })
-          eventoBpo(banco, `Implantação do BPO aberta (${passosOnboarding.length} passos)`, clienteId, 'bpo.onboarding')
+          eventoBpo(banco, `Implantação do BPO aberta (${plural(passosOnboarding.length, 'passo', 'passos')})`, clienteId, 'bpo.onboarding')
           return clienteId
         }, { sucesso: 'Implantação aberta: siga os oito passos na ficha' })
         if (id) {

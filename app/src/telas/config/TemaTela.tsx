@@ -1,5 +1,5 @@
 import { CheckCircleIcon, ClockCounterClockwiseIcon, GlobeIcon, ImageIcon, SpinnerIcon, WarningIcon } from '@phosphor-icons/react'
-import { usePersistente } from '@/ambiente/loja'
+import { useLoja, usePersistente } from '@/ambiente/loja'
 import { BotaoFeito } from '@/ambiente/interface'
 import { useState, type CSSProperties } from 'react'
 import { Caixa, Propriedade, TituloBloco } from '@/components/compostos/blocos'
@@ -18,6 +18,8 @@ import { CabecalhoConfig } from './EscritorioTela'
 import { EstadoComplemento, ModelosDocumento, NomeWhatsapp, SeletorTema } from './tema-s09'
 import { useMarcaBranca } from './marca-branca'
 import { quebravel } from './quebravel'
+import { igual } from '@/nucleo/banco/diario'
+import { decimal } from '@/lib/numeros'
 
 /** Contraste WCAG entre duas cores hex. */
 function contraste(a: string, b: string) {
@@ -123,7 +125,14 @@ const modelosTexto = [
  */
 export function TemaTela() {
   const { tema } = useTema()
-  const [r, setR] = useState<Tema>(() => JSON.parse(JSON.stringify(tema)))
+  // O rascunho fica guardado até publicar ou descartar, um por tema: sair da tela ou trocar de tema não perde o que se mudou.
+  const [publicado, setPublicado] = usePersistente<Tema | null>(`cfg.tema.publicado.${tema.id}`, null)
+  const base = publicado ?? tema
+  // Parte do tema publicado: assim o "Desfazer" de um campo tira só ele, mesmo com outro mudado depois.
+  const [rascunho, setRascunho] = usePersistente<Tema | null>(`cfg.tema.rascunho.${tema.id}`, base)
+  const r = rascunho ?? base
+  const setR = (novo: Tema | ((x: Tema) => Tema)) => setRascunho((x) => (typeof novo === 'function' ? novo(x ?? base) : novo))
+  const loja = useLoja()
   const [modo, setModo] = useState<ModoCor>('claro')
   const [versoes, setVersoes] = usePersistente('cfg.tema.versoes', versoesIniciais)
   const [modal, setModal] = useState<'publicar' | 'logo' | null>(null)
@@ -138,7 +147,7 @@ export function TemaTela() {
     email: 'atendimento@contabilandrade.com.br',
     ok: true,
   })
-  const alterado = JSON.stringify(r) !== JSON.stringify(tema)
+  const alterado = !igual(r, base)
   const marca = useMarcaBranca()
   const t = tokensDoModo(r, modo)
 
@@ -162,15 +171,22 @@ export function TemaTela() {
   const setores = (Object.keys(r.integrantes_padrao) as SetorIntegrante[]).filter((s) => s !== 'geral')
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Tema"
-          sub={`Versão ${versoes[0].versao} publicada · o tema de fábrica é só o ponto de partida e nunca aparece para o cliente`}
+          sub={`Versão ${versoes[0].versao} publicada · o tema de fábrica é só o ponto de partida e nunca aparece para o cliente${alterado ? ' · há mudanças em rascunho' : ''}`}
           acao={
-            <Button size="sm" className="rounded-full" disabled={!alterado || !marca.contratada} title={!marca.contratada ? 'Publicar depende do complemento de marca branca' : undefined} onClick={() => setModal('publicar')}>
-              Publicar versão {versoes[0].versao + 1}
-            </Button>
+            <span className="flex flex-wrap items-center gap-2">
+              {alterado && (
+                <Button size="sm" variant="ghost" className="rounded-full" onClick={() => loja.fazerComDesfazer('tema/rascunho/descartar', 'Rascunho do tema descartado.', () => setRascunho(base))}>
+                  Descartar
+                </Button>
+              )}
+              <Button size="sm" className="rounded-full" disabled={!alterado || !marca.contratada} title={!marca.contratada ? 'Publicar depende do complemento de marca branca' : undefined} onClick={() => setModal('publicar')}>
+                Publicar versão {versoes[0].versao + 1}
+              </Button>
+            </span>
           }
         />
 
@@ -221,7 +237,7 @@ export function TemaTela() {
                     <li key={c.chave} className="bg-sunken/50 flex min-w-0 flex-col gap-1 rounded-md px-2.5 py-2">
                       <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
                         <span className="text-sm">{c.rotulo}</span>
-                        <ValorEditavel rotulo={`Cor ${c.rotulo}`} valor={valor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setToken(c.chave, v)} className="font-mono text-xs" />
+                        <ValorEditavel rotulo={`Cor ${c.rotulo}`} valor={valor} config={{ tipo: 'cor', opcoes: [], livre: true }} onMudar={(v) => setToken(c.chave, v)} className="font-mono text-xs" />
                       </span>
                       <span className="text-muted-foreground truncate text-xs" title={c.ajuda}>
                         {c.ajuda}
@@ -233,11 +249,11 @@ export function TemaTela() {
               <div className="flex flex-col gap-1 text-xs">
                 <span className={cTexto >= 4.5 ? 'text-muted-foreground' : 'text-destructive-text'}>
                   {cTexto >= 4.5 ? <CheckCircleIcon className="text-success mr-1 inline size-3.5" /> : <WarningIcon className="mr-1 inline size-3.5" />}
-                  Texto sobre o fundo: {cTexto.toFixed(1).replace('.', ',')}:1 {cTexto >= 4.5 ? '(legível)' : '(abaixo de 4,5:1: difícil de ler)'}
+                  Texto sobre o fundo: {decimal(Math.floor(cTexto * 10) / 10)}:1 {cTexto >= 4.5 ? '(legível)' : '(abaixo de 4,5:1: difícil de ler)'}
                 </span>
                 <span className={cPrim >= 4.5 ? 'text-muted-foreground' : 'text-warning-text'}>
                   {cPrim >= 4.5 ? <CheckCircleIcon className="text-success mr-1 inline size-3.5" /> : <WarningIcon className="mr-1 inline size-3.5" />}
-                  Texto do botão sobre a primária: {cPrim.toFixed(1).replace('.', ',')}:1
+                  Texto do botão sobre a primária: {decimal(Math.floor(cPrim * 10) / 10)}:1
                 </span>
               </div>
             </Caixa>
@@ -260,7 +276,7 @@ export function TemaTela() {
                     </span>
                     {!dominios[k].ok && (
                       <span className="mt-1.5 flex flex-col items-start gap-1.5">
-                        <code className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs break-all">
+                        <code className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs wrap-anywhere">
                           {dominios[k].host.split('.')[0]} CNAME {k}.plataforma-contabil.com.br
                         </code>
                         <Button type="button" size="sm" variant="outline" className="rounded-full" disabled={verificando === k} onClick={() => verificarDns(k)}>
@@ -297,7 +313,7 @@ export function TemaTela() {
                   ) : (
                     <span className="mt-1.5 flex flex-col items-start gap-1.5">
                       {['SPF  TXT  v=spf1 include:mail.plataforma-contabil.com.br ~all', 'DKIM CNAME pc._domainkey → dkim.plataforma-contabil.com.br'].map((x) => (
-                        <code key={x} className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs break-all">
+                        <code key={x} className="bg-sunken/60 rounded-md px-3 py-1.5 text-xs wrap-anywhere">
                           {x}
                         </code>
                       ))}
@@ -346,7 +362,7 @@ export function TemaTela() {
                   return (
                     <li key={s} className="bg-sunken/50 flex items-center gap-2 rounded-md px-2.5 py-2">
                       {/* O orb é a amostra da cor: tocar abre o seletor, como nas Cores acima. */}
-                      <ValorEditavel rotulo={`Cor do orb de ${i.nome}`} valor={i.avatar.cor} config={{ tipo: 'cor', opcoes: [], livre: true }} desfazer={false} onMudar={(v) => setIntegrante(s, { cor: v })} className="shrink-0">
+                      <ValorEditavel rotulo={`Cor do orb de ${i.nome}`} valor={i.avatar.cor} config={{ tipo: 'cor', opcoes: [], livre: true }} onMudar={(v) => setIntegrante(s, { cor: v })} className="shrink-0">
                         <Orb cor={(modo === 'escuro' && i.avatar.cor_escuro) || i.avatar.cor} corOlhos={i.avatar.cor_olhos} tamanho={26} cutucavel={false} extras={false} />
                       </ValorEditavel>
                       <span className="min-w-0 flex-1">
@@ -381,6 +397,7 @@ export function TemaTela() {
                     type="range"
                     min={0}
                     max={24}
+                    // numero: medida de CSS do tema
                     value={parseFloat(r.tokens.raio_borda) * (r.tokens.raio_borda.endsWith('rem') ? 16 : 1)}
                     onChange={(e) =>
                       setR({
@@ -403,8 +420,8 @@ export function TemaTela() {
               <ul className="divide-border/70 flex flex-col divide-y">
                 {modelos.map((m) => (
                   <li key={m.chave} className="flex flex-col py-2">
-                    <span className="flex items-center gap-2 text-sm">
-                      <code>{m.chave}</code> <span className="text-muted-foreground text-xs">{m.grupo}</span>
+                    <span className="flex flex-wrap items-center gap-x-2 text-sm">
+                      <code className="max-w-full shrink-0">{m.chave}</code> <span className="text-muted-foreground min-w-0 text-xs">{m.grupo}</span>
                     </span>
                     <span className="text-muted-foreground text-xs">
                       <ValorEditavel rotulo={`Texto de ${m.chave}`} valor={m.texto} config={{ tipo: 'texto', multilinha: true, validar: exigeTexto }} onMudar={(v) => setModelos((xs) => xs.map((x) => (x.chave === m.chave ? { ...x, texto: v } : x)))} />
@@ -434,6 +451,8 @@ export function TemaTela() {
               },
               ...xs,
             ])
+            setPublicado(r)
+            setRascunho(r)
             setModal(null)
           }}
         />

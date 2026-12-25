@@ -1,4 +1,4 @@
-import { motion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Contador } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -22,36 +22,42 @@ interface Props {
 
 /**
  * Abas internas do módulo como controle segmentado, em cima e centralizado
- * (design do usuário). A pílula branca desliza até a aba ativa.
+ * (design do usuário). A pílula branca desliza até a aba ativa. Onde as abas
+ * rolam de lado (celular, tablet), a ativa fica sempre à vista, no centro.
  */
 export function AbasSegmentadas({ abas, ativa, onTrocar, rotulo = 'Abas', className }: Props) {
   const grupo = useId()
-  const faixa = useRef<HTMLElement>(null)
-  // A aba ativa nunca fica fora da faixa (em 1024 as últimas de Configurações não cabem): a faixa anda até ela.
+  const area = useRef<HTMLElement | null>(null)
+  const primeira = useRef(true)
+  const semMovimento = useReducedMotion()
   useEffect(() => {
-    const el = faixa.current
+    const el = area.current
     if (!el) return
-    const mostrar = () => {
-      const aba = el.querySelector('[aria-selected="true"]')
-      if (!aba) return
-      const a = aba.getBoundingClientRect()
-      const f = el.getBoundingClientRect()
-      // 24px é a largura do esmaecido: a aba para antes dele.
-      if (a.right > f.right - 24) el.scrollLeft += a.right - f.right + 24
-      else if (a.left < f.left + 24) el.scrollLeft -= f.left + 24 - a.left
+    const centrar = (behavior: ScrollBehavior) => {
+      const aba = el.querySelector<HTMLElement>('[role=tab][aria-selected=true]')
+      // Só a faixa rola (scrollIntoView moveria a página junto).
+      if (aba) el.scrollTo({ left: aba.offsetLeft - (el.clientWidth - aba.offsetWidth) / 2, behavior })
     }
-    mostrar()
-    const observador = new ResizeObserver(mostrar)
+    // Ao abrir, já nasce no lugar; ao trocar, desliza.
+    centrar(primeira.current || semMovimento ? 'auto' : 'smooth')
+    primeira.current = false
+    // A faixa mudou de largura (janela, barra lateral, painel ao lado): a ativa volta ao centro.
+    let largura = el.clientWidth
+    const observador = new ResizeObserver(() => {
+      if (el.clientWidth === largura) return
+      largura = el.clientWidth
+      centrar('auto')
+    })
     observador.observe(el)
     return () => observador.disconnect()
-  }, [ativa])
+  }, [ativa, abas.length, semMovimento])
   return (
     <AreaRolagem eixo="x"
-      ref={faixa}
+      ref={area}
       role="tablist"
       aria-label={rotulo}
       className={cn(
-        'bg-sunken inline-flex max-w-full items-center gap-0.5 rounded-full p-[3px] inset-shadow-trilho sem-barra',
+        'bg-sunken relative inline-flex max-w-full items-center gap-0.5 rounded-full p-[3px] inset-shadow-trilho sem-barra',
         className,
       )}
       onKeyDown={(e) => {

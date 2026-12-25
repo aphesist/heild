@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowClockwiseIcon, BankIcon, ChatCircleIcon, CheckIcon, ClockCountdownIcon, FileTextIcon, PlugsConnectedIcon, ScalesIcon, ShieldCheckIcon, WarningIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -15,6 +16,8 @@ import { ErroServico, servicos } from '@/servicos'
 import { FluxoMensal } from '@/telas/financeiro/pecas'
 import { agoraBpo, aprovadoresPara, contaAberta, dataHora, diasAte, quando, useEmpresaBpo } from '@/telas/bpo/dados'
 import { Bloco, primeiroNome, TituloTela, type Ctx } from './ClienteApp'
+import { comMilhar, concorda, plural } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /*
  * S08 · Contrato C10: as telas do BPO no app do cliente (S08-T10). Continua
@@ -23,7 +26,7 @@ import { Bloco, primeiroNome, TituloTela, type Ctx } from './ClienteApp'
  * entidades do BPO (lote, conta, alçada, fila), como a pessoa do cliente.
  */
 
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const brl = (v: number) => dinheiro(v)
 
 /** Lote com as contas, no formato que o Início do app usa (`itens` com `valor`). */
 export type LoteApp = BpoLote & { itens: { conta: string; fornecedor: string; valor: number; vencimento: string; alerta?: string | null }[] }
@@ -187,10 +190,10 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
   return (
     <Bloco titulo={l.titulo}>
       <ul className="flex flex-col gap-2 text-sm">
-        {l.itens.map((i) => {
+        {l.itens.map((i, k) => {
           const tirado = tirados.includes(i.conta)
           return (
-            <li key={i.conta} className="flex items-start gap-2">
+            <li key={`${k}-${i.conta}`} className="flex items-start gap-2">
               <span className={cn('min-w-0 flex-1', tirado && 'text-muted-foreground line-through')}>
                 <span className="block">{i.fornecedor}</span>
                 <span className="text-muted-foreground block text-xs">
@@ -218,7 +221,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
                 rotulo="Contas a pagar neste lote"
                 valor={mantidas}
                 config={{ tipo: 'multipla', outra: false, opcoes: l.itens.map((i) => ({ valor: i.conta, rotulo: `${i.fornecedor} · ${brl(i.valor)}` })) }}
-                formatar={(v) => `${v.length} de ${l.itens.length} contas`}
+                formatar={(v) => `${v.length} de ${plural(l.itens.length, 'conta', 'contas')}`}
                 desfazer={false}
                 onMudar={(v) => {
                   if (!v.length) throw new Error('Deixe ao menos uma conta, ou recuse o lote.')
@@ -235,7 +238,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
       {aberto && e && <EscalonamentoApp l={l} e={e} />}
       <p className="text-muted-foreground text-xs">
         Preparado por {l.preparado_por} · conferido por {l.conferido_por}
-        {total > faixa2 && ` · acima de ${brl(faixa2)}: ${podem.map((p) => primeiroNome(p.nome)).join(' e ')} aprovam`}
+        {total > faixa2 && ` · acima de ${brl(faixa2)}: ${podem.map((p) => primeiroNome(p.nome)).join(' e ')} ${concorda(podem.length, 'aprova', 'aprovam')}`}
       </p>
 
       {aberto && !jaAprovei && posso && !recusando && !zap && (
@@ -262,7 +265,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
           {total <= teto ? (
             <>
               <span>
-                “{l.titulo}: {brl(total)}. Para aprovar, responda com o código <strong className="font-mono font-medium">{zap.codigo}</strong> (vale uma vez, por 10 minutos).”
+                “<SemQuebra>{l.titulo}</SemQuebra>: {brl(total)}. Para aprovar, responda com o código <strong className="font-mono font-medium">{zap.codigo}</strong> (vale uma vez, por 10 minutos).”
               </span>
               <CampoTexto aria-label="Código de uso único" mono valor={zap.digitado} onMudar={(v) => setZap({ ...zap, digitado: v.replace(/\D/g, '').slice(0, 6) })} placeholder="000000" />
               <div className="flex gap-1.5">
@@ -276,7 +279,7 @@ function CartaoLoteApp({ l, ctx }: { l: LoteApp; ctx: Ctx }) {
             </>
           ) : (
             <>
-              <span>“{l.titulo}: {brl(total)}. Acima de {brl(teto)} a aprovação é no app, com segundo fator. Toque para abrir.”</span>
+              <span>“<SemQuebra>{l.titulo}</SemQuebra>: {brl(total)}. Acima de {brl(teto)} a aprovação é no app, com segundo fator. Toque para abrir.”</span>
               <Button size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setZap(null)}>
                 Abrir no app
               </Button>
@@ -377,8 +380,8 @@ function EscalonamentoApp({ l, e }: { l: LoteApp; e: NonNullable<ReturnType<type
         <ClockCountdownIcon className="size-3.5" /> Se ninguém responder
       </summary>
       <ol className="border-border mt-2 ml-1.5 flex flex-col gap-1.5 border-l pl-3" aria-label="Escalonamento do lote">
-        {passos.map((p) => (
-          <li key={p.texto}>
+        {passos.map((p, i) => (
+          <li key={`${i}-${p.texto}`}>
             <span className="text-muted-foreground">{p.quando} · </span>
             {p.texto}
           </li>
@@ -424,7 +427,7 @@ function ExtratoVolumeApp({ ctx }: { ctx: Ctx }) {
         {v.itens.map((i) => (
           <li key={i.unidade} className="flex gap-2">
             <span className="min-w-0 flex-1">{i.unidade}</span>
-            <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+            <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
           </li>
         ))}
       </ul>
@@ -596,9 +599,9 @@ export function PropostaAlcadaApp({ ctx }: { ctx: Ctx }) {
         {modo && <li>Modo de pagamento: {modo === 'M2' ? `pagamento agendado por API depois da sua aprovação (até ${brl(Number(p.extras?.teto_m2 ?? 0))})` : 'você libera no seu banco depois de aprovar'}</li>}
         {Object.entries(p.pessoas)
           .filter(([, v]) => v > 0)
-          .map(([n, v]) => (
-            <li key={n} className="text-muted-foreground text-xs">
-              {n} aprova até {brl(v)}
+          .map(([pessoa, v]) => (
+            <li key={pessoa} className="text-muted-foreground text-xs">
+              {pessoa} aprova até {brl(v)}
             </li>
           ))}
       </ul>

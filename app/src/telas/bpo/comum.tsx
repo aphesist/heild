@@ -10,6 +10,7 @@ import { integrantes } from '@/dados/exemplo'
 import { integranteAoVivo } from '@/ambiente/integrante-vivo'
 import { useAparencia } from '@/hooks/useAparencia'
 import { useMedia } from '@/hooks/useMedia'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import { eventoBpo } from '@/nucleo/repositorios'
@@ -28,7 +29,7 @@ export { Falta, ListaRolavel, Numero, pct, plural } from '../financeiro/comum'
  */
 export function PaginaBpo({ children }: { children: ReactNode }) {
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">{children}</div>
     </AreaRolagem>
   )
@@ -76,7 +77,7 @@ export function CabecalhoBpo({ titulo, sub, status, integrante = 'i-bpo', childr
           <Orb cor={t.cor} corOlhos={t.corOlhos} estado={bpo.estado} tamanho={40} animado modo="wander" cutucavel={false} />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t.nome}</div>
-            <p className="text-muted-foreground line-clamp-2 text-xs">{status ?? bpo.resumo}</p>
+            <p className="text-muted-foreground line-clamp-4 text-pretty text-xs">{semQuebrarCodigo(status ?? bpo.resumo)}</p>
           </div>
           {temIntegrante && (
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: bpo.id })}>
@@ -125,7 +126,7 @@ export function DialogoAudit({ e, aberto, onFechar, onIr }: { e: EmpresaVista; a
             <CircleIcon weight="fill" className="size-3" style={{ color: corAudit[e.audit.cor] }} /> {e.nome}: {rotuloCor[e.audit.cor]}
           </DialogTitle>
           <DialogDescription>
-            {e.audit.pontos} ponto{e.audit.pontos === 1 ? '' : 's'} na auditoria contínua. Os critérios são fixos; o Gestor do BPO ajusta os pesos em Configuração. Recalcula a cada sincronização do ERP e uma vez por dia.
+            {plural(e.audit.pontos, 'ponto', 'pontos')} na auditoria contínua. Os critérios são fixos; o Gestor do BPO ajusta os pesos em Configuração. Recalcula a cada sincronização do ERP e uma vez por dia.
           </DialogDescription>
         </DialogHeader>
         {e.audit.motivos.length === 0 ? (

@@ -18,6 +18,7 @@ import {
 import { useMemo, useState } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { BarraUso, Caixa, Numero, TituloBloco } from '@/components/compostos/blocos'
 import { ListaComTeto, ValorEditavel, BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -49,6 +50,7 @@ import { servicos, ErroServico, type ResultadoTeste } from '@/servicos'
 import { plural } from '../financeiro/comum'
 import { CabecalhoConfig } from './EscritorioTela'
 import { Ficha, reais, SeloEstado, tempoRelativo, useCarregandoInicial } from './comum-s09'
+import { concorda } from '@/lib/plural'
 
 type Secao = 'conexoes' | 'cofre' | 'rotinas' | 'custo' | 'cobertura' | 'auditoria'
 const secoes: { id: Secao; rotulo: string }[] = [
@@ -86,7 +88,7 @@ export function ConectoresTela() {
   const achados = auditoria(creds).length
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig titulo="Conectores e cofre" sub="Conexões, credenciais, saúde e custo. Nesta demonstração, nada sai do navegador." acao={<SeloDemonstracao fonte="Conectores e cofre" />} />
         {carregando ? (
@@ -95,9 +97,9 @@ export function ConectoresTela() {
           <>
             <Caixa className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <Numero valor={`${ativos}/${conectores.filter((c) => c.estado !== 'desconectado').length}`} rotulo="conexões funcionando" />
-              <Numero valor={precisam} rotulo="precisam de alguém" detalhe={precisam ? 'credencial, certificado ou CAPTCHA' : 'nada pendente'} />
+              <Numero valor={precisam} rotulo={['precisa de alguém', 'precisam de alguém']} detalhe={precisam ? 'credencial, certificado ou CAPTCHA' : 'nada pendente'} />
               <Numero valor={reais(total)} rotulo="custo do mês" detalhe={`teto ${reais(teto)}`} />
-              <Numero valor={paradas} rotulo="rotinas com problema" detalhe={achados ? `${plural(achados, 'achado', 'achados')} na auditoria` : undefined} />
+              <Numero valor={paradas} rotulo={['rotina com problema', 'rotinas com problema']} detalhe={achados ? `${plural(achados, 'achado', 'achados')} na auditoria` : undefined} />
             </Caixa>
             <nav aria-label="Seções" className="flex flex-wrap gap-1.5">
               {secoes.map((s) => (
@@ -154,9 +156,10 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
   const desconectar = async (c: SaudeConector) => {
     const ok = await confirmar({ titulo: `Desconectar ${c.nome}?`, descricao: 'As rotinas que usam este conector param e o setor é avisado. A credencial continua no cofre até ser revogada.', acao: 'Desconectar', perigo: true })
     if (!ok) return
-    definirEstadoConector(c.id, { estado: 'desconectado', fila: 0 })
-    registrar(`${usuario.nome} desconectou ${c.nome}`, 'conector.configurar')
-    loja.toastDesfazer(`${c.nome} desconectado.`, () => definirEstadoConector(c.id, { estado: c.estado, fila: c.fila }))
+    loja.fazerComDesfazer('conectores/desconectar', `${c.nome} desconectado.`, () => {
+      definirEstadoConector(c.id, { estado: 'desconectado', fila: 0 })
+      registrar(`${usuario.nome} desconectou ${c.nome}`, 'conector.configurar')
+    })
   }
 
   return (
@@ -193,11 +196,11 @@ function Conexoes({ conectores }: { conectores: SaudeConector[] }) {
                         {c.pago && <Badge variant="outline">pago por consulta</Badge>}
                       </span>
                       <span className="text-muted-foreground block text-xs">
-                        {c.para} · {rotuloModo[c.modo]} · {c.api}
+                        {semQuebrarCodigo(`${c.para} · ${rotuloModo[c.modo]} · ${c.api}`)}
                       </span>
                       {c.estado !== 'desconectado' && (
                         <span className="text-muted-foreground block text-xs">
-                          última execução {tempoRelativo(c.ultima_execucao)} · fila {c.fila} · erros {c.erros}
+                          última execução {tempoRelativo(c.ultima_execucao)} · fila {c.fila} · {plural(c.erros, 'erro', 'erros')}
                         </span>
                       )}
                       {c.tom !== 'ok' && c.estado !== 'desconectado' && (
@@ -333,7 +336,7 @@ function Conectar({ c, onFechar }: { c: SaudeConector; onFechar: () => void }) {
           </li>
           <li className="flex gap-2">
             <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">2</span>
-            <span>Assine com o e-CNPJ do escritório no portal da Receita (área de autorizações do SERPRO).</span>
+            <span><SemQuebra>Assine com o e-CNPJ do escritório no portal da Receita (área de autorizações do SERPRO).</SemQuebra></span>
           </li>
           <li className="flex gap-2">
             <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">3</span>
@@ -421,7 +424,7 @@ function Cofre() {
     const afetados = catalogoConectores.filter((x) => c.servicos.includes(x.id))
     const motivo = await confirmar({
       titulo: `Revogar ${c.titular}?`,
-      descricao: `Não tem volta: os conectores ${afetados.map((a) => a.nome).join(', ')} param para ${c.cliente_id ? 'este cliente' : 'todos os clientes que dependem dela'} e o setor é avisado.`,
+      descricao: `Não tem volta: ${concorda(afetados.length, 'o conector', 'os conectores')} ${afetados.map((a) => a.nome).join(', ')} ${concorda(afetados.length, 'para', 'param')} de funcionar para ${c.cliente_id ? 'este cliente' : 'todos os clientes que dependem dela'} e o setor é avisado.`,
       acao: 'Revogar',
       perigo: true,
       exigirMotivo: true,
@@ -452,7 +455,7 @@ function Cofre() {
             pode && (
               <span className="flex flex-wrap gap-1">
                 <Button size="sm" className="rounded-full" onClick={() => setVinculando('ecnpj_escritorio')}>
-                  <CertificateIcon /> Vincular e-CNPJ do escritório
+                  <CertificateIcon /> <SemQuebra>Vincular e-CNPJ do escritório</SemQuebra>
                 </Button>
                 <Button size="sm" variant="outline" className="rounded-full" onClick={() => setVinculando('a1_cliente')}>
                   <PlusIcon /> Nova credencial
@@ -615,7 +618,7 @@ function Vincular({ tipo: tipoInicial, onFechar, onVincular }: { tipo: TipoCrede
           <Campo rotulo="Senha do certificado">{(id) => <CampoTexto id={id} tipo="password" valor={senha} onMudar={setSenha} />}</Campo>
         </>
       )}
-      {tipo.startsWith('procuracao') && <p className="text-muted-foreground text-xs">A procuração é cadastrada pelo cliente no e-CAC; aqui registramos o vínculo e a validade para o monitoramento.</p>}
+      {tipo.startsWith('procuracao') && <p className="text-muted-foreground text-xs"><SemQuebra>A procuração é cadastrada pelo cliente no e-CAC; aqui registramos o vínculo e a validade para o monitoramento.</SemQuebra></p>}
     </GavetaFormulario>
   )
 }
@@ -693,8 +696,8 @@ function Rotinas() {
       {vendo && (
         <GavetaFormulario aberta onFechar={() => setVendo(null)} titulo={`Com erro · ${vendo.nome}`} descricao="O que a rotina não conseguiu na última execução. Reprocessar tenta de novo." acao="Fechar" onAcao={() => setVendo(null)}>
           <ul className="flex flex-col gap-2 text-sm">
-            {vendo.arquivos_com_erro.map((a) => (
-              <li key={a} className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2">
+            {vendo.arquivos_com_erro.map((a, i) => (
+              <li key={`${i}-${a}`} className="bg-sunken/60 flex items-center gap-2 rounded-md px-3 py-2">
                 <WarningIcon className="text-warning size-4" /> {a}
               </li>
             ))}
@@ -735,23 +738,20 @@ function Custo() {
       // Recusado: o campo nasce de novo com o teto que está gravado.
       if (!segue) return setRecusas((n) => n + 1)
     }
-    const antes = teto
-    setTeto(novo)
-    for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
-    if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
-    registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
-    loja.toastDesfazer(atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`, () => {
-      setTeto(antes)
-      for (const c of mudam) definirEstadoConector(c.id, { estado: c.estado })
-      registrar(`${usuario.nome} desfez a troca do teto: voltou a ${reais(antes)}`, 'conector.teto')
-    })
+    const aviso = atingido ? `Teto de ${reais(novo)} já atingido: ${mudam.length ? plural(mudam.length, 'conector pago pausou', 'conectores pagos pausaram') : 'nada a pausar'}.` : `Teto do mês: ${reais(novo)}.`
+    loja.fazerComDesfazer(atingido ? 'conectores/teto/atingido' : 'conectores/teto', aviso, () => {
+      setTeto(novo)
+      for (const c of mudam) definirEstadoConector(c.id, { estado: atingido ? 'pausado_teto' : 'ativo' })
+      if (atingido && mudam.length) loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: 'Teto de custo atingido', detalhe: `${plural(mudam.length, 'conector pago pausado', 'conectores pagos pausados')}; os gratuitos seguem`, destino: { modulo: 'config', aba: 'conectores' } })
+      registrar(`${usuario.nome} definiu o teto de custo dos conectores em ${reais(novo)}`, 'conector.teto')
+    }, { nomear: (id) => mudam.find((c) => c.id === id)?.nome, coisa: ['conector', 'conectores'], acompanha: { 's09:conectores:teto': 'o teto do mês' } })
   }
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <Caixa>
         <TituloBloco descricao="Ao chegar no teto, o que é pago pausa e você é avisado; o gratuito continua.">Custo do mês por conector</TituloBloco>
-        <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} unidade="" />
+        <BarraUso rotulo="Total do mês" usado={Math.round(total)} total={teto} />
         <p className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 text-xs">
           Teto do mês
           <ValorEditavel key={recusas} rotulo="Teto de custo do mês" valor={teto} desabilitado={!pode} desfazer={false} config={{ tipo: 'dinheiro', min: 1 }} onMudar={(v) => aplicarTeto(v as number)} className="text-foreground tabular-nums" />
@@ -781,7 +781,7 @@ function Custo() {
           <ListaComTeto
             teto={8}
             itens={porCliente}
-            chave={(c) => c.cliente}
+            chave={(c, i) => `${i}-${c.cliente}`}
             titulo="Custo por cliente"
             vazio={null}
             classeLista="divide-border/70 flex flex-col divide-y text-sm"

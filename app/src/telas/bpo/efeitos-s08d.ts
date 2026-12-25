@@ -8,6 +8,7 @@ import { useTabela } from '@/nucleo/react'
 import { agora, comoAtor, repos } from '@/nucleo/repositorios'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { agoraBpo } from './dados'
+import { plural } from '@/lib/plural'
 
 /**
  * S08d · Trabalho simulado dos integrantes nas telas de gestão do BPO
@@ -75,8 +76,8 @@ function aplicar(integrante: IntegranteS08d, ef: EfeitoS08d) {
   comoAtor(ctxDe(integrante), () => {
     if (ef.tipo === 'redistribuir') {
       const itens = proporRedistribuicao(banco.ler('bpo_item_fila'), ef.capacidade)
-      const resumo = itens.length ? `Sugiro passar ${itens.length} item${itens.length > 1 ? 's' : ''} para equilibrar a semana. Os de prazo mais curto ficam com quem já está neles.` : 'A carga está equilibrada: não sugiro mudanças esta semana.'
-      repos.telas.lembrar(CHAVE_REDISTRIBUICAO, { em: agoraBpo(), por: nomeIntegranteS08d[integrante], itens, resumo } satisfies PropostaRedistribuicao)
+      const resumo = itens.length ? `Sugiro passar ${plural(itens.length, 'item', 'itens')} para equilibrar a semana. Os de prazo mais curto ficam com quem já está neles.` : 'A carga está equilibrada: não sugiro mudanças esta semana.'
+      repos.telas.lembrar(CHAVE_REDISTRIBUICAO, { em: agoraBpo(), por: nomeIntegranteS08d[integrante], itens, resumo } satisfies PropostaRedistribuicao, null)
     }
     if (ef.tipo === 'relatorio_contratante') {
       const e = banco.obter('bpo_entrega', ef.entregaId)
@@ -108,7 +109,7 @@ export function useEfeitosS08d() {
       }
       delete resto[id]
     }
-    repos.telas.lembrar(CHAVE, resto)
+    repos.telas.lembrar(CHAVE, resto, {})
   }, [loja.estado.trabalhos, tTela])
 }
 
@@ -117,7 +118,7 @@ export function usePedirS08d() {
   const loja = useLoja()
   return (p: { integrante: IntegranteS08d; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoS08d }) => {
     const id = `s08d-${p.efeito.tipo}-${Date.now().toString(36)}`
-    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
+    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } }, {})
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.4, fim: p.fim })
     loja.toast(`${nomeIntegranteS08d[p.integrante].replace(' (integrante)', '')} começou: ${p.titulo}`, { modulo: 'inicio', aba: 'time', integrante: p.integrante }, 'Acompanhar', { tipo: 'integrante', setor: setorDe[p.integrante], estado: 'trabalhando' })
   }

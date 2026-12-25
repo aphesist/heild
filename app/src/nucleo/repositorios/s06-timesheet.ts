@@ -1,11 +1,12 @@
 // S06 · Timesheet: regras das sessões de trabalho e da confirmação assistida (05; Fundações 5.4).
-import { diaDe, duracaoMin, hm, minHora } from '@/dados/timesheet-tempo'
+import { diaDe, duracaoMin, ehInterna, hm, minHora } from '@/dados/timesheet-tempo'
 import { banco } from '../banco'
 import type { ConfiancaSessao, ContestacaoSessao, Escritorio, Id, ItemConfirmacao, SessaoTrabalho } from '../modelo/entidades'
 import { ErroRegra } from '../permissoes/autorizar'
 import { idDoAtor, nomeDoAtor, type Contexto } from '../permissoes/perfil'
 import { contextoAtual } from './contexto'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita } from './repositorio'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** Configuração do módulo (05, ad. 16), guardada em `escritorio.configuracao.timesheet`. */
 export interface ConfigTimesheet {
@@ -234,7 +235,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
       pacote: d.pacote ?? (/^(FIN|BPO)-/.test(d.atividade_id ?? '') ? 'bpo' : 'contabil'),
       fora_da_jornada: op.cfg && !op.cronometro ? foraDaJornada(d.inicio, d.fim, op.cfg) : false,
       descricao: d.descricao?.trim() || null,
-      faturavel: d.faturavel,
+      faturavel: d.faturavel && !!d.cliente_id && !ehInterna(d.atividade_id), // Interno nunca é faturável.
       lancamento_de: d.lancamento_de ?? null,
       versoes: [],
       ao_vivo: op.cronometro ? true : undefined,
@@ -261,6 +262,8 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
     if (Date.parse(fim) <= Date.parse(inicio)) throw new ErroRegra('O fim precisa ser depois do início.')
     const antes = { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, inicio: s.inicio, fim: s.fim, descricao: s.descricao, faturavel: s.faturavel }
     const versoes = [...(s.versoes ?? []), { em: agora(), por: idDoAtor(ctx.ator) ?? '', por_nome: nomeDoAtor(ctx.ator), antes }]
+    // Interno (sem cliente ou com atividade interna) nunca é faturável, venha de que tela vier.
+    if (!(patch.cliente_id !== undefined ? patch.cliente_id : s.cliente_id) || ehInterna(patch.atividade_id !== undefined ? patch.atividade_id : s.atividade_id)) patch = { ...patch, faturavel: false }
     return this.atualizar(id, { ...patch, versoes }, { ...op, ctx, ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} editou o lançamento ${hm(s.inicio)}–${hm(s.fim)} · ${s.rotulo} (versão ${versoes.length + 1})` })
   }
 
@@ -305,7 +308,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
         const fora = foraDaJornada(n.inicio, n.fim, cfg)
         if (!!n.fora_da_jornada !== fora) n = { ...n, fora_da_jornada: fora }
         if (!n.anomalia && duracaoMin(n) > 6 * 60) {
-          n = { ...n, anomalia: { tipo: 'sessao_longa', texto: `${Math.round(duracaoMin(n) / 60)}h seguidas na mesma sessão` } }
+          n = { ...n, anomalia: { tipo: 'sessao_longa', texto: `${comMilhar(Math.round(duracaoMin(n) / 60))}h seguidas na mesma sessão` } }
           anomalias++
         }
         if (!n.anomalia) {
@@ -322,7 +325,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
     banco.transacao((tx) => {
       mudou.forEach((m) => tx.gravar('sessao_trabalho', m))
       vencidos.forEach((i) => tx.gravar('item_confirmacao', { ...i, situacao: 'expirado', atualizado_em: quando }))
-      registrarEvento(tx, ctx, { nome: 'timesheet.reconstruir', ferramenta: 'timesheet.reconstruir', texto: `${nomeDoAtor(ctx.ator)} reconstruiu o Timesheet de ${de} a ${ate}: ${doPeriodo.length} sessões relidas, ${mudou.length} ajustadas` })
+      registrarEvento(tx, ctx, { nome: 'timesheet.reconstruir', ferramenta: 'timesheet.reconstruir', texto: `${nomeDoAtor(ctx.ator)} reconstruiu o Timesheet de ${de} a ${ate}: ${plural(doPeriodo.length, 'sessão relida', 'sessões relidas')}, ${plural(mudou.length, 'ajustada', 'ajustadas')}` })
     })
     return { relidas: doPeriodo.length, ajustadas: mudou.length, anomalias, fechadas, expirados: vencidos.length }
   }
@@ -433,7 +436,7 @@ export function itemNaoEraEsta(s: SessaoTrabalho): Omit<ItemConfirmacao, 'id' | 
     fim: s.fim,
     tipo: 'nao_era_esta',
     texto: `"Não era esta": ${s.atividade_id ?? ''} ${s.rotulo} aberta por engano`,
-    pista: `${duracaoMin(s)} min na tarefa errada`,
+    pista: `${comMilhar(duracaoMin(s))} min na tarefa errada`,
     sugestao: null,
     sessao_ref_id: s.id,
     situacao: 'pendente',

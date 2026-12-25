@@ -4,6 +4,7 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { desfechoEmPalavras, iniciarFluxo, passarTempo, responderFluxo, type CtxFluxo, type ExecucaoFluxo, type FluxoAtendimento, type PassoFluxo } from './fluxo'
+import { comMilhar } from '@/lib/plural'
 
 interface Fala {
   de: 'cliente' | 'chatbot' | 'tempo'
@@ -50,7 +51,7 @@ export function SimuladorFluxo({ fluxo, ctx, bloqueado, className }: { fluxo: Fl
     const minutos = exec.lembrete_enviado ? fluxo.tempos.expiracao : fluxo.tempos.lembrete
     const passou = minutos - parado
     setParado(minutos)
-    receber([...falas, { de: 'tempo', texto: `${passou} min sem resposta` }], passarTempo(exec, minutos, fluxo, ctx))
+    receber([...falas, { de: 'tempo', texto: `${comMilhar(passou)} min sem resposta` }], passarTempo(exec, minutos, fluxo, ctx))
   }
   const acabou = !!exec?.resultado
 
@@ -101,7 +102,7 @@ export function SimuladorFluxo({ fluxo, ctx, bloqueado, className }: { fluxo: Fl
       </form>
       {exec && !acabou && (
         <Button size="sm" variant="ghost" className="text-muted-foreground w-fit rounded-full" onClick={esperar}>
-          <ClockIcon /> {exec.lembrete_enviado ? 'Continuar sem responder' : `Ficar ${fluxo.tempos.lembrete} min sem responder`}
+          <ClockIcon /> {exec.lembrete_enviado ? 'Continuar sem responder' : `Ficar ${comMilhar(fluxo.tempos.lembrete)} min sem responder`}
         </Button>
       )}
     </section>

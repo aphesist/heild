@@ -1,14 +1,17 @@
+import { centavos, porcento } from '@/lib/numeros'
 import { BinocularsIcon, BookBookmarkIcon, ChatsCircleIcon, ChatTeardropTextIcon, CheckIcon, CoinsIcon, DoorOpenIcon, FlaskIcon, ScalesIcon, ScrollIcon, SparkleIcon, UsersThreeIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { useLoja, useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Carregando, EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { CampoArea, CampoEscolha, Fichas, GavetaFormulario, Segmentado } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { baseLegal, brl0, cenariosReforma, consultoriaS03, HOJE, ddmm, pct, perfilS03, type PerguntaS03 } from '@/dados/painel-s03'
+import { baseLegal, brl, cenariosReforma, consultoriaS03, HOJE, ddmm, pct, perfilS03, type PerguntaS03 } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
+import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { servicos } from '@/servicos'
 import { Aprendizado, CartaoPendente, usePostarS03 } from './s03/cartoes'
@@ -17,6 +20,7 @@ import { BotaoNivel, Rotulo, SeloFase, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { IconeSituacao, Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { plural } from '@/lib/plural'
 
 /**
  * Consultoria e Reforma (03, 6.7; 02, 10; 07; mapa S03-T03): perguntas técnicas
@@ -114,7 +118,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
       inicio: 'Vou percorrer a base legal e montar o rascunho com as citações conferidas.',
       etapas: ['Classificando a pergunta', 'Buscando na base legal (versão de hoje)', 'Conferindo citações e vigência', 'Escrevendo com a data de referência'],
       seg: 1.1,
-      fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length} citação(ões). O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
+      fim: r.abstencao ? { texto: r.abstencao, aviso: `Consultor sem base para: ${q.pergunta}` } : { texto: `Rascunho pronto para “${q.pergunta}”, com ${plural(r.paragrafos.filter((x) => x.fonte && x.fonte !== 'calculo').length, 'citação', 'citações')}. O que não tem suporte está marcado para você revisar.`, aviso: `Rascunho de parecer pronto · ${cliente.nome}` },
     })
     window.setTimeout(() => {
       if (r.abstencao) setAbst((x) => ({ ...x, [q.id]: r.abstencao! }))
@@ -136,7 +140,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
           const pend = estado.pendentes[`parecer:${x.id}`]
           return (
             <li key={x.id} className="flex flex-col gap-1.5 py-2 first:pt-0">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                 <span className="min-w-0 grow basis-40">
                   <span className="block text-sm">{x.pergunta}</span>
                   <span className="text-muted-foreground block text-xs">
@@ -144,8 +148,10 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
                     {x.risco ? ' · risco: segunda opinião' : ''}
                   </span>
                 </span>
-                <Rotulo tom={x.escopo === 'fora' ? 'atencao' : 'neutro'}>{x.escopo === 'fora' ? (x.avulso ? 'fora · avulso a propor' : 'fora do escopo') : 'no escopo'}</Rotulo>
-                <Rotulo tom={statusTom[x.status]}>{gerando === x.id ? 'rascunhando…' : x.status}</Rotulo>
+                <span className="flex max-w-full basis-full flex-wrap gap-1.5 sm:basis-auto">
+                  <Rotulo tom={x.escopo === 'fora' ? 'atencao' : 'neutro'}>{x.escopo === 'fora' ? (x.avulso ? 'fora · avulso a propor' : 'fora do escopo') : 'no escopo'}</Rotulo>
+                  <Rotulo tom={statusTom[x.status]}>{gerando === x.id ? 'rascunhando…' : x.status}</Rotulo>
+                </span>
               </div>
               {abst[x.id] && (
                 <p className="bg-sunken flex items-start gap-2 rounded-sm px-3 py-2 text-xs">
@@ -199,7 +205,7 @@ function PerguntasBloco({ cliente }: { cliente: Cliente }) {
           )
         })}
       </ul>
-      {avulsos.length > 0 && <span className="sr-only">{avulsos.length} avulsos</span>}
+      {avulsos.length > 0 && <span className="sr-only">{plural(avulsos.length, 'avulso', 'avulsos')}</span>}
       <Aprendizado acao="consultoria.parecer.enviar" />
       {q && <EditorParecer pergunta={q} cliente={cliente} onFechar={() => setEditar(null)} />}
     </div>
@@ -224,14 +230,14 @@ function EditorParecer({ pergunta, cliente, onFechar }: { pergunta: PerguntaS03 
       acao="Salvar revisão"
       onAcao={() => {
         atualizar((x) => ({ ...x, perguntas: { ...x.perguntas, [pergunta.id]: { ...x.perguntas[pergunta.id], status: 'revisada', rascunho: pars } } }))
-        loja.registrar(usuario.nome, `Revisou o rascunho do parecer “${pergunta.pergunta}” · ${cliente.nome} (${semSuporte.length} afirmação(ões) sem suporte)`)
-        loja.toast(semSuporte.length ? `Revisão salva com ${semSuporte.length} afirmação(ões) sem suporte destacada(s).` : 'Revisão salva. Pronto para enviar com aprovação.')
+        loja.registrar(usuario.nome, `Revisou o rascunho do parecer “${pergunta.pergunta}” · ${cliente.nome} (${plural(semSuporte.length, 'afirmação', 'afirmações')} sem suporte)`)
+        loja.toast(semSuporte.length ? `Revisão salva com ${plural(semSuporte.length, 'afirmação sem suporte destacada', 'afirmações sem suporte destacadas')}.` : 'Revisão salva. Pronto para enviar com aprovação.')
         onFechar()
       }}
     >
       {semSuporte.length > 0 && (
         <p className="bg-warning/12 flex items-center gap-2 rounded-sm px-3 py-2 text-xs">
-          <WarningIcon weight="fill" className="text-warning size-4" /> {semSuporte.length} afirmação(ões) sem suporte. Cite uma norma ou um cálculo, ou reescreva.
+          <WarningIcon weight="fill" className="text-warning size-4" /> {plural(semSuporte.length, 'afirmação', 'afirmações')} sem suporte. Cite uma norma ou um cálculo, ou reescreva.
         </p>
       )}
       {pars.map((par, i) => {
@@ -277,7 +283,7 @@ function PareceresBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
         <Linha
           key={p.id}
           titulo={p.titulo}
-          detalhe={`${p.data} · ${p.base} · v${p.versao} · ${p.citacoes} citações`}
+          detalhe={`${p.data} · ${p.base} · v${p.versao} · ${plural(p.citacoes, 'citação', 'citações')}`}
           fim={
             <Button size="sm" variant="ghost" onClick={() => reaproveitar(p.titulo)}>
               Modelo
@@ -355,7 +361,7 @@ function SegundaOpiniaoBloco({ cliente }: { cliente: Cliente }) {
         <li key={s.id} className={cn('rounded-md px-3 py-2 text-sm', s.resultado === 'confere' ? 'bg-raised' : 'bg-warning/10')}>
           <span className="flex items-center gap-2">
             {s.resultado === 'confere' ? <CheckIcon weight="bold" className="text-success size-4" /> : <WarningIcon weight="fill" className="text-warning size-4" />}
-            <span className="min-w-0 flex-1 truncate">{s.tarefa}</span>
+            <TextoLinha className="flex-1">{s.tarefa}</TextoLinha>
             <Rotulo tom={s.resultado === 'confere' ? 'ok' : 'atencao'}>{s.resultado}</Rotulo>
           </span>
           <span className="text-muted-foreground block pl-6 text-xs">
@@ -388,8 +394,8 @@ function CctBloco({ cliente }: { cliente: Cliente }) {
       </p>
       {estado.cct ? (
         <ul className="list-disc pl-4 text-sm">
-          {cct.pontos.map((p) => (
-            <li key={p}>{p}</li>
+          {cct.pontos.map((p, i) => (
+            <li key={`${i}-${p}`}>{p}</li>
           ))}
         </ul>
       ) : lendo ? (
@@ -427,7 +433,7 @@ function PlanejamentoBloco({ cliente }: { cliente: Cliente }) {
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <SeloFase fase={4} />
-        <span className="text-muted-foreground text-xs">Receita {brl0(perfil.receitaMensal * 12)}/ano · folha {brl0(perfil.folhaMensal * 13)}/ano (escrituração e folha)</span>
+        <span className="text-muted-foreground text-xs">Receita {brl(perfil.receitaMensal * 12)}/ano · folha {brl(perfil.folhaMensal * 13)}/ano (escrituração e folha)</span>
       </div>
       <Tabela colunas={[{ rotulo: 'Regime' }, { rotulo: 'Imposto no ano', direita: true }, { rotulo: 'Origem do número' }]} minimo={460}>
         {k.regimes.map((r) => (
@@ -436,18 +442,18 @@ function PlanejamentoBloco({ cliente }: { cliente: Cliente }) {
               {r.regime}
               {r.regime === atual && <span className="text-muted-foreground text-xs"> · atual</span>}
             </td>
-            <td className="py-1.5 pr-2 text-right tabular-nums">{r.aplicavel ? brl0(r.imposto) : '—'}</td>
+            <td className="py-1.5 pr-2 text-right tabular-nums">{r.aplicavel ? brl(r.imposto) : '—'}</td>
             <td className="text-muted-foreground py-1.5 text-xs">{r.observacao}</td>
           </tr>
         ))}
       </Tabela>
-      {melhor && melhor.regime !== atual && <p className="text-sm">Indicação (M3 números, M1 regra): avaliar {melhor.regime}, economia estimada de {brl0((k.regimes.find((r) => r.regime === atual)?.imposto ?? 0) - melhor.imposto)} no ano.</p>}
+      {melhor && melhor.regime !== atual && <p className="text-sm">Indicação (M3 números, M1 regra): avaliar {melhor.regime}, economia estimada de {brl((k.regimes.find((r) => r.regime === atual)?.imposto ?? 0) - melhor.imposto)} no ano.</p>}
       {pend && <CartaoPendente id={pend} />}
       {estado.estudos.planejamento === 'enviado' ? (
         <Rotulo tom="ok">comparativo enviado ao cliente</Rotulo>
       ) : (
         !pend && (
-          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:planejamento', texto: `Comparativo de regimes de ${cliente.nome} pronto, com a origem de cada número. Aprova o envio?`, resumo: `Enviar comparativo de regimes · ${cliente.nome}`, argumentos: k.regimes.filter((r) => r.aplicavel).map((r) => ({ rotulo: r.regime, valor: brl0(r.imposto) })), dados: { estudo: 'planejamento', titulo: 'Comparativo de regimes 2027' } })}>
+          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:planejamento', texto: `Comparativo de regimes de ${cliente.nome} pronto, com a origem de cada número. Aprova o envio?`, resumo: `Enviar comparativo de regimes · ${cliente.nome}`, argumentos: k.regimes.filter((r) => r.aplicavel).map((r) => ({ rotulo: r.regime, valor: brl(r.imposto) })), dados: { estudo: 'planejamento', titulo: 'Comparativo de regimes 2027' } })}>
             Enviar comparativo
           </BotaoNivel>
         )
@@ -476,7 +482,7 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       .finally(() => setCarregando(false))
   }
   const linha = cen.find((c) => c.ano === ano)!
-  const novoSo = linha ? Math.round(perfil.receitaMensal * 12 * (linha.cbs + linha.ibs)) : 0
+  const novoSo = linha ? centavos(perfil.receitaMensal * 12 * (linha.cbs + linha.ibs)) : 0
   const pend = estado.pendentes['estudo:reforma']
   return (
     <div className="flex flex-col gap-2">
@@ -489,10 +495,10 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
         {cen.slice(0, tamanho === 'G' ? 4 : 8).map((c) => (
           <tr key={c.ano} className={cn(c.ano === ano && 'bg-sunken/60')}>
             <td className="py-1 pr-2 tabular-nums">{c.ano}</td>
-            <td className="py-1 pr-2 tabular-nums">{pct(c.cbs)}</td>
-            <td className="py-1 pr-2 tabular-nums">{pct(c.ibs)}</td>
-            <td className={cn('py-1 pr-2 text-right tabular-nums', c.carga > c.atual && 'text-warning-text')}>{brl0(c.carga)}</td>
-            <td className="text-muted-foreground py-1 pr-2 text-right tabular-nums">{brl0(c.atual)}</td>
+            <td className="py-1 pr-2 tabular-nums">{porcento(c.cbs * 100)}</td>
+            <td className="py-1 pr-2 tabular-nums">{porcento(c.ibs * 100)}</td>
+            <td className={cn('py-1 pr-2 text-right tabular-nums', c.carga > c.atual && 'text-warning-text')}>{brl(c.carga)}</td>
+            <td className="text-muted-foreground py-1 pr-2 text-right tabular-nums">{brl(c.atual)}</td>
             <td className="py-1 text-right">
               <BotaoNivel compacto nivel="executar" ferramenta="consultoria.simular" setor="consultor" variante="ghost" className="h-6 px-2 text-xs" onClick={() => simular(c.ano)}>
                 Calculadora
@@ -505,12 +511,12 @@ function ReformaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       {erro && <EstadoErro className="py-2" descricao={erro} onTentar={() => simular(ano)} />}
       {oficial && !carregando && (
         <p className="flex flex-wrap items-center gap-2 text-xs">
-          {ano}: CBS + IBS pela calculadora {brl0(oficial.total)} × nosso cálculo {brl0(novoSo)} · divergência {pct(novoSo ? Math.abs(oficial.total - novoSo) / novoSo : 0)} <SeloDemonstracao fonte={oficial.fonte} />
+          {ano}: CBS + IBS pela calculadora {brl(oficial.total)} × nosso cálculo {brl(novoSo)} · divergência {pct(novoSo ? Math.abs(oficial.total - novoSo) / novoSo : 0)} <SeloDemonstracao fonte={oficial.fonte} />
         </p>
       )}
       {pend && <CartaoPendente id={pend} />}
       {estado.estudos.reforma !== 'enviado' && !pend && (
-        <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" variante="ghost" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:reforma', texto: `Diagnóstico da reforma de ${cliente.nome}, de 2026 a 2033, com margem de ${Number(margem) * 100}%. Aprova o envio?`, resumo: `Enviar diagnóstico da reforma · ${cliente.nome}`, argumentos: [{ rotulo: 'Carga 2027', valor: brl0(cen[1].carga) }, { rotulo: 'Carga 2033', valor: brl0(cen[7].carga) }], dados: { estudo: 'reforma', titulo: 'Diagnóstico da reforma tributária' } })}>
+        <BotaoNivel compacto nivel="executar com aprovação" ferramenta="consultoria.parecer.enviar" setor="consultor" variante="ghost" className="w-fit" onClick={() => postar({ setor: 'consultor', acao: 'consultoria.estudo.enviar', cliente: { id: cliente.id, nome: cliente.nome }, chave: 'estudo:reforma', texto: `Diagnóstico da reforma de ${cliente.nome}, de 2026 a 2033, com margem de ${porcento(Number(margem) * 100)}. Aprova o envio?`, resumo: `Enviar diagnóstico da reforma · ${cliente.nome}`, argumentos: [{ rotulo: 'Carga 2027', valor: brl(cen[1].carga) }, { rotulo: 'Carga 2033', valor: brl(cen[7].carga) }], dados: { estudo: 'reforma', titulo: 'Diagnóstico da reforma tributária' } })}>
           Gerar relatório
         </BotaoNivel>
       )}
@@ -528,9 +534,9 @@ function RecuperacaoBloco({ cliente }: { cliente: Cliente }) {
       {k.creditos.map((c) => (
         <li key={c.id} className="flex items-center gap-2 text-sm">
           <span className="min-w-0 flex-1">
-            <span className="block truncate">{c.oportunidade}</span>
+            <TextoLinha>{c.oportunidade}</TextoLinha>
             <span className="text-muted-foreground block text-xs">
-              até {brl0(c.valor)} (5 anos) · {c.etapa}
+              até {brl(c.valor)} (5 anos) · {c.etapa}
             </span>
           </span>
           <SeloFase fase={4} />
@@ -557,7 +563,7 @@ function EntradaSaidaBloco({ cliente }: { cliente: Cliente }) {
       {itens.map((i) => (
         <li key={i.cod} className="flex items-center gap-2 text-sm">
           <BookBookmarkIcon className="text-muted-foreground size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{i.nome}</span>
+          <TextoLinha className="flex-1">{i.nome}</TextoLinha>
           <SeloFase fase={i.fase} />
           <Button size="sm" variant="ghost" onClick={() => fluxos.preparar({ cliente: cliente.nome, setor: 'consultor', documento: `${i.cod} · ${i.nome}` })}>
             Preparar
@@ -572,7 +578,7 @@ function EntradaSaidaBloco({ cliente }: { cliente: Cliente }) {
 
 function CarteiraConsultoria() {
   const loja = useLoja()
-  const clientes = loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  const clientes = loja.clientes.filter(doContabil)
   const [filtro, setFiltro] = usePersistente<string[]>('s03:consultoria:filtro', [])
   const linhas = clientes.map((c) => {
     const k = consultoriaS03(perfilS03(c))

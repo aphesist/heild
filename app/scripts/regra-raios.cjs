@@ -9,7 +9,9 @@ const fs = require('fs')
 const path = require('path')
 
 const raiz = path.join(__dirname, '..', 'src')
-const excecoes = new Set([path.join(raiz, 'cliente', 'MolduraCliente.tsx')])
+// O corpo e a tela do aparelho, linha a linha: outro canto no mesmo arquivo segue a regra.
+const moldura = path.join(raiz, 'cliente', 'MolduraCliente.tsx')
+const excecao = (p, linha) => p === moldura && (/rounded-\[48px\] bg-\[#1d1b19\]/.test(linha) || /bg-background text-foreground relative h-full overflow-hidden rounded-\[40px\]/.test(linha))
 const solto = /(^|[\s"'`{:!])(?:[a-z0-9-]+:)*rounded(?:-[a-z]{1,2})?-\[[\d.]+(?:px|rem)\]/
 
 const achados = []
@@ -17,12 +19,12 @@ function varrer(dir) {
   for (const nome of fs.readdirSync(dir)) {
     const p = path.join(dir, nome)
     if (fs.statSync(p).isDirectory()) varrer(p)
-    else if (/\.tsx?$/.test(nome) && !excecoes.has(p))
+    else if (/\.tsx?$/.test(nome))
       fs.readFileSync(p, 'utf8')
         .split('\n')
         .forEach((linha, i) => {
           const codigo = linha.replace(/\/\/.*$/, '')
-          if (/^\s*\*/.test(linha)) return
+          if (/^\s*\*/.test(linha) || excecao(p, linha)) return
           if (solto.test(codigo)) achados.push(`${path.relative(path.join(raiz, '..'), p)}:${i + 1}: ${linha.trim().slice(0, 140)}`)
         })
   }

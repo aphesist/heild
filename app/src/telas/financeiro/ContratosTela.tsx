@@ -1,11 +1,13 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowFatLinesUpIcon, CertificateIcon, ClipboardTextIcon, FileArrowUpIcon, FileTextIcon, MagnifyingGlassIcon, PenNibIcon, PlusIcon, ReceiptIcon, TrashIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { BotaoAcoes, CaixaSelecao, DuasPilhas, EstadoVazio, SeloDemonstracao, useAcao, useConfirmar, useSelecao, ValorEditavel } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, Fichas, GavetaFormulario, Interruptor, Passos, Segmentado } from '@/components/ui/formulario'
 import { rentabilidade } from '@/dados/timesheet'
 import { cn } from '@/lib/utils'
 import type { ContratoHonorarios, ServicoContrato } from '@/nucleo/modelo/financeiro'
@@ -17,8 +19,8 @@ import { servicos as apis } from '@/servicos'
 import { Falta, BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, ModaisConfig, Nota, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { useFin, useIntegranteFin, usePodeFin, type ContratoTela, type Fin } from './dados'
 import { COMPETENCIA_ATUAL, dataCurta, HOJE, indiceAcumulado, mesesExtenso, proximaCompetencia, PROXIMA_COMPETENCIA, rotuloCompetencia, rotuloMeio, servicos, somarDias, noDiaDoRegistro } from './dominio'
+import { lerNumero, porcento, valorNoTexto } from '@/lib/numeros'
 
-const numero = (s: string) => Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0
 const rotuloContrato: Record<ContratoHonorarios['situacao'], string> = { rascunho: 'rascunho', aguardando_assinatura: 'aguardando assinatura', ativo: 'vigente', suspenso: 'suspenso', encerrado: 'encerrado', cancelado: 'cancelado' }
 /** Margem atual do cliente na Rentabilidade do Timesheet (S06): horas medidas × custo-hora contra o honorário. */
 export const margemDe = (cliente: string) => rentabilidade.find((r) => r.cliente === cliente)?.serie.at(-1)
@@ -59,6 +61,8 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
   }, [fin.contratos])
   const estouradas = fin.contratos.filter((c) => c.faixa_estourada)
   const comunicados = fin.aditivos.filter((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')
+  // Carta sem percentual legível não é reajuste de 0%: fica de fora de "Aplicar".
+  const comPercentual = comunicados.filter((a) => percentualDoComunicado(a.resumo) !== null && fin.vigentes.some((c) => c.id === a.contrato_id))
   const lista = fin.contratos
     .filter((c) => (filtro === 'todos' ? true : filtro === 'atencao' ? !!c.faixa_estourada || c.situacao !== 'ativo' : false))
     .filter((c) => !busca || c.cliente.toLowerCase().includes(busca.toLowerCase()))
@@ -101,7 +105,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
         titulo="Contratos"
         exportar="contratos"
         status={estouradas.length ? `${estouradas.length === 1 ? '1 cliente passou' : `${estouradas.length} clientes passaram`} da faixa; proponho aditivo ou cobrança do excedente, você escolhe` : 'Contratos em dia; o próximo reajuste eu preparo 60 dias antes'}
-        sub={`Honorários de ${fin.contratos.length + agregado.clientes} clientes · cada mudança vira uma versão nova, a partir de uma competência`}
+        sub={`Honorários de ${plural(fin.contratos.length + agregado.clientes, 'cliente', 'clientes')} · cada mudança vira uma versão nova, a partir de uma competência`}
       >
         {somenteLeitura ? (
           <Badge variant="outline">somente leitura · liberado pelo Administrador</Badge>
@@ -118,10 +122,10 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Numero valor={brl(receita)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${fin.contratos.length} contratos de exemplo + ${agregado.clientes} da carteira` : undefined} />
-          <Numero valor={fin.contratos.length + agregado.clientes} rotulo="clientes com contrato estruturado" detalhe={`${fin.semContrato.length + agregado.semContrato} sem contrato: honorário não informado`} />
-          <Numero valor={estouradas.length} rotulo="passaram da faixa contratada" detalhe="notas, funcionários ou lançamentos" />
-          <Numero valor={fin.contratos.filter((c) => c.data_base === Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5))).length + (agregado.clientes ? 23 : 0)} rotulo={`reajustes em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`} detalhe={plural(comunicados.length, 'carta já enviada', 'cartas já enviadas')} />
+          <Numero valor={brl(receita, false)} rotulo="receita contratada por mês" detalhe={agregado.clientes ? `${plural(fin.contratos.length, 'contrato', 'contratos')} de exemplo + ${agregado.clientes} da carteira` : undefined} />
+          <Numero valor={fin.contratos.length + agregado.clientes} rotulo={['cliente com contrato estruturado', 'clientes com contrato estruturado']} detalhe={`${fin.semContrato.length + agregado.semContrato} sem contrato: honorário não informado`} />
+          <Numero valor={estouradas.length} rotulo={['passou da faixa contratada', 'passaram da faixa contratada']} detalhe="notas, funcionários ou lançamentos" />
+          <Numero valor={fin.contratos.filter((c) => c.data_base === Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5))).length + (agregado.clientes ? 23 : 0)} rotulo={[`reajuste em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`, `reajustes em ${mesesExtenso[Number(proximaCompetencia(PROXIMA_COMPETENCIA).slice(5)) - 1]}`]} detalhe={plural(comunicados.length, 'carta já enviada', 'cartas já enviadas')} />
         </div>
       </Caixa>
 
@@ -247,9 +251,9 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                     {comunicados.map((a) => (
                       <li key={a.id} className="flex items-center gap-2">
                         <Badge variant="outline">carta enviada</Badge>
-                        <span className="min-w-0 flex-1 truncate">
+                        <TextoLinha className="flex-1">
                           {fin.contratos.find((c) => c.id === a.contrato_id)?.cliente} · {a.diff[0]?.antes} → {a.diff[0]?.depois}
-                        </span>
+                        </TextoLinha>
                       </li>
                     ))}
                   </ul>
@@ -257,18 +261,18 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
               ) : (
                 <p className="text-muted-foreground text-sm">Nenhuma carta enviada ainda.</p>
               )}
-              {comunicados.length > 0 && podeEditar && (
+              {comPercentual.length > 0 && podeEditar && (
                 <Button
                   size="sm"
                   variant="outline"
                   className="w-fit rounded-full"
                   onClick={() =>
                     integrante.pedirCartao({
-                      id: `aplicar-reajuste-${comunicados.map((a) => a.id).join('-').slice(0, 40)}`,
-                      acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comunicados.map((a) => ({ id: a.contrato_id, percentual: Number(a.resumo.match(/\(([\d,]+)%\)/)?.[1]?.replace(',', '.') ?? 0) })) },
-                      resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${comunicados.length} contrato(s)`,
+                      id: `aplicar-reajuste-${comPercentual.map((a) => a.id).join('-').slice(0, 40)}`,
+                      acao: { tipo: 'aplicar_reajuste', competencia: comunicados[0].vigente_de, indice: comunicados[0].resumo.match(/pelo (\S+)/)?.[1] ?? 'índice', contratos: comPercentual.map((a) => ({ id: a.contrato_id, percentual: percentualDoComunicado(a.resumo)! })) },
+                      resumo: `Aplicar o reajuste de ${rotuloCompetencia(comunicados[0].vigente_de)} a ${plural(comPercentual.length, 'contrato', 'contratos')}`,
                       argumentos: [
-                        { rotulo: 'Contratos', valor: String(comunicados.length) },
+                        { rotulo: 'Contratos', valor: String(comPercentual.length) },
                         { rotulo: 'A partir de', valor: rotuloCompetencia(comunicados[0].vigente_de) },
                         { rotulo: 'Retroativo', valor: 'nunca' },
                       ],
@@ -338,7 +342,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                         {c.numero} · {c.regime} · v{c.versao} desde {rotuloCompetencia(c.vigente_de)}
                       </span>
                     </span>
-                    <span className="text-muted-foreground row-start-2 truncate text-xs md:col-start-2 md:row-start-1" title={c.itens.map((i) => i.descricao).join(' · ')}>{c.itens.map((i) => i.descricao).join(' · ')}</span>
+                    <TextoLinha className="text-muted-foreground row-start-2 text-xs md:col-start-2 md:row-start-1">{c.itens.map((i) => i.descricao).join(' · ')}</TextoLinha>
                     <span className="text-right md:col-start-3">
                       <span className="block whitespace-nowrap tabular-nums">{brl(c.total)}</span>
                       <span className="text-muted-foreground block text-xs">
@@ -352,7 +356,7 @@ export function ContratosTela({ somenteLeitura = false, contratoInicial }: { som
                 </li>
               ))}
               {!lista.length && <li className="text-muted-foreground py-3 text-sm">Nenhum contrato com esse filtro.</li>}
-              {agregado.clientes > 0 && filtro === 'todos' && !busca && <li className="text-muted-foreground py-2.5 text-xs">e mais {agregado.clientes} contratos vigentes da carteira (fora da demonstração)…</li>}
+              {agregado.clientes > 0 && filtro === 'todos' && !busca && <li className="text-muted-foreground py-2.5 text-xs">e mais {plural(agregado.clientes, 'contrato vigente', 'contratos vigentes')} da carteira (fora da demonstração)…</li>}
             </ul>
           </ListaRolavel>
         )}
@@ -395,7 +399,7 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
         <Numero valor={brl(c.total)} rotulo="por mês" />
         <Numero valor={`dia ${c.dia_vencimento}`} rotulo={rotuloMeio[c.meio_pagamento]} />
         <Numero valor={c.indice} rotulo={c.data_base ? `data-base: ${mesesExtenso[c.data_base - 1]}` : 'sem reajuste'} />
-        <Numero valor={margem === undefined ? '—' : `${margem}%`} rotulo="margem no Timesheet" detalhe={margem !== undefined && margem < 5 ? 'deficitário' : undefined} />
+        <Numero valor={margem === undefined ? '—' : porcento(margem)} rotulo="margem no Timesheet" detalhe={margem !== undefined && margem < 5 ? 'deficitário' : undefined} />
       </div>
       {c.faixa_estourada && (
         <Nota tom="alerta">
@@ -491,11 +495,29 @@ function DetalheContrato({ fin, c, podeEditar, onFechar, onEditar }: { fin: Fin;
   )
 }
 
+const percentualDoComunicado = (resumo: string) => {
+  const p = lerNumero(resumo.match(/\(([−-]?[\d.,]+)%\)/)?.[1] ?? '')
+  return Number.isNaN(p) ? null : p
+}
+
+/**
+ * Quanto a comanda cobra e de onde veio. O valor escrito na tarefa manda; sem ele, o da tabela de avulsos; sem nenhum dos dois
+ * (ou com um texto que não diz um valor só), não há valor e a tela pergunta. Nunca um padrão calado.
+ */
+function valorDaComanda(t: Fin['comandas'][number], preco?: { nome: string; valor_padrao: number }): { valor: number | null; origem: string } {
+  const escrito = t.extras?.extra_valor
+  const lido = typeof escrito === 'number' ? escrito : typeof escrito === 'string' ? valorNoTexto(escrito) : null
+  if (lido && lido > 0) return { valor: lido, origem: 'informado na tarefa' }
+  if (typeof escrito === 'string' && escrito.trim()) return { valor: null, origem: `na tarefa está escrito “${escrito.trim()}”: diga quanto cobrar` }
+  if (preco?.valor_padrao) return { valor: preco.valor_padrao, origem: `da tabela de avulsos (${preco.nome})` }
+  return { valor: null, origem: 'sem valor na tarefa nem na tabela de avulsos: diga quanto cobrar' }
+}
+
 interface ItemEd {
   key: string
   servico: ServicoContrato
   descricao: string
-  valor: string
+  valor: number | null
   faixa: string
 }
 
@@ -504,7 +526,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
   const executar = useAcao()
   const [passo, setPasso] = useState<'editar' | 'diff'>('editar')
   const [cliente, setCliente] = useState(contrato?.cliente_id ?? clienteId ?? fin.semContrato[0]?.id ?? '')
-  const [itens, setItens] = useState<ItemEd[]>(contrato?.itens.map((i) => ({ key: i.id, servico: i.servico, descricao: i.descricao, valor: String(i.valor), faixa: i.faixa ?? '' })) ?? [{ key: 'n1', servico: 'contabil', descricao: '', valor: '', faixa: '' }])
+  const [itens, setItens] = useState<ItemEd[]>(contrato?.itens.map((i) => ({ key: i.id, servico: i.servico, descricao: i.descricao, valor: i.valor, faixa: i.faixa ?? '' })) ?? [{ key: 'n1', servico: 'contabil', descricao: '', valor: null, faixa: '' }])
   const [dia, setDia] = useState(String(contrato?.dia_vencimento ?? 10))
   const [meio, setMeio] = useState<ContratoHonorarios['meio_pagamento']>(contrato?.meio_pagamento ?? 'boleto')
   const [indice, setIndice] = useState<ContratoHonorarios['indice']>(contrato?.indice ?? 'IPCA')
@@ -516,18 +538,19 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
   const [desde, setDesde] = useState(PROXIMA_COMPETENCIA)
   // O erro espera a pessoa mexer num item: gaveta recém-aberta não acusa ninguém.
   const [mexeu, setMexeu] = useState(!!contrato)
-  const total = itens.reduce((s, i) => s + numero(i.valor), 0)
-  const erros = !cliente ? 'Escolha o cliente.' : !itens.length ? 'O contrato precisa de ao menos um item.' : itens.some((i) => !i.descricao.trim() || numero(i.valor) <= 0) ? 'Todo item precisa de descrição e valor.' : null
+  const total = itens.reduce((s, i) => s + (i.valor ?? 0), 0)
+  const erros = !cliente ? 'Escolha o cliente.' : !itens.length ? 'O contrato precisa de ao menos um item.' : itens.some((i) => !i.descricao.trim() || !i.valor) ? 'Todo item precisa de descrição e valor.' : null
   const diff = useMemo(() => {
     if (!contrato) return []
     const d: { campo: string; antes: string; depois: string }[] = []
     const antes = new Map(contrato.itens.map((i) => [i.descricao, i]))
     for (const i of itens) {
       const a = antes.get(i.descricao)
-      if (!a) d.push({ campo: `item ${i.descricao}`, antes: '—', depois: brl(numero(i.valor)) })
-      else if (a.valor !== numero(i.valor) || (a.faixa ?? '') !== i.faixa) d.push({ campo: `item ${i.descricao}`, antes: `${brl(a.valor)}${a.faixa ? ` (${a.faixa})` : ''}`, depois: `${brl(numero(i.valor))}${i.faixa ? ` (${i.faixa})` : ''}` })
+      if (!a) d.push({ campo: `item ${i.descricao}`, antes: '—', depois: brl(i.valor ?? 0) })
+      else if (a.valor !== i.valor || (a.faixa ?? '') !== i.faixa) d.push({ campo: `item ${i.descricao}`, antes: `${brl(a.valor)}${a.faixa ? ` (${a.faixa})` : ''}`, depois: `${brl(i.valor ?? 0)}${i.faixa ? ` (${i.faixa})` : ''}` })
     }
     for (const a of contrato.itens) if (!itens.some((i) => i.descricao === a.descricao)) d.push({ campo: `item ${a.descricao}`, antes: brl(a.valor), depois: 'retirado' })
+    // numero: opção de uma lista fechada
     if (contrato.dia_vencimento !== Number(dia)) d.push({ campo: 'vencimento', antes: `dia ${contrato.dia_vencimento}`, depois: `dia ${dia}` })
     if (contrato.meio_pagamento !== meio) d.push({ campo: 'meio', antes: rotuloMeio[contrato.meio_pagamento], depois: rotuloMeio[meio] })
     if (contrato.indice !== indice) d.push({ campo: 'índice', antes: contrato.indice, depois: indice })
@@ -540,7 +563,8 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
     setItens((xs) => xs.map((i) => (i.key === key ? { ...i, ...p } : i)))
   }
   const gravar = () => {
-    const dadosItens = itens.map((i) => ({ servico: i.servico, descricao: i.descricao.trim(), setor_id: servicos[i.servico].setor, valor: numero(i.valor), tipo_cobranca: (i.faixa ? 'por_faixa' : 'fixo') as 'por_faixa' | 'fixo', faixa: i.faixa || null }))
+    const dadosItens = itens.map((i) => ({ servico: i.servico, descricao: i.descricao.trim(), setor_id: servicos[i.servico].setor, valor: i.valor ?? 0, tipo_cobranca: (i.faixa ? 'por_faixa' : 'fixo') as 'por_faixa' | 'fixo', faixa: i.faixa || null }))
+    // numero: opções de listas fechadas
     const campos = { dia_vencimento: Number(dia), meio_pagamento: meio, indice, data_base: Number(dataBase), politica_13o: (decimo ? 'dezembro' : 'nenhum') as ContratoHonorarios['politica_13o'], retencoes, centro_custo_id: centro, indicado_por: indicado || null }
     if (contrato) {
       const ok = executar(() => repos.contratosHonorarios.aditar(contrato.id, { contrato: campos, itens: dadosItens, vigente_de: desde, tipo: diff.some((d) => d.campo.startsWith('item')) ? 'escopo' : 'vencimento', diff, resumo: diff.map((d) => d.campo).join(', ') || 'sem mudança de valor' }), { sucesso: `Versão ${contrato.versao + 1} gravada: vale a partir de ${rotuloCompetencia(desde)}. O faturamento já usa.` })
@@ -550,8 +574,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
     const cli = fin.clientes.find((x) => x.id === cliente)!
     const novo = executar(() => repos.contratosHonorarios.criar({ cliente_id: cliente, numero: `CT-${cli.codigo}`, versao: 1, vigente_de: desde, situacao: 'ativo', ...campos }, { texto: `Contrato de ${cli.nome} criado (v1 a partir de ${rotuloCompetencia(desde)})` }))
     if (!novo) return
-    for (const i of dadosItens) executar(() => repos.itensContrato.criar({ ...i, contrato_id: novo.id, vigente_de: desde }))
-    executar(() => undefined, { sucesso: `Contrato de ${cli.nome} criado. Entra no lote de ${rotuloCompetencia(desde)}.` })
+    if (dadosItens.every((i) => executar(() => repos.itensContrato.criar({ ...i, contrato_id: novo.id, vigente_de: desde })))) executar(() => undefined, { sucesso: `Contrato de ${cli.nome} criado. Entra no lote de ${rotuloCompetencia(desde)}.` })
     onFechar()
   }
   return (
@@ -604,7 +627,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
               <div key={i.key} className="bg-sunken/50 grid grid-cols-[minmax(0,1fr)_7rem_auto] gap-2 rounded-lg p-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto]">
                 <CampoTexto valor={i.descricao} onMudar={(v) => muda(i.key, { descricao: v })} placeholder="Descrição (ex.: Folha)" aria-label={`Descrição do item ${k + 1}`} className="col-span-3 sm:col-span-1" />
                 <CampoEscolha rotulo={`Serviço do item ${k + 1}`} valor={i.servico} onMudar={(v) => muda(i.key, { servico: v })} opcoes={(Object.keys(servicos) as ServicoContrato[]).map((x) => ({ valor: x, rotulo: servicos[x].rotulo }))} />
-                <CampoTexto valor={i.valor} onMudar={(v) => muda(i.key, { valor: v })} placeholder="R$" aria-label={`Valor do item ${k + 1}`} />
+                <CampoNumero solto tipo="dinheiro" nome="Valor" valor={i.valor} onMudar={(v) => muda(i.key, { valor: v })} placeholder="R$" aria-label={`Valor do item ${k + 1}`} />
                 <Button type="button" size="icon-sm" variant="ghost" className="self-center rounded-full" aria-label={`Tirar item ${k + 1}`} onClick={() => setItens((xs) => xs.filter((x) => x.key !== i.key))}>
                   <TrashIcon />
                 </Button>
@@ -612,14 +635,14 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
               </div>
             ))}
             <span className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => setItens((xs) => [...xs, { key: `n${Date.now()}`, servico: 'fiscal', descricao: '', valor: '', faixa: '' }])}>
+              <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => setItens((xs) => [...xs, { key: `n${Date.now()}`, servico: 'fiscal', descricao: '', valor: null, faixa: '' }])}>
                 <PlusIcon /> Serviço
               </Button>
               <span className="ml-auto text-sm">
                 Total: <strong className="font-medium tabular-nums">{brl(total)}</strong>/mês
               </span>
             </span>
-            {erros && mexeu ? <p className="text-destructive-text text-xs">{erros}</p> : <Falta itens={[!cliente && 'escolher o cliente', !itens.length && 'ao menos um serviço', itens.some((i) => !i.descricao.trim()) && 'a descrição de cada serviço', itens.some((i) => numero(i.valor) <= 0) && 'o valor de cada serviço']} />}
+            {erros && mexeu ? <p className="text-destructive-text text-xs">{erros}</p> : <Falta itens={[!cliente && 'escolher o cliente', !itens.length && 'ao menos um serviço', itens.some((i) => !i.descricao.trim()) && 'a descrição de cada serviço', itens.some((i) => !i.valor) && 'o valor de cada serviço']} />}
           </section>
           <div className="grid grid-cols-2 gap-3">
             <Campo rotulo="Vencimento">{(id) => <CampoEscolha id={id} valor={dia} onMudar={setDia} opcoes={[5, 10, 15, 20, 25].map((x) => ({ valor: String(x), rotulo: `dia ${x}` }))} />}</Campo>
@@ -662,11 +685,11 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
   const escolhidos = itens.filter((i) => selecao.selecionados.includes(i.id))
   const clientesEscolhidos = [...new Set(escolhidos.map((i) => i.cliente_id))]
   const rotuloOrigem: Record<string, string> = { tarefa: 'tarefa', comanda: 'comanda (C2-25)', pedido_app: 'pedido no app', conversa: 'conversa', manual: 'registrado à mão', faixa: 'acima da faixa', certificado: 'certificado digital (C2-23)' }
+  const precoDe = (t: (typeof fin.comandas)[number]) => fin.tabelaAvulsos.find((x) => x.ativo && x.atividade_id === t.atividade_id)
   const faturarComanda = (t: (typeof fin.comandas)[number]) => {
-    const preco = fin.tabelaAvulsos.find((x) => x.atividade_id === t.atividade_id)
-    // Marca da S04 na ficha da tarefa: `servico_extra: true` e, se a pessoa informou, `extra_valor` ("R$ 360,00").
-    const informado = Number(String(t.extras?.extra_valor ?? '').replace(/[^\d,]/g, '').replace(',', '.')) || 0
-    const valor = informado || preco?.valor_padrao || 300
+    const preco = precoDe(t)
+    const { valor, origem } = valorDaComanda(t, preco)
+    if (!valor) return
     const av = executar(() => repos.servicosAvulsos.criar({ cliente_id: t.cliente_id ?? '', atividade_id: t.atividade_id, descricao: t.titulo, valor, origem: 'comanda', tarefa_id: t.id, situacao: 'proposto' }, { texto: `Comanda de serviço extra virou avulso a aceitar: ${t.titulo}` }))
     if (!av) return
     integrante.pedirCartao({
@@ -676,9 +699,10 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
       argumentos: [
         { rotulo: 'Serviço', valor: av.descricao },
         { rotulo: 'Valor', valor: brl(av.valor, true) },
+        { rotulo: 'De onde veio o valor', valor: origem },
         { rotulo: 'Tabela', valor: preco ? `${preco.nome} · ${brl(preco.valor_padrao)}` : 'sem preço na tabela' },
       ],
-      texto: `A tarefa "${t.titulo}" foi marcada como serviço extra. Montei a proposta pela tabela de avulsos; sem o aceite do cliente, não fatura.`,
+      texto: `A tarefa "${t.titulo}" foi marcada como serviço extra. Montei a proposta com ${brl(valor, true)}, ${origem}; sem o aceite do cliente, não fatura.`,
       aba: 'contratos',
       alcada: 'gestor',
       ferramenta: 'avulso.decidir',
@@ -702,27 +726,34 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
       {comandasSemAvulso.length > 0 && (
         <ListaRolavel>
           <ul className="flex flex-col gap-2">
-            {comandasSemAvulso.map((t) => (
+            {comandasSemAvulso.map((t) => {
+              const cobra = valorDaComanda(t, precoDe(t))
+              return (
               <li key={t.id} className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
                 <ClipboardTextIcon className="text-muted-foreground size-4 shrink-0" />
                 <span className="min-w-0 grow basis-40">
                   <span className="block">
-                    Comanda de serviço extra: {t.titulo} <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
+                    Comanda de serviço extra: <SemQuebra>{t.titulo}</SemQuebra> <span className="text-muted-foreground">· {fin.nomeCliente(t.cliente_id)}</span>
                   </span>
                   <span className="text-muted-foreground block text-xs">
-                    marcada como extra na tarefa{t.extras?.extra_valor ? ` · valor informado ${String(t.extras.extra_valor)}` : ''}{t.extras?.responsavel_nome ? ` · ${String(t.extras.responsavel_nome)}` : ''} · C2-25
+                    marcada como extra na tarefa{t.extras?.responsavel_nome ? ` · ${String(t.extras.responsavel_nome)}` : ''} · C2-25
+                  </span>
+                  <span className="block text-xs">
+                    Vai cobrar{' '}
+                    <ValorEditavel rotulo={`Valor da comanda ${t.titulo}`} valor={cobra.valor} vazio="dizer o valor" config={{ tipo: 'dinheiro', min: 0.01 }} desabilitado={!podeEditar} onMudar={(v) => repos.tarefas.atualizar(t.id, { extras: { ...t.extras, extra_valor: v } }, { texto: `Valor da comanda “${t.titulo}”: ${brl(Number(v), true)}` })} /> · <span className={cn(cobra.valor === null ? 'text-destructive-text' : 'text-muted-foreground')}>{cobra.origem}</span>
                   </span>
                 </span>
                 <Button size="sm" variant="ghost" className="rounded-full" onClick={() => nav.irPara({ modulo: 'painel', aba: t.setor_id === 'dp' ? 'dp' : 'societario', tarefa: t.id })}>
                   Ver tarefa
                 </Button>
                 {podeEditar && (
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => faturarComanda(t)}>
+                  <Button size="sm" variant="outline" className="rounded-full" disabled={!cobra.valor} title={cobra.valor ? undefined : 'Diga o valor antes de faturar'} onClick={() => faturarComanda(t)}>
                     <ReceiptIcon /> Faturar comanda
                   </Button>
                 )}
               </li>
-            ))}
+              )
+            })}
           </ul>
         </ListaRolavel>
       )}
@@ -815,7 +846,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
         </ListaRolavel>
       )}
       {selecao.quantos > 0 && (
-        <div className="bg-foreground text-background sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full p-1 pl-4 text-sm">
+        <div className="bg-foreground text-background sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-2xl p-1 pl-4 text-sm">
           <span className="font-medium">{plural(selecao.quantos, 'item', 'itens')}</span>
           <Button
             size="sm"
@@ -836,7 +867,7 @@ function ExtrasAFaturar({ fin, podeEditar, onRegistrar }: { fin: Fin; podeEditar
                   { rotulo: 'Total', valor: brl(total, true) },
                   { rotulo: 'Vence', valor: dataCurta(venc) },
                 ],
-                texto: `Juntei ${escolhidos.length} item(ns) de ${fin.nomeCliente(cli)} numa cobrança à parte (serviço com NFS-e; reembolso com recibo e comprovante).`,
+                texto: `Juntei ${plural(escolhidos.length, 'item', 'itens')} de ${fin.nomeCliente(cli)} numa cobrança à parte (serviço com NFS-e; reembolso com recibo e comprovante).`,
                 aba: 'cobranca',
                 alcada: 'gestor',
                 ferramenta: 'cobranca.criar',
@@ -865,18 +896,17 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
   const [cliente, setCliente] = useState(fin.clientes[0]?.id ?? '')
   const [preco, setPreco] = useState('')
   const [descricao, setDescricao] = useState('')
-  const [valor, setValor] = useState('')
+  const [v, setValor] = useState<number | null>(null)
   const [comprovante, setComprovante] = useState<string | null>(null)
   const [aceite, setAceite] = useState(false)
   const [lendo, setLendo] = useState(false)
-  const v = numero(valor)
   const erroComprovante = tipo === 'despesa' && !comprovante
   const escolherPreco = (id: string) => {
     setPreco(id)
     const p = fin.tabelaAvulsos.find((x) => x.id === id)
     if (p) {
       setDescricao(p.nome)
-      setValor(String(p.valor_padrao))
+      setValor(p.valor_padrao)
     }
   }
   const anexar = async () => {
@@ -898,8 +928,9 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       titulo="Registrar extra ou despesa"
       descricao="Entra na próxima fatura do cliente ou numa cobrança avulsa. Serviço avulso sai com NFS-e e só fatura com aceite; reembolso, com o comprovante."
       acao="Registrar"
-      acaoDesabilitada={!descricao.trim() || !(v > 0) || erroComprovante || !cliente}
+      acaoDesabilitada={!descricao.trim() || !v || erroComprovante || !cliente}
       onAcao={() => {
+        if (!v) return
         const ok =
           tipo === 'despesa'
             ? executar(() => repos.despesasAdiantadas.criar({ cliente_id: cliente, tipo: 'Despesa adiantada', descricao: descricao.trim(), valor: v, pago_em: HOJE, adiantado_por: usuario.nome, comprovante, situacao: 'conferida' }), { sucesso: 'Despesa registrada: entra na próxima fatura como reembolso.' })
@@ -923,7 +954,7 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
       <Campo rotulo="Cliente">{(id) => <CampoEscolha id={id} valor={cliente} onMudar={setCliente} opcoes={fin.clientes.map((x) => ({ valor: x.id, rotulo: x.nome }))} />}</Campo>
       {tipo === 'avulso' && <Campo rotulo="Da tabela de avulsos">{(id) => <CampoEscolha id={id} valor={preco} onMudar={escolherPreco} opcoes={[{ valor: '', rotulo: 'outro (à mão)' }, ...fin.tabelaAvulsos.filter((x) => x.ativo).map((x) => ({ valor: x.id, rotulo: `${x.nome} · ${brl(x.valor_padrao)}` }))]} />}</Campo>}
       <Campo rotulo="Descrição">{(id) => <CampoTexto id={id} valor={descricao} onMudar={setDescricao} placeholder={tipo === 'despesa' ? 'Taxa da Junta, cartório, certidão…' : 'Alteração contratual, IRPF de sócio…'} />}</Campo>
-      <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} valor={valor} onMudar={setValor} placeholder="0,00" />}</Campo>
+      <Campo rotulo="Valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={v} onMudar={setValor} placeholder="0,00" />}</Campo>
       {tipo === 'despesa' && (
         <Campo rotulo="Comprovante" ajuda="Reembolso precisa do comprovante.">
           {() => (
@@ -937,7 +968,7 @@ function NovoExtra({ fin, onFechar }: { fin: Fin; onFechar: () => void }) {
         </Campo>
       )}
       {tipo === 'avulso' && <Interruptor ligado={aceite} onMudar={setAceite} rotulo="O cliente já aceitou" detalhe="Por mensagem ou no app (fica guardado como prova). Sem aceite, o integrante manda a proposta antes de faturar." />}
-      <Falta itens={[!cliente && 'escolher o cliente', !descricao.trim() && 'a descrição', !(v > 0) && 'o valor', erroComprovante && 'o comprovante']} />
+      <Falta itens={[!cliente && 'escolher o cliente', !descricao.trim() && 'a descrição', !v && 'o valor', erroComprovante && 'o comprovante']} />
     </GavetaFormulario>
   )
 }
@@ -972,12 +1003,12 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
     void consultar(indice)
   }, [indice])
   const jaComunicado = (id: string) => fin.aditivos.some((a) => a.contrato_id === id && a.tipo === 'reajuste' && a.situacao === 'comunicado' && a.vigente_de === competencia)
-  const daData = fin.contratos.filter((c) => c.data_base === mes && c.situacao === 'ativo' && !jaComunicado(c.id))
+  const daData = fin.vigentes.filter((c) => c.data_base === mes && !jaComunicado(c.id))
   const alvo = daData.map((c) => {
     const m = margemDe(c.cliente)
     const deficit = acima && m !== undefined && m < 5
     const renegociar = !!c.faixa_estourada
-    return { c, m, grupo: renegociar ? 'renegociar' : deficit ? 'acima' : 'cheio', percentual: renegociar ? 0 : deficit ? +((pct?.v ?? 0) + 3).toFixed(1) : (pct?.v ?? 0) }
+    return { c, m, grupo: renegociar ? 'renegociar' : deficit ? 'acima' : 'cheio', percentual: renegociar ? 0 : deficit ? +((pct?.v ?? 0) + 3).toFixed(6) : (pct?.v ?? 0) }
   })
   const cartas = alvo.filter((x) => x.grupo !== 'renegociar')
   const ultimo = passo === passos.length - 1
@@ -987,8 +1018,8 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
       largura="lg"
       onFechar={onFechar}
       titulo={`Campanha de reajuste: ${mesesExtenso[mes - 1]}`}
-      descricao={`${daData.length || alvo.length} contrato(s) de exemplo com data-base em ${mesesExtenso[mes - 1]} (+ 23 da carteira). O integrante Financeiro prepara; o envio e a aplicação são sempre cartão do Administrador.`}
-      acao={ultimo ? `Preparar o cartão (${cartas.length} cartas)` : 'Continuar'}
+      descricao={`${plural(daData.length || alvo.length, 'contrato', 'contratos')} de exemplo com data-base em ${mesesExtenso[mes - 1]} (+ 23 da carteira). O integrante Financeiro prepara; o envio e a aplicação são sempre cartão do Administrador.`}
+      acao={ultimo ? `Preparar o cartão (${plural(cartas.length, 'carta', 'cartas')})` : 'Continuar'}
       acaoDesabilitada={(passo === 0 && !pct) || (ultimo && !cartas.length)}
       onAcao={() => {
         if (!ultimo) return setPasso((p) => p + 1)
@@ -997,12 +1028,12 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
           acao: { tipo: 'reajuste', competencia, indice, percentual: pct?.v ?? 0, contratos: cartas.map((x) => ({ id: x.c.id, percentual: x.percentual })), canal },
           resumo: `Enviar as cartas de reajuste de ${rotuloCompetencia(competencia)}`,
           argumentos: [
-            { rotulo: 'Índice', valor: `${indice} ${pct?.v.toLocaleString('pt-BR')}%` },
+            { rotulo: 'Índice', valor: `${indice} ${porcento(pct?.v ?? 0)}` },
             { rotulo: 'Cartas', valor: `${cartas.length} de exemplo + 23 da carteira` },
             { rotulo: 'Acima do índice', valor: String(cartas.filter((x) => x.grupo === 'acima').length) },
             { rotulo: 'Canal', valor: canal },
           ],
-          texto: `Montei a campanha de ${mesesExtenso[mes - 1]}: ${indice} de ${pct?.v.toLocaleString('pt-BR')}% e, para quem dá prejuízo no Timesheet, 3 pontos acima. Quem passou da faixa vai para conversa, não carta.`,
+          texto: `Montei a campanha de ${mesesExtenso[mes - 1]}: ${indice} de ${porcento(pct?.v ?? 0)} e, para quem dá prejuízo no Timesheet, 3 pontos acima. Quem passou da faixa vai para conversa, não carta.`,
           aba: 'contratos',
           alcada: 'administrador',
           ferramenta: 'reajuste.aplicar',
@@ -1036,7 +1067,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
           {pct && !carregando && (
             <span className="flex flex-wrap items-center gap-2">
               <Nota>
-                {indice} acumulado em 12 meses até outubro: <strong className="font-medium">{pct.v.toLocaleString('pt-BR')}%</strong>
+                {indice} acumulado em 12 meses até outubro: <strong className="font-medium">{porcento(pct.v)}</strong>
               </Nota>
               <SeloDemonstracao fonte={pct.fonte} />
             </span>
@@ -1051,10 +1082,10 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
               <li key={x.c.id} className="bg-sunken/50 flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 text-sm">
                 <span className="min-w-0 grow basis-40">
                   <span className="block font-medium">{x.c.cliente}</span>
-                  <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : `${x.m}%`} · hoje {brl(x.c.total)}</span>
+                  <span className="text-muted-foreground block text-xs">margem {x.m === undefined ? 'sem medição' : porcento(x.m)} · hoje {brl(x.c.total)}</span>
                 </span>
                 <Badge variant={x.grupo === 'cheio' ? 'outline' : 'destaque'}>{x.grupo === 'cheio' ? 'índice cheio' : x.grupo === 'acima' ? 'acima do índice' : 'renegociar escopo'}</Badge>
-                <span className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : `${x.percentual.toLocaleString('pt-BR')}%`}</span>
+                <span className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums">{x.grupo === 'renegociar' ? 'conversa' : porcento(x.percentual)}</span>
               </li>
             ))}
           </ul>
@@ -1082,7 +1113,7 @@ function CampanhaReajuste({ fin, onFechar, onEnviado }: { fin: Fin; onFechar: ()
             )}
           </Campo>
           <Nota>
-            <ReceiptIcon className="mr-1 inline size-4" /> {cartas.length} cartas com 30 dias de antecedência, ao contato com o assunto “honorários”, pelo CRM. Aprovando o cartão, cada contrato ganha o aditivo “comunicado”; os valores mudam só com o segundo cartão, na data-base.
+            <ReceiptIcon className="mr-1 inline size-4" /> {plural(cartas.length, 'carta', 'cartas')} com 30 dias de antecedência, ao contato com o assunto “honorários”, pelo CRM. Aprovando o cartão, cada contrato ganha o aditivo “comunicado”; os valores mudam só com o segundo cartão, na data-base.
           </Nota>
         </>
       )}

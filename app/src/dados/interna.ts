@@ -96,7 +96,6 @@ export const falasInternas = [
   'Gente, o portal da prefeitura de Sorocaba voltou. Quem estava esperando para emitir a guia do ISS já pode tentar de novo.',
 ]
 
-export const tamanhoLegivel = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`)
 
 /** Hora curta de uma data ISO, com "ontem" e a data quando não é hoje. */
 export function quando(iso: string, agora = new Date()): string {

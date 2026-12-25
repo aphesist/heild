@@ -7,6 +7,7 @@ import { usePode } from '@/components/kit'
 import { estadoNotas, mudarNotas } from '@/dados/s02/notas'
 import { simular } from '@/servicos/simular'
 import { aplicarCaptura, nomeCliente } from './acoes'
+import { comMilhar, plural } from '@/lib/plural'
 
 /** O que a pessoa pode fazer na aba Notas (vínculo ao setor Notas; Gestor reatribui e aprova). */
 export function usePodeNotas(clienteId?: string) {
@@ -46,6 +47,7 @@ export function useForcarCaptura() {
     setErro(null)
     const travados = clienteIds.filter((c) => estadoNotas(c).captura.situacao === 'parada')
     const livres = clienteIds.filter((c) => !travados.includes(c) && !estadoNotas(c).pf && estadoNotas(c).captura.situacao !== 'sem_configuracao')
+    const semConfiguracao = clienteIds.filter((c) => estadoNotas(c).captura.situacao === 'sem_configuracao')
     if (clienteIds.length === 1 && travados.length) {
       setErro({ clienteId: clienteIds[0], texto: `A SEFAZ recusou a conexão: ${estadoNotas(clienteIds[0]).captura.motivo}. Renove no Societário e tente de novo.` })
       return
@@ -66,11 +68,11 @@ export function useForcarCaptura() {
         titulo: origem === 'rotina 03:00' ? 'Rotina diária da captura (NFE-004)' : livres.length > 1 ? `Captura em lote de ${livres.length} clientes` : 'Captura forçada',
         cliente: livres.length === 1 ? nomes[0] : undefined,
         clienteId: livres.length === 1 ? livres[0] : undefined,
-        inicio: livres.length > 1 ? `Vou ler a SEFAZ e o ADN de ${livres.length} clientes agora.` : `Vou ler a SEFAZ e o ADN de ${nomes[0]} agora, do NSU ${estadoNotas(livres[0]).captura.nsu.toLocaleString('pt-BR')} em diante.`,
+        inicio: livres.length > 1 ? `Vou ler a SEFAZ e o ADN de ${livres.length} clientes agora.` : `Vou ler a SEFAZ e o ADN de ${nomes[0]} agora, do NSU ${comMilhar(estadoNotas(livres[0]).captura.nsu)} em diante.`,
         etapas: ['Consultando a distribuição de DF-e pelo NSU', 'Baixando resumos e XMLs novos', 'Lendo o ADN (NFS-e do padrão nacional)', 'Conferindo sequência, canceladas e paridade'],
         seg: 1,
-        texto: `Pronto: ${total} documentos novos${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido (avisei o Societário).` : ''}`,
-        aviso: livres.length > 1 ? `Captura em lote: ${total} documentos novos` : undefined,
+        texto: `Pronto: ${plural(total, 'documento novo', 'documentos novos')}${livres.length > 1 ? ` em ${livres.length} clientes` : ''}. ${comLacuna.length ? 'Achei um buraco na sequência de saídas e já abri a tarefa.' : 'Sequência completa, sem lacuna.'}${travados.length ? ` Não capturei ${travados.map(nomeCliente).join(', ')}: certificado vencido (avisei o Societário).` : ''}${semConfiguracao.length ? ` Falta a configuração de captura de ${semConfiguracao.map(nomeCliente).join(', ')}.` : ''}`,
+        aviso: livres.length > 1 ? `Captura em lote: ${plural(total, 'documento novo', 'documentos novos')}` : undefined,
         aoTerminar: () => {
           r.dados.forEach((x) => aplicarCaptura(x.c, x.novos, origem, origem === 'forçada' ? usuario.nome : 'Notas'))
           comLacuna.forEach(lacuna)

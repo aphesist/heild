@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { CampoForm } from './dados'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { conferirNumero } from '@/lib/numeros'
+import { plural } from '@/lib/plural'
 
 /**
  * Peças do app do cliente (S10). Tudo com as camadas e tokens do tema, para a
@@ -13,7 +15,7 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
  */
 
 /** "1 dia", "3 dias". */
-export const emDias = (n: number) => `${n} ${n === 1 ? 'dia' : 'dias'}`
+export const emDias = (n: number) => `${plural(n, 'dia', 'dias')}`
 
 export function Bloco({ titulo, acao, children, className, id }: { titulo: ReactNode; acao?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
@@ -116,7 +118,7 @@ export function Folha({ titulo, onFechar, children, rodape, rotulo }: { titulo: 
             <XIcon className="size-4" />
           </button>
         </header>
-        <AreaRolagem className="flex flex-col gap-3 px-4 pt-1 pb-4">{children}</AreaRolagem>
+        <AreaRolagem className="flex flex-col gap-3 px-4 pt-1 pe-aviso">{children}</AreaRolagem>
         {rodape && <div className="flex flex-col gap-2 border-t px-4 pt-3 pb-4">{rodape}</div>}
       </div>
     </div>
@@ -153,8 +155,8 @@ export function Escolha({ rotulo, valor, onMudar, opcoes }: { rotulo: string; va
       <span className="text-muted-foreground text-xs">{rotulo}</span>
       <select aria-label={rotulo} value={valor} onChange={(e) => onMudar(e.target.value)} className={classeCampo}>
         <option value="">Escolha…</option>
-        {opcoes.map((o) => (
-          <option key={o} value={o}>
+        {opcoes.map((o, i) => (
+          <option key={`${i}-${o}`} value={o}>
             {o}
           </option>
         ))}
@@ -162,6 +164,9 @@ export function Escolha({ rotulo, valor, onMudar, opcoes }: { rotulo: string; va
     </label>
   )
 }
+
+/** O que não vale no campo de número ou de dinheiro, com o porquê; o pedido leva o texto como a pessoa escreveu. */
+const erroDoNumero = (c: CampoForm, t = '') => (c.tipo === 'numero' || c.tipo === 'moeda' ? conferirNumero(t, c.faixa ?? { tipo: c.tipo === 'moeda' ? 'dinheiro' : 'quantidade' }, c.rotulo).erro : undefined)
 
 /** Formulário tipado (pedido, variáveis da folha, férias, admissão): valida obrigatórios depois de tentar enviar. */
 export function useFormularioApp(campos: CampoForm[], inicial: Record<string, string> = {}) {
@@ -171,10 +176,9 @@ export function useFormularioApp(campos: CampoForm[], inicial: Record<string, st
   const erroDe = (c: CampoForm) => {
     if (!tentou) return null
     if (c.obrigatorio && !(valores[c.id] ?? '').trim()) return 'Preencha este campo.'
-    if ((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && Number.isNaN(Number(valores[c.id].replace(/\./g, '').replace(',', '.')))) return 'Use só números.'
-    return null
+    return erroDoNumero(c, valores[c.id]) ?? null
   }
-  const valido = faltando.length === 0 && campos.every((c) => !((c.tipo === 'numero' || c.tipo === 'moeda') && valores[c.id] && Number.isNaN(Number(valores[c.id].replace(/\./g, '').replace(',', '.')))))
+  const valido = faltando.length === 0 && campos.every((c) => !erroDoNumero(c, valores[c.id]))
   return {
     valores,
     definir: (id: string, v: string) => setValores((x) => ({ ...x, [id]: v })),
@@ -206,7 +210,7 @@ export function CamposForm({ campos, form }: { campos: CampoForm[]; form: Return
             valor={form.valores[c.id] ?? ''}
             onMudar={(v) => form.definir(c.id, v)}
             tipo={c.tipo === 'data' ? 'date' : 'text'}
-            inputMode={c.tipo === 'numero' ? 'numeric' : c.tipo === 'moeda' ? 'decimal' : undefined}
+            inputMode={c.tipo === 'numero' || c.tipo === 'moeda' ? 'decimal' : undefined}
             placeholder={c.tipo === 'moeda' ? 'R$' : undefined}
             ajuda={c.ajuda}
             erro={form.erroDe(c)}

@@ -3,6 +3,8 @@
 import { gruposDeNota, linhasDoContrato, notaDoGrupo, PROXIMA_COMPETENCIA, servicos as tabServicos } from '@/telas/financeiro/dominio'
 import type { Fotografia, Tabelas } from '../modelo/entidades'
 import type { Cobranca, ContratoHonorarios, ItemContrato, LinhaCobranca, PassoRegua, PoliticaFinanceira, ServicoContrato } from '../modelo/financeiro'
+import { dinheiro } from '@/lib/numeros'
+import { plural } from '@/lib/plural'
 
 type Add = <K extends keyof Tabelas>(tabela: K, linha: Omit<Tabelas[K], 'escritorio_id' | 'criado_em' | 'atualizado_em'> & { criado_em?: string }) => Tabelas[K]
 
@@ -114,7 +116,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
     itensDe[m.id] = m.itens.map(([servico, descricao, valor, faixa], k) =>
       add('item_contrato', { id: `${m.id}-i${k + 1}`, contrato_id: m.id, servico, descricao, setor_id: tabServicos[servico].setor, valor, tipo_cobranca: faixa ? 'por_faixa' : 'fixo', faixa: faixa ?? null, vigente_de: m.desde, vigente_ate: null, ordem: k + 1 }),
     )
-    if (m.versao > 1) add('aditivo', { id: `${m.id}-ad${m.versao}`, contrato_id: m.id, tipo: 'reajuste', situacao: 'vigente', vigente_de: m.desde, resumo: `Reajuste anual pelo ${m.indice}`, diff: [{ campo: 'total', antes: 'versão anterior', depois: `R$ ${m.itens.reduce((s, i) => s + i[2], 0).toLocaleString('pt-BR')}` }], versao_para: m.versao, comunicado_em: '2025-12-01T09:00:00.000Z' })
+    if (m.versao > 1) add('aditivo', { id: `${m.id}-ad${m.versao}`, contrato_id: m.id, tipo: 'reajuste', situacao: 'vigente', vigente_de: m.desde, resumo: `Reajuste anual pelo ${m.indice}`, diff: [{ campo: 'total', antes: 'versão anterior', depois: dinheiro(m.itens.reduce((s, i) => s + i[2], 0)) }], versao_para: m.versao, comunicado_em: '2025-12-01T09:00:00.000Z' })
   }
 
   // Contas bancárias do escritório (titular: escritório).
@@ -135,7 +137,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
     const m = contrato(cli)
     const linhas = [...linhasDoContrato(itensDe[m.id], `${id}-l`), ...extra]
     const valor = +linhas.reduce((s, l) => s + l.valor, 0).toFixed(2)
-    return add('cobranca', { id, cliente_id: cli, numero: `FAT-${comp.replace('-', '')}-${m.numero.slice(3)}`, competencia: comp, origem: 'lote', linhas, valor, vencimento: venc, meio: m.meio, situacao: 'emitida', lote_id: `lf-${comp}`, historico: [{ quando: `${comp}-01T06:10:00.000Z`, texto: `Cobrança gerada pelo lote: ${linhas.length} linha(s), ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }], ...resto })
+    return add('cobranca', { id, cliente_id: cli, numero: `FAT-${comp.replace('-', '')}-${m.numero.slice(3)}`, competencia: comp, origem: 'lote', linhas, valor, vencimento: venc, meio: m.meio, situacao: 'emitida', lote_id: `lf-${comp}`, historico: [{ quando: `${comp}-01T06:10:00.000Z`, texto: `Cobrança gerada pelo lote: ${plural(linhas.length, 'linha', 'linhas')}, ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }], ...resto })
   }
   // Outubro
   const out = [
@@ -244,9 +246,11 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
   })
 
   // Lote de dezembro preparado pelo integrante (o cartão fik1 do chat do Financeiro).
-  const demoDez = moldes.reduce((s, m) => s + m.itens.reduce((x, i) => x + i[2], 0), 0)
-  const decimos = moldes.filter((m) => m.decimo).reduce((s, m) => s + m.itens.filter((i) => i[0] !== 'bpo_financeiro').reduce((x, i) => x + i[2], 0), 0)
-  const demoTotal = demoDez + decimos + 450 + 38.5
+  // O total é o do lote inteiro; o da carteira é o que falta para ele depois dos clientes daqui que o lote leva (as exceções ficam fora).
+  const noLote = moldes.filter((m) => m.cliente !== 'c4')
+  const demoDez = noLote.reduce((s, m) => s + m.itens.reduce((x, i) => x + i[2], 0), 0)
+  const decimos = noLote.filter((m) => m.decimo).reduce((s, m) => s + m.itens.filter((i) => i[0] !== 'bpo_financeiro').reduce((x, i) => x + i[2], 0), 0)
+  const demoTotal = demoDez + decimos + 38.5
   add('lote_faturamento', {
     id: `lf-${PROXIMA_COMPETENCIA}`,
     competencia: PROXIMA_COMPETENCIA,
@@ -260,9 +264,9 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
       { cliente_id: 'c6', motivo: 'só avulso (IRPF retificadora): sai em cobrança própria' },
       { cliente_id: 'c4', motivo: 'NFS-e de novembro rejeitada: corrigir o código do serviço antes' },
     ],
-    mudancas: ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450) em cobrança própria'],
+    mudancas: ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450,00) em cobrança própria'],
     cartao_id: 'fik1',
-    agregado: { clientes: 134, valor: +(203_120 - demoTotal).toFixed(2) },
+    agregado: { clientes: 142 - noLote.length, valor: +(203_120 - demoTotal).toFixed(2) },
   })
   add('lote_faturamento', { id: 'lf-2026-11', competencia: '2026-11', situacao: 'emitido', quantidade: 141, total: 201_340, decimos: 0, avulsos: 7, excecoes: [], mudancas: [], cartao_id: null, agregado: { clientes: 133, valor: 160_000 } })
   add('fechamento_financeiro', { id: 'ff-2026-10', competencia: '2026-10', situacao: 'fechado', fechado_por: 'Fernanda Lima', fechado_em: '2026-11-05T18:20:00.000Z', custo_hora: 142 })

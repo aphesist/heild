@@ -328,7 +328,7 @@ export const abasPainel: AbaPainel[] = [
 
 /** Dados próprios da aba Fiscal desenhada por completo (03, 6.4). */
 export const fiscalDetalhe = {
-  simples: { receita12m: 'R$ 3.240.000', sublimite: 3600000, usado: 3240000, fatorR: 0.31, das: 'R$ 4.812,30', pgdas: 'preparado, aguardando conferência' },
+  simples: { receita12m: 'R$ 3.240.000,00', sublimite: 3600000, usado: 3240000, fatorR: 0.31, das: 'R$ 4.812,30', pgdas: 'preparado, aguardando conferência' },
   caixaPostal: [
     { id: 'cp1', orgao: 'e-CAC', assunto: 'Pendência na DCTFWeb 09/2026', recebida: '04/11', ciencia: 'prazo de ciência 19/11', tarefa: 'FIS-019' },
     { id: 'cp2', orgao: 'DEC SP', assunto: 'Comunicado sobre DIFAL', recebida: '02/11', ciencia: 'lida', tarefa: undefined },
@@ -482,7 +482,7 @@ const regular = (orgaos: string[]) => orgaos.map((orgao) => ({ orgao, atual: 're
 /** Aba Fiscal por cliente: a Metalúrgica tem a ficha completa; os demais, o que cabe ao regime e ao momento de cada um. */
 const fiscalPorCliente: Record<string, Partial<DetalheFiscal>> = {
   c2: {
-    simples: { receita12m: 'R$ 1.120.000', sublimite: 3600000, usado: 1120000, fatorR: 0.22, das: 'R$ 4.812,30', pgdas: 'parado: receita R$ 3.120 abaixo das notas, aguardando o cliente' },
+    simples: { receita12m: 'R$ 1.120.000,00', sublimite: 3600000, usado: 1120000, fatorR: 0.22, das: 'R$ 4.812,30', pgdas: 'parado: receita R$ 3.120,00 abaixo das notas, aguardando o cliente' },
     caixaPostal: [{ id: 'cp1', orgao: 'DTE SP', assunto: 'Nenhuma mensagem nova', recebida: '06/11', ciencia: 'lida', tarefa: undefined }],
     guias: [
       guia('g1', 'DAS', '10/2026', 'R$ 4.812,30', '20/11', false, false, false),
@@ -496,14 +496,14 @@ const fiscalPorCliente: Record<string, Partial<DetalheFiscal>> = {
     ],
   },
   c7: {
-    simples: { receita12m: 'R$ 278.000', sublimite: 3600000, usado: 278000, fatorR: 0.15, das: 'R$ 1.390,00', pgdas: 'pronto para transmitir (cartão com você)' },
+    simples: { receita12m: 'R$ 278.000,00', sublimite: 3600000, usado: 278000, fatorR: 0.15, das: 'R$ 1.390,00', pgdas: 'pronto para transmitir (cartão com você)' },
     caixaPostal: [{ id: 'cp1', orgao: 'DTE SP', assunto: 'Nenhuma mensagem nova', recebida: '06/11', ciencia: 'lida', tarefa: undefined }],
     guias: [guia('g1', 'DAS', '10/2026', 'R$ 1.390,00', '20/11', false, false, false), guia('g2', 'DAS', '09/2026', 'R$ 1.244,60', '20/10', true, true, true)],
     situacao: regular(['Receita Federal / PGFN', 'SEFAZ SP', 'Prefeitura de São Paulo']),
     certidoes: [{ nome: 'CND federal', validade: '11/05/2027', dias: 185 }],
   },
   c3: {
-    simples: { receita12m: 'R$ 2.480.000', sublimite: 3600000, usado: 2480000, fatorR: 0.09, das: 'R$ 2.104,77', pgdas: 'aguardando 3 notas sem XML' },
+    simples: { receita12m: 'R$ 2.480.000,00', sublimite: 3600000, usado: 2480000, fatorR: 0.09, das: 'R$ 2.104,77', pgdas: 'aguardando 3 notas sem XML' },
     caixaPostal: [{ id: 'cp1', orgao: 'e-CAC', assunto: 'Cadastro inapto: falta a ECF de 2025', recebida: '05/11', ciencia: 'prazo de ciência 20/11', tarefa: 'FIS-005' }],
     guias: [guia('g1', 'DAS', '10/2026', 'R$ 2.104,77', '20/11', false, false, false), guia('g2', 'DAS', '09/2026', 'R$ 1.980,33', '20/10', true, true, true)],
     situacao: [{ orgao: 'Receita Federal / PGFN', atual: 'inapta (falta ECF 2025)', anterior: 'regular', mudou: true }, ...regular(['SEFAZ SP', 'Prefeitura de São Paulo'])],
@@ -551,6 +551,8 @@ const etapasAdm = (dados: boolean, docs: boolean, aso: boolean) => [
 ]
 
 /** DP por cliente: as admissões, a folha e o eSocial de cada um (o resto vem vazio, não da Metalúrgica). */
+/** `dpDetalhe` é o quadro deste cliente; os outros mudam por cima dele. */
+const CLIENTE_DO_DETALHE = 'c1'
 const dpPorCliente: Record<string, Partial<DetalheDP>> = {
   c2: {
     quadro: { ativos: 8, estabelecimentos: [{ nome: 'Loja · São Paulo', ativos: 8 }], cotaPcd: { exigida: 0, tem: 0 }, aprendizes: { exigida: 0, tem: 0 }, ponto: 'cartão · fechamento dia 30' },
@@ -632,6 +634,9 @@ const dpPorCliente: Record<string, Partial<DetalheDP>> = {
 function dpDeBase(clienteId?: string): DetalheDP {
   return { ...dpDetalhe, ...(clienteId ? dpPorCliente[clienteId] : {}) }
 }
+
+/** O escritório fecha a folha deste cliente? Tem o quadro lido e alguém nele; quem ainda está sendo implantado não tem competência a fechar. */
+export const temFolhaNoEscritorio = (c: { id: string; situacao?: string }) => (c.id === CLIENTE_DO_DETALHE || c.id in dpPorCliente) && c.situacao !== 'implantacao' && dpDe(c.id).quadro.ativos > 0
 
 /** Contábil por cliente: o fechamento de cada um, ligado às conversas e tarefas. */
 const contabilPorCliente: Record<string, Partial<DetalheContabil>> = {

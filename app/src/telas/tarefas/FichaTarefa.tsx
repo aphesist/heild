@@ -25,15 +25,20 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLoja, useNavegacao, usePersistente, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { useConfirmarPrazo } from '@/components/compostos/prazo-legal'
 import { rotuloStatusLongo } from '@/components/compostos/rotulos'
-import { useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
+import { ListaComTeto, useAcao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
+import { DuasPilhas } from '@/components/kit/duas-pilhas'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CampoNumero } from '@/components/ui/formulario'
 import { atividade, nomeCurtoAtividade, rotuloAutonomia } from '@/dados/atividades-s04'
 import { faturas } from '@/dados/financeiro'
 import { nomeDoSetor } from '@/dados/simulacao'
-import { sessoesDia } from '@/dados/timesheet'
+import { rotuloConfianca, sessoesDia } from '@/dados/timesheet'
 import { useAparencia } from '@/hooks/useAparencia'
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { repos } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
@@ -57,7 +62,9 @@ import {
   type ResponsavelE,
   type TarefaE,
 } from './modelo'
+import { EscolhaCurta } from '../painel/ajustes'
 import { AreaTexto, Entrada, GavetaLarga, ResponsavelDe, Secao, StatusE } from './pecas'
+import { comMilhar, plural } from '@/lib/plural'
 
 export interface CallbacksFicha {
   onFechar: () => void
@@ -84,6 +91,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   const aparencia = useAparencia()
   const executar = useAcao()
   const confirmar = useConfirmar()
+  const confirmarPrazo = useConfirmarPrazo()
   const decidir = useDecidirCartaoS04()
   const tarefas = useTarefasE()
   const clientes = useClientesE()
@@ -109,8 +117,8 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
     if (anterior && anterior !== t.id) {
       const a = repos.tarefas.obter(anterior)
       if (a && a.status === 'em_andamento') {
-        executar(() => acoesTarefa.pausar(anterior, `${t.atividade_id} · ${t.titulo}`))
-        loja.toast(`Você estava em ${a.atividade_id} · ${a.titulo}: ficou pausada.`)
+        const pausou = executar(() => (acoesTarefa.pausar(anterior, `${t.atividade_id} · ${t.titulo}`), true))
+        if (pausou) loja.toast(`Você estava em ${a.atividade_id} · ${a.titulo}: ficou pausada.`)
       }
     }
     executar(() => acoesTarefa.iniciar(t.id))
@@ -119,7 +127,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
     return () => {
       const seg = (Date.now() - abertaEm.current) / 1000
       // Sessão curta sem ação é descartada; a que durou vira evento de tempo.
-      if (seg >= 60 || acoesFeitas.current > 0) loja.registrar(usuario.nome, `Trabalhou ${Math.max(1, Math.round(seg / 60))} min em ${t.atividade_id} · ${t.titulo}`)
+      if (seg >= 60 || acoesFeitas.current > 0) loja.registrar(usuario.nome, `Trabalhou ${comMilhar(Math.max(1, Math.round(seg / 60)))} min em ${t.atividade_id} · ${t.titulo}`)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
@@ -234,6 +242,8 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
   ]
 
   const lista = checklistDe(t)
+  // Quem espera decisão vem primeiro; os decididos ficam depois, na ordem em que nasceram.
+  const cartoesEmOrdem = [...cartoes].sort((a, b) => Number(b.status === 'pendente') - Number(a.status === 'pendente'))
   const nomesChecklist = (t.extras?.checklist_nomes as Record<number, string> | undefined) ?? {}
   const tokens = Number(t.extras?.tokens ?? (t.responsavel_tipo === 'integrante' ? 3100 : 0))
 
@@ -243,7 +253,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
       onFechar={onFechar}
       titulo={
         <span>
-          <span className="text-muted-foreground font-mono text-sm">{t.atividade_id}</span> · {t.titulo}
+          <span className="text-muted-foreground font-mono text-sm"><SemQuebra>{t.atividade_id}</SemQuebra></span> · <SemQuebra>{t.titulo}</SemQuebra>
         </span>
       }
       descricao={
@@ -270,7 +280,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <StatusE t={t} />
           <span className="text-muted-foreground text-xs">
-            {rotuloStatusLongo[t.status]} há {diasNoStatus(t)} {diasNoStatus(t) === 1 ? 'dia' : 'dias'}
+            {rotuloStatusLongo[t.status]} há {plural(diasNoStatus(t), 'dia', 'dias')}
           </span>
           {cartoes.some((c) => c.status === 'pendente') || cartaoPendenteLegado ? <Badge variant="destaque">cartão aguardando aprovação</Badge> : null}
           {!!t.extras?.servico_extra && (
@@ -290,13 +300,31 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           )}
         </div>
         <dl className="bg-sunken/60 grid grid-cols-2 gap-x-4 gap-y-2 rounded-md p-3 text-sm sm:grid-cols-3">
-          <Dado rotulo="Prazo interno" valor={<span className={cn(atrasadaE(t) && 'text-destructive-text font-medium')}>{diaMes(t.prazo_interno)}</span>} />
+          <Dado rotulo="Prazo interno" valor={
+              podeReatribuir && !fechada ? (
+                <ValorEditavel
+                  rotulo="Prazo interno"
+                  valor={t.prazo_interno ?? ''}
+                  config={{ tipo: 'data' }}
+                  formatar={(v) => diaMes(v)}
+                  className={cn(atrasadaE(t) && 'text-destructive-text font-medium')}
+                  antesDeMudar={(v: string) => confirmarPrazo({ titulo: t.titulo, setor: t.setor_id, legal: t.prazo_legal }, v)}
+                  onMudar={(v: string) => {
+                    acoesFeitas.current++
+                    acoesTarefa.reprogramar(t.id, v)
+                  }}
+                />
+              ) : (
+                <span className={cn(atrasadaE(t) && 'text-destructive-text font-medium')}>{diaMes(t.prazo_interno)}</span>
+              )
+            }
+          />
           <Dado rotulo="Prazo legal" valor={diaMes(t.prazo_legal)} />
           <Dado
             rotulo="Responsável"
             valor={
               podeReatribuir && !fechada ? (
-                <SeletorResponsavel t={t} onEscolher={(r) => fazer(() => acoesTarefa.reatribuir(t.id, r), `Passada para ${r.nome}`)} />
+                <SeletorResponsavel t={t} onEscolher={(r) => { acoesFeitas.current++; acoesTarefa.reatribuir(t.id, r) }} />
               ) : (
                 <ResponsavelDe t={t} />
               )
@@ -321,14 +349,19 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           <Dado rotulo="Quem conclui" valor={rotuloQuemConclui[t.quem_conclui]} />
           <Dado rotulo="Aberta por" valor={t.extras?.aberta_por_nome ? `${String(t.extras.aberta_por_nome)} (agora)` : 'ninguém agora'} />
         </dl>
+        {(fechada || !podeReatribuir) && (
+          <p className="text-muted-foreground text-xs">
+            {fechada ? 'Tarefa encerrada: prazo e responsável ficam como estavam.' : 'Aqui, só o Gestor do setor ou o Administrador muda prazo e responsável. As suas tarefas você reprograma no calendário do Início.'}
+          </p>
+        )}
         {a && (
           <p className="text-muted-foreground text-xs">
-            {a.id}: {a.nome} · o integrante {rotuloAutonomia[a.autonomia]} · fase {a.fase}
+            {a.id}: {semQuebrarCodigo(a.nome)} · o integrante {rotuloAutonomia[a.autonomia]} · fase {a.fase}
           </p>
         )}
         {pai && (
           <button type="button" onClick={() => onAbrirTarefa(pai.id)} className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-left text-xs underline underline-offset-2">
-            {t.extras?.correcao_de ? 'Correção de' : 'Parte de'}: {pai.titulo}
+            {t.extras?.correcao_de ? 'Correção de' : 'Parte de'}: <SemQuebra>{pai.titulo}</SemQuebra>
           </button>
         )}
       </div>
@@ -345,7 +378,8 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
       {(t.status === 'aguardando_cliente' || t.status === 'aguardando_terceiro') && t.aguardando_detalhe && (
         <p className="bg-warning/10 rounded-md px-3 py-2 text-sm">
           {t.status === 'aguardando_terceiro' ? `Aguardando ${t.aguardando_detalhe.orgao ?? 'órgão'}: ` : 'O cliente precisa enviar: '}
-          {t.aguardando_detalhe.itens?.join('; ')}
+          {(t.aguardando_detalhe.itens ?? []).slice(0, 5).join('; ')}
+          {(t.aguardando_detalhe.itens?.length ?? 0) > 5 && ` e mais ${t.aguardando_detalhe.itens!.length - 5}`}
         </p>
       )}
       {!!t.extras?.devolvida && t.status === 'em_andamento' && <p className="bg-warning/10 rounded-md px-3 py-2 text-sm">Devolvida na revisão: {String(t.extras.devolvida)}</p>}
@@ -390,14 +424,23 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         />
       )}
 
-      <div className="grid gap-5 md:grid-cols-2">
+      {/* Cada lado com a altura do que carrega: um checklist longo não abre vão ao lado do cartão. */}
+      <DuasPilhas
+        className="gap-5"
+        esquerda={
+          <>
         <Secao titulo={`Checklist · ${lista.filter((i) => i.feito).length} de ${lista.length}`}>
-          <ul className="flex flex-col gap-1">
-            {lista.map((i, k) => (
-              <li key={k}>
+          <ListaComTeto
+            itens={lista}
+            chave={(_, k) => String(k)}
+            teto={12}
+            titulo={`Checklist de ${t.titulo}`}
+            classeLista="flex flex-col gap-1"
+            vazio={<p className="text-muted-foreground text-sm">Sem itens. Acrescente o que não pode faltar.</p>}
+            render={(i, k) => (
                 <label className={cn('hover:bg-accent/60 flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-sm', fechada && 'cursor-default')}>
-                  <input type="checkbox" className="accent-primary mt-0.5 size-4" checked={i.feito} disabled={fechada} onChange={(e) => fazer(() => acoesTarefa.marcarItem(t.id, k, e.target.checked))} />
-                  <span className="min-w-0 flex-1">
+                  <input type="checkbox" className="accent-primary mt-0.5 size-4 shrink-0" checked={i.feito} disabled={fechada} onChange={(e) => fazer(() => acoesTarefa.marcarItem(t.id, k, e.target.checked))} />
+                  <span className="min-w-0 flex-1 wrap-anywhere">
                     <span className={cn(i.feito && 'text-muted-foreground line-through')}>{i.item}</span>
                     {i.obrigatorio && <span className="text-muted-foreground ml-1 text-xs">· obrigatório</span>}
                     {i.feito && (nomesChecklist[k] || i.feito_em) && (
@@ -408,60 +451,10 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
                     )}
                   </span>
                 </label>
-              </li>
-            ))}
-          </ul>
+            )}
+          />
           {!fechada && <NovoItem onAdicionar={(x) => fazer(() => acoesTarefa.adicionarItem(t.id, x))} />}
         </Secao>
-
-        <Secao titulo="Cartão de aprovação">
-          {cartoes.length === 0 && !cartaoPendenteLegado && <p className="text-muted-foreground text-sm">Nenhum cartão nesta tarefa.</p>}
-          {cartaoPendenteLegado && (
-            <CartaoNaTarefa
-              id={`s04-legado-${t.id}`}
-              resumo={`${tom.nome} preparou ${t.titulo.toLowerCase()} de ${cliente}`}
-              argumentos={{ Cliente: cliente, Atividade: t.atividade_id, Prazo: diaMes(t.prazo_interno) }}
-              pedidoPor={`integrante ${tom.nome}`}
-              pode={gere || podeConcluir}
-              podeNomes={[]}
-              onDecidir={(d, comentario) => {
-                acoesFeitas.current++
-                try {
-                  repos.cartoes.decidir(`s04-legado-${t.id}`, d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario, criarSeFaltar: { resumo_humano: `${t.titulo} · ${cliente}`, extras: { tarefa_id: t.id, setor, integrante: tom.nome, acao: 'tarefa.preparada' } } })
-                  repos.tarefas.atualizar(t.id, { extras: { ...t.extras, cartao_pendente: false } }, { ferramenta: 'tarefa.atualizar', texto: '' })
-                  loja.toast(d === 'recusar' ? 'Recusado: a tarefa volta para uma pessoa.' : 'Aprovado. O integrante segue com o trabalho.')
-                } catch (e) {
-                  loja.toast((e as Error).message)
-                }
-              }}
-            />
-          )}
-          {cartoes.map((c) => (
-            <CartaoNaTarefa
-              key={c.id}
-              id={c.id}
-              resumo={c.resumo_humano}
-              argumentos={(c.extras?.argumentos_editados as Record<string, string>) ?? (c.argumentos as Record<string, string>)}
-              pedidoPor={`integrante ${String(c.extras?.integrante ?? '')}`}
-              expira={String(c.extras?.expira ?? '')}
-              status={c.status}
-              decididoPor={c.extras?.decidido_por_nome as string | undefined}
-              comentario={c.comentario}
-              pode={c.pode_aprovar.includes(usuario.id) || usuario.papel === 'administrador'}
-              podeNomes={(c.extras?.pode_nomes as string[]) ?? []}
-              onDecidir={(d, comentario, args) => {
-                acoesFeitas.current++
-                decidir(c.id, d, { comentario, argumentos: args })
-              }}
-            />
-          ))}
-          {aprendizados.length > 0 && (
-            <p className="text-muted-foreground text-xs">
-              O {tom.nome} aprendeu: {aprendizados.map((x) => `“${x.texto}”`).join(' · ')}
-            </p>
-          )}
-        </Secao>
-
         <Secao
           titulo={`Documentos · ${docs.length}`}
           acao={
@@ -502,20 +495,85 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
           {docs.length === 0 ? (
             <p className="text-muted-foreground text-sm">Nenhum documento ligado. Anexar aqui já preenche cliente, competência e tipo.</p>
           ) : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {docs.map((d) => (
-                <li key={d.id} className="flex items-center gap-2">
+            <ListaComTeto
+              itens={docs}
+              chave={(d) => d.id}
+              teto={6}
+              titulo="Documentos da tarefa"
+              classeLista="flex flex-col gap-1 text-sm"
+              vazio={null}
+              render={(d) => (
+                <div className="flex items-center gap-2">
                   <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{d.nome_arquivo}</span>
-                  <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer text-xs underline" onClick={() => fazer(() => repos.documentos.atualizar(d.id, { visivel_ao_cliente: !d.visivel_ao_cliente }))}>
+                  <TextoLinha className="flex-1" title={d.nome_arquivo}>
+                    {d.nome_arquivo}
+                  </TextoLinha>
+                  <button type="button" className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer text-xs underline" onClick={() => fazer(() => repos.documentos.atualizar(d.id, { visivel_ao_cliente: !d.visivel_ao_cliente }))}>
                     {d.visivel_ao_cliente ? 'visível no app' : 'só escritório'}
                   </button>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           )}
         </Secao>
-
+          </>
+        }
+        direita={
+          <>
+        <Secao titulo="Cartão de aprovação">
+          {cartoes.length === 0 && !cartaoPendenteLegado && <p className="text-muted-foreground text-sm">Nenhum cartão nesta tarefa.</p>}
+          {cartaoPendenteLegado && (
+            <CartaoNaTarefa
+              id={`s04-legado-${t.id}`}
+              resumo={`${tom.nome} preparou ${t.titulo.toLowerCase()} de ${cliente}`}
+              argumentos={{ Cliente: cliente, Atividade: t.atividade_id, Prazo: diaMes(t.prazo_interno) }}
+              pedidoPor={`integrante ${tom.nome}`}
+              pode={gere || podeConcluir}
+              podeNomes={[]}
+              onDecidir={(d, comentario) => {
+                acoesFeitas.current++
+                try {
+                  repos.cartoes.decidir(`s04-legado-${t.id}`, d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado', { comentario, criarSeFaltar: { resumo_humano: `${t.titulo} · ${cliente}`, extras: { tarefa_id: t.id, setor, integrante: tom.nome, acao: 'tarefa.preparada' } } })
+                  repos.tarefas.atualizar(t.id, { extras: { ...t.extras, cartao_pendente: false } }, { ferramenta: 'tarefa.atualizar', texto: '' })
+                  loja.toast(d === 'recusar' ? 'Recusado: a tarefa volta para uma pessoa.' : 'Aprovado. O integrante segue com o trabalho.')
+                } catch (e) {
+                  loja.toast((e as Error).message)
+                }
+              }}
+            />
+          )}
+          <ListaComTeto
+            itens={cartoesEmOrdem}
+            chave={(c) => c.id}
+            teto={3}
+            titulo="Cartões desta tarefa"
+            classeLista="flex flex-col gap-2"
+            vazio={null}
+            render={(c) => (
+            <CartaoNaTarefa
+              id={c.id}
+              resumo={c.resumo_humano}
+              argumentos={(c.extras?.argumentos_editados as Record<string, string>) ?? (c.argumentos as Record<string, string>)}
+              pedidoPor={`integrante ${String(c.extras?.integrante ?? '')}`}
+              expira={String(c.extras?.expira ?? '')}
+              status={c.status}
+              decididoPor={c.extras?.decidido_por_nome as string | undefined}
+              comentario={c.comentario}
+              pode={c.pode_aprovar.includes(usuario.id) || usuario.papel === 'administrador'}
+              podeNomes={(c.extras?.pode_nomes as string[]) ?? []}
+              onDecidir={(d, comentario, args) => {
+                acoesFeitas.current++
+                decidir(c.id, d, { comentario, argumentos: args })
+              }}
+            />
+            )}
+          />
+          {aprendizados.length > 0 && (
+            <p className="text-muted-foreground text-xs">
+              O {tom.nome} aprendeu: {aprendizados.map((x) => `“${x.texto}”`).join(' · ')}
+            </p>
+          )}
+        </Secao>
         <Secao titulo="Conversa ligada">
           {conversa ? (
             <div className="bg-raised flex flex-col gap-1 rounded-md p-3 text-sm">
@@ -548,21 +606,27 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
             </div>
           )}
         </Secao>
-      </div>
+          </>
+        }
+      />
 
       {filhas.length > 0 && (
         <Secao titulo={`Tarefas ligadas · ${filhas.filter((f) => f.status === 'concluida').length} de ${filhas.length}`}>
-          <ul className="flex flex-col gap-1 text-sm">
-            {filhas.map((f) => (
-              <li key={f.id}>
-                <button type="button" onClick={() => onAbrirTarefa(f.id)} className="hover:bg-accent/60 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left">
-                  <span className="text-muted-foreground font-mono text-xs">{f.atividade_id}</span>
-                  <span className="min-w-0 flex-1 truncate">{f.titulo}</span>
-                  <StatusE t={f} />
-                </button>
-              </li>
-            ))}
-          </ul>
+          <ListaComTeto
+            itens={filhas}
+            chave={(f) => f.id}
+            teto={8}
+            titulo="Tarefas ligadas"
+            classeLista="flex flex-col gap-1 text-sm"
+            vazio={null}
+            render={(f) => (
+              <button type="button" onClick={() => onAbrirTarefa(f.id)} title={f.titulo} className="hover:bg-accent/60 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left">
+                <span className="text-muted-foreground shrink-0 font-mono text-xs"><SemQuebra>{f.atividade_id}</SemQuebra></span>
+                <TextoLinha className="flex-1">{f.titulo}</TextoLinha>
+                <StatusE t={f} />
+              </button>
+            )}
+          />
         </Secao>
       )}
 
@@ -570,12 +634,12 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         <ul className="flex flex-col gap-1 text-sm">
           {sessoes.map((s) => (
             <li key={s.id} className="flex items-center gap-2">
-              <TimerIcon className="text-muted-foreground size-4" /> {usuario.nome} · {s.inicio}–{s.fim} ({s.confianca})
+              <TimerIcon className="text-muted-foreground size-4" /> {usuario.nome} · {s.inicio}–{s.fim} ({rotuloConfianca[s.confianca] ?? s.confianca})
             </li>
           ))}
           {resp?.tipo === 'integrante' && (
             <li className="flex items-center gap-2">
-              <SparkleIcon className="text-muted-foreground size-4" /> {resp.nome} (integrante) · 4 min de máquina{gere ? ` · ${tokens.toLocaleString('pt-BR')} tokens` : ''}
+              <SparkleIcon className="text-muted-foreground size-4" /> {resp.nome} (integrante) · 4 min de máquina{gere ? ` · ${plural(tokens, 'token', 'tokens')}` : ''}
             </li>
           )}
           {sessoes.length === 0 && resp?.tipo !== 'integrante' && <li className="text-muted-foreground">Nenhuma sessão registrada hoje. Abrir a tarefa conta o tempo.</li>}
@@ -586,13 +650,19 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
         {eventos.length === 0 ? (
           <p className="text-muted-foreground text-sm">Sem eventos ainda.</p>
         ) : (
-          <ol className="border-border flex flex-col gap-1.5 border-l pl-3">
-            {eventos.map((e) => (
-              <li key={e.id} className="text-xs">
+          <ListaComTeto
+            itens={eventos}
+            chave={(e) => e.id}
+            teto={10}
+            titulo="Histórico da tarefa"
+            classeLista="border-border flex flex-col gap-1.5 border-l pl-3"
+            vazio={null}
+            render={(e) => (
+              <span className="text-xs wrap-anywhere">
                 <span className="text-muted-foreground tabular-nums">{new Date(e.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span> · {e.texto}
-              </li>
-            ))}
-          </ol>
+              </span>
+            )}
+          />
         )}
       </Secao>
 
@@ -615,7 +685,9 @@ function Dado({ rotulo, valor }: { rotulo: string; valor: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-muted-foreground text-xs">{rotulo}</dt>
-      <dd className="truncate">{valor}</dd>
+      <dd className="min-w-0">
+        <TextoLinha>{valor}</TextoLinha>
+      </dd>
     </div>
   )
 }
@@ -626,7 +698,7 @@ function Ligacao({ icone, titulo, detalhe, rotulo, onClick }: { icone: ReactNode
       <span className="text-muted-foreground [&_svg]:size-4">{icone}</span>
       <span className="min-w-0 flex-1">
         <span className="block">{titulo}</span>
-        <span className="text-muted-foreground block truncate text-xs">{detalhe}</span>
+        <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
       </span>
       <Button type="button" size="sm" variant="ghost" className="shrink-0 rounded-full" onClick={onClick}>
         {rotulo} <ArrowSquareOutIcon />
@@ -662,22 +734,17 @@ function SeletorResponsavel({ t, onEscolher }: { t: TarefaE; onEscolher: (r: Res
   const atual = responsavelE(t)
   const valor = atual ? `${atual.tipo}:${atual.tipo === 'integrante' ? t.setor_id : (atual.id ?? atual.nome)}` : ''
   return (
-    <select
-      aria-label="Responsável"
-      className="bg-popover w-full max-w-full cursor-pointer truncate rounded-md border px-1 py-0.5 text-xs"
-      value={valor}
-      onChange={(e) => {
-        const o = opcoes.find((x) => x.valor === e.target.value)
+    <ValorEditavel
+      rotulo="Responsável"
+      valor={valor}
+      config={{ tipo: 'entidade', opcoes: opcoes.map((o) => ({ valor: o.valor, rotulo: o.rotulo })), buscar: 'Buscar pessoa' }}
+      formatar={(v) => opcoes.find((o) => o.valor === v)?.rotulo ?? atual?.nome ?? v}
+      vazio="sem responsável"
+      onMudar={(v: string) => {
+        const o = opcoes.find((x) => x.valor === v)
         if (o) onEscolher(o.r)
       }}
-    >
-      {!atual && <option value="">sem responsável</option>}
-      {opcoes.map((o) => (
-        <option key={o.valor} value={o.valor}>
-          {o.rotulo}
-        </option>
-      ))}
-    </select>
+    />
   )
 }
 
@@ -805,7 +872,8 @@ function PainelAcao({
   const [comentario, setComentario] = useState('')
   const [confirmo, setConfirmo] = useState(false)
   const [outra, setOutra] = useState('')
-  const [valor, setValor] = useState('R$ 180,00')
+  const [valor, setValor] = useState<number | null>(null)
+  const [valorErrado, setValorErrado] = useState(false)
   const exige = resultadoExigido(t)
   const outras = tarefas.filter((x) => x.id !== t.id && !['concluida', 'cancelada'].includes(x.status)).slice(0, 40)
   const caixa = (titulo: string, corpo: ReactNode, acao: ReactNode) => (
@@ -873,14 +941,14 @@ function PainelAcao({
     return caixa(
       'Não era esta tarefa',
       <>
-        <select aria-label="Tarefa certa" className="bg-popover h-9 rounded-md border px-2 text-sm" value={outra} onChange={(e) => setOutra(e.target.value)}>
+        <EscolhaCurta aria-label="Tarefa certa" value={outra} onChange={(e) => setOutra(e.target.value)}>
           <option value="">Escolha a tarefa em que você estava</option>
           {outras.map((x) => (
             <option key={x.id} value={x.id}>
               {x.atividade_id} · {x.titulo}
             </option>
           ))}
-        </select>
+        </EscolhaCurta>
         <p className="text-muted-foreground text-xs">Corrige a sessão em curso; vira item de confirmação no Timesheet.</p>
       </>,
       <Button size="sm" className="rounded-full" disabled={!outra} onClick={() => fazer(() => acoesTarefa.naoEraEsta(t.id, { tarefaId: outra }), 'Sessão corrigida: confirme no Timesheet')}>
@@ -890,10 +958,10 @@ function PainelAcao({
   return caixa(
     'Serviço extra (comanda digital)',
     <>
-      <Entrada aria-label="Valor do extra" value={valor} onChange={(e) => setValor(e.target.value)} />
-      <p className="text-muted-foreground text-xs">As horas desta tarefa entram no Timesheet como extra e o item vai ao Financeiro para faturar (C2-25).</p>
+      <CampoNumero opcional tipo="dinheiro" min={0.01} aria-label="Valor do extra" placeholder="Valor do extra (R$)" valor={valor} onMudar={(v, erro) => (setValor(v), setValorErrado(!!erro))} />
+      <p className="text-muted-foreground text-xs">Sem valor, o Financeiro usa a tabela de avulsos ou pergunta antes de faturar. As horas desta tarefa entram no Timesheet como extra e o item vai ao Financeiro para faturar (C2-25).</p>
     </>,
-    <Button size="sm" className="rounded-full" onClick={() => fazer(() => acoesTarefa.marcarExtra(t.id, true, valor), 'Marcada como extra: vai para o faturamento')}>
+    <Button size="sm" className="rounded-full" disabled={valorErrado} onClick={() => fazer(() => acoesTarefa.marcarExtra(t.id, true, valor), 'Marcada como extra: vai para o faturamento')}>
       <CurrencyCircleDollarIcon /> Marcar como extra
     </Button>,
   )

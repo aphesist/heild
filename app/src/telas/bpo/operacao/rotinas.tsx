@@ -1,18 +1,18 @@
 import { ArrowRightIcon, CaretDownIcon, GearSixIcon, ListChecksIcon, TrashIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
-import { useLoja, usePersistente } from '@/ambiente/loja'
+import { useMemo, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
-import { EdicaoEmLinha, EstadoVazio, ListaOrdenavel, SePode, useAcao, useConfirmar, usePode } from '@/components/kit'
+import { EdicaoEmLinha, EstadoVazio, ListaOrdenavel, SePode, TetoDeFilhos, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { Tooltip } from '@/components/ui/tooltip'
 import { agenda, diasSemana } from '@/dados/exemplo'
 import { cn } from '@/lib/utils'
-import { banco } from '@/nucleo/banco'
 import type { BpoRotina } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
-import { agora, repos } from '@/nucleo/repositorios'
+import { repos } from '@/nucleo/repositorios'
 import { baixaDe, fechamentoOperacao } from '@/nucleo/repositorios/s08b-operacao'
 import { useTema } from '@/theme/ThemeProvider'
 import { SeloTitular } from '../../financeiro/pecas'
@@ -22,6 +22,7 @@ import { COMPETENCIA_FECHAMENTO, docAberto, rotuloCompetencia, useDocumentosBpo 
 import { SecaoFechamento } from './fechamento'
 import { CHAVE_SECAO_ROTINAS } from './fila'
 import { SecaoConciliacao, SecaoLancamentos, SecaoPagar, SecaoReceber } from './secoes'
+import { comMilhar, type Legenda, legendaDe, semPlural } from '@/lib/plural'
 
 type Secao = 'hoje' | 'pagar' | 'receber' | 'conciliacao' | 'lancamentos' | 'fechamento'
 const integranteDaSecao: Record<Secao, string> = { hoje: 'i-bpo-conciliacao', pagar: 'i-bpo', receber: 'i-bpo-receber', conciliacao: 'i-bpo-conciliacao', lancamentos: 'i-bpo-conciliacao', fechamento: 'i-bpo-gerencial' }
@@ -127,10 +128,10 @@ function ItemRotina({ e, r, onIr }: { e: EmpresaVista; r: BpoRotina; onIr?: () =
         <input type="checkbox" checked={!!r.feita_em} onChange={(ev) => marcar(e, r, ev.target.checked)} className="accent-foreground mt-0.5 size-4 shrink-0" aria-label={`${r.nome} · ${e.nome}`} />
         <span className="min-w-0 flex-1">
           <span className={cn('block', r.feita_em && 'text-muted-foreground line-through')}>{r.nome}</span>
-          <span className="text-muted-foreground block text-xs">
+          <TextoLinha className="text-muted-foreground text-xs">
             {r.cadencia} · {r.quando} · {r.codigo}
             {r.feita_em && ` · ${r.feita_por}, ${dataHora(r.feita_em)}`}
-          </span>
+          </TextoLinha>
         </span>
       </label>
       {onIr && !r.feita_em && (
@@ -144,6 +145,9 @@ function ItemRotina({ e, r, onIr }: { e: EmpresaVista; r: BpoRotina; onIr?: () =
 
 function SecaoHoje({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: Secao) => void; onEscolher: (id: string | null, aba?: string) => void }) {
   const ativas = e.rotinas.filter((r) => r.ativa)
+  // As feitas quando a tela abriu: a que se marca agora fica no lugar até sair daqui, não foge para trás do "Ver todos".
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const jaFeitas = useMemo(() => new Set(ativas.filter((r) => r.feita_em).map((r) => r.id)), [e.clienteId])
   const irPara = (r: BpoRotina) => {
     const s = secaoDaRotina(r.codigo)
     if (r.codigo === 'FIN-201') return () => onEscolher(e.clienteId, 'aprovacoes')
@@ -153,28 +157,26 @@ function SecaoHoje({ e, onSecao, onEscolher }: { e: EmpresaVista; onSecao: (s: S
   return (
     <div className="flex flex-col gap-4">
       <Caixa>
-        <TituloBloco descricao={`${ativas.filter((r) => r.feita_em).length} de ${ativas.length} feitas · ${e.perfil.analista_nome} faz, ${e.perfil.responsavel_nome} confere. A seta leva aonde a rotina se faz.`}>Checklist</TituloBloco>
+        <TituloBloco descricao={`${ativas.filter((r) => r.feita_em).length} de ${plural(ativas.length, 'feita', 'feitas')} · ${e.perfil.analista_nome} faz, ${e.perfil.responsavel_nome} confere. A seta leva aonde a rotina se faz.`}>Checklist</TituloBloco>
         {ativas.length === 0 ? (
           <EstadoVazio compacto icone={ListChecksIcon} titulo="Nenhuma rotina ativa" descricao="O Gestor configura as rotinas desta empresa em “Configurar rotinas”." />
         ) : (
           <div className="grid items-start gap-4 lg:grid-cols-3">
             {cadencias.map((c) => {
-              const rs = ativas.filter((r) => r.cadencia === c)
+              const daCadencia = ativas.filter((r) => r.cadencia === c)
+              // Passou do teto, a pendente vem antes: o "Ver todos" nunca esconde o que falta fazer.
+              const rs = daCadencia.length > 12 ? [...daCadencia.filter((r) => !jaFeitas.has(r.id)), ...daCadencia.filter((r) => jaFeitas.has(r.id))] : daCadencia
               return (
                 // Cada cadência é uma pilha com a altura das suas rotinas (como a DuasPilhas): o fim da mais curta é o desenho.
                 <div key={c} data-pilha className="flex min-w-0 flex-col gap-1">
                   <span className="text-muted-foreground text-xs font-medium capitalize">
                     {c} · {rs.filter((r) => r.feita_em).length}/{rs.length}
                   </span>
-                  {rs.length === 0 ? (
-                    <p className="text-muted-foreground px-1.5 text-xs">nenhuma</p>
-                  ) : (
-                    <ul className="flex flex-col gap-0.5">
-                      {rs.map((r) => (
-                        <ItemRotina key={r.id} e={e} r={r} onIr={irPara(r)} />
-                      ))}
-                    </ul>
-                  )}
+                  <TetoDeFilhos teto={12} titulo={`Rotinas · ${c}`} classeLista="flex flex-col gap-0.5" vazio={<p className="text-muted-foreground px-1.5 text-xs">nenhuma</p>}>
+                    {rs.map((r) => (
+                      <ItemRotina key={r.id} e={e} r={r} onIr={irPara(r)} />
+                    ))}
+                  </TetoDeFilhos>
                 </div>
               )
             })}
@@ -220,7 +222,7 @@ function Calendario({ e }: { e: EmpresaVista }) {
               key={d.dia}
               type="button"
               aria-pressed={dia === d.dia}
-              aria-label={`${d.rotulo} ${d.dia}: ${itens.length} itens`}
+              aria-label={`${d.rotulo} ${d.dia}: ${plural(itens.length, 'item', 'itens')}`}
               onClick={() => setDia(dia === d.dia ? null : d.dia)}
               className={cn('bg-sunken/50 flex min-w-0 cursor-pointer flex-col gap-1 rounded-md p-1.5 text-left', d.dia === hoje && 'ring-foreground/20 ring-1', dia === d.dia && 'ring-foreground/50 ring-2')}
             >
@@ -264,11 +266,11 @@ function Calendario({ e }: { e: EmpresaVista }) {
 function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher: (id: string | null, aba?: string) => void; onSecao: (s: Secao) => void }) {
   const f = useFrentes(e)
   const ir = (s: Secao) => (onSecao(s), onEscolher(e.clienteId, 'rotinas'))
-  const chips: { s: Secao; n: number; rotulo: string }[] = [
-    { s: 'pagar', n: f.pagar, rotulo: 'a conferir ou ler' },
-    { s: 'conciliacao', n: f.conciliacao, rotulo: 'no extrato' },
-    { s: 'lancamentos', n: f.lancamentos, rotulo: 'para lançar no ERP' },
-    { s: 'receber', n: f.receber, rotulo: 'a receber em atraso' },
+  const chips: { s: Secao; n: number; legenda: Legenda }[] = [
+    { s: 'pagar', n: f.pagar, legenda: semPlural('a conferir ou ler') },
+    { s: 'conciliacao', n: f.conciliacao, legenda: semPlural('no extrato') },
+    { s: 'lancamentos', n: f.lancamentos, legenda: semPlural('para lançar no ERP') },
+    { s: 'receber', n: f.receber, legenda: semPlural('a receber em atraso') },
   ]
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm lg:grid lg:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.5fr)_auto]">
@@ -281,7 +283,7 @@ function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher
           </span>
         </span>
       </span>
-      <span className="flex w-28 flex-col gap-1" title={`${f.feitas} de ${f.total} rotinas feitas`}>
+      <span className="flex w-28 flex-col gap-1" title={`${f.feitas} de ${plural(f.total, 'rotina feita', 'rotinas feitas')}`}>
         <span className="text-muted-foreground text-xs">
           checklist {f.feitas}/{f.total}
         </span>
@@ -294,7 +296,7 @@ function LinhaCarteira({ e, onEscolher, onSecao }: { e: EmpresaVista; onEscolher
           .filter((c) => c.n > 0)
           .map((c) => (
             <button key={c.s} type="button" onClick={() => ir(c.s)} className="bg-sunken/70 hover:bg-sunken cursor-pointer rounded-full px-2.5 py-1 text-xs">
-              <span className="tabular-nums">{c.n}</span> {c.rotulo}
+              <span className="tabular-nums">{comMilhar(c.n)}</span> {legendaDe(c.n, c.legenda)}
             </button>
           ))}
         <button type="button" onClick={() => ir('fechamento')} className="cursor-pointer">
@@ -320,7 +322,7 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
   const pendentesHoje = empresas.flatMap((e) => e.rotinas.filter((r) => r.ativa && r.cadencia === 'diária' && !r.feita_em).map((r) => ({ e, r })))
   return (
     <PaginaBpo>
-      <CabecalhoBpo integrante="i-bpo-conciliacao" titulo="Rotinas" sub="O dia de cada empresa: o que já foi feito e o que falta, por exceção" status={`${pendentesHoje.length} rotina${pendentesHoje.length === 1 ? '' : 's'} do dia por fazer na carteira`} />
+      <CabecalhoBpo integrante="i-bpo-conciliacao" titulo="Rotinas" sub="O dia de cada empresa: o que já foi feito e o que falta, por exceção" status={`${plural(pendentesHoje.length, 'rotina', 'rotinas')} do dia por fazer na carteira`} />
       <Caixa>
         <TituloBloco descricao="Só as empresas fora do verde ou com algo por fazer hoje. Toque num número para ir direto à seção.">Carteira hoje</TituloBloco>
         {empresas.length === 0 ? (
@@ -338,7 +340,7 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
         )}
         {recolhidas > 0 && (
           <button type="button" className="text-muted-foreground flex w-fit cursor-pointer items-center gap-1.5 text-xs" onClick={() => setTodas(true)}>
-            <CaretDownIcon /> {recolhidas} empresa{recolhidas > 1 ? 's' : ''} em dia com as rotinas
+            <CaretDownIcon /> {plural(recolhidas, 'empresa', 'empresas')} em dia com as rotinas
           </button>
         )}
       </Caixa>
@@ -353,9 +355,9 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
                     <input type="checkbox" checked={false} onChange={() => marcar(e, r, true)} className="accent-foreground mt-0.5 size-4 shrink-0" aria-label={`${r.nome} · ${e.nome}`} />
                     <span className="min-w-0 flex-1">
                       <span className="block">{r.nome}</span>
-                      <span className="text-muted-foreground block text-xs">
+                      <TextoLinha className="text-muted-foreground text-xs">
                         {e.nome} · {r.quando} · {r.codigo}
-                      </span>
+                      </TextoLinha>
                     </span>
                   </label>
                 </li>
@@ -373,7 +375,6 @@ function RotinasCarteira({ empresas, onEscolher, onSecao }: { empresas: EmpresaV
 function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => void }) {
   const executar = useAcao()
   const confirmar = useConfirmar()
-  const loja = useLoja()
   const podeConfigurar = usePode('rotina.configurar', { cliente_id: e.clienteId })
   const [nova, setNova] = useState({ nome: '', cadencia: 'diária' as BpoRotina['cadencia'], quando: 'hoje', codigo: 'FIN-201' })
   const [tentou, setTentou] = useState(false)
@@ -406,9 +407,9 @@ function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => v
           <div className={cn('bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-sm', !r.ativa && 'text-muted-foreground grayscale')}>
             <span className="min-w-0 flex-1 basis-48">
               <EdicaoEmLinha valor={r.nome} rotulo="Nome da rotina" onSalvar={(v) => void executar(() => repos.bpo.rotinas.atualizar(r.id, { nome: v }), { sucesso: 'Rotina renomeada' })} />
-              <span className="text-muted-foreground block text-xs">
+              <TextoLinha className="text-muted-foreground text-xs">
                 {r.codigo} · {r.quando}
-              </span>
+              </TextoLinha>
             </span>
             <span className="w-28">
               <CampoEscolha rotulo={`Periodicidade de ${r.nome}`} valor={r.cadencia} onMudar={(v) => executar(() => repos.bpo.rotinas.atualizar(r.id, { cadencia: v }))} opcoes={cadencias.map((c) => ({ valor: c, rotulo: c }))} />
@@ -422,8 +423,7 @@ function ConfigurarRotinas({ e, onFechar }: { e: EmpresaVista; onFechar: () => v
               onClick={async () => {
                 const ok = await confirmar({ titulo: `Excluir “${r.nome}”?`, descricao: 'Some do checklist desta empresa. As marcas já feitas ficam nos eventos.', acao: 'Excluir', perigo: true })
                 if (ok !== true) return
-                const antes = executar(() => repos.bpo.rotinas.excluir(r.id))
-                if (antes) loja.toastDesfazer('Rotina excluída', () => banco.transacao((tx) => tx.gravar('bpo_rotina', { ...antes, atualizado_em: agora() })))
+                executar(() => repos.bpo.rotinas.excluir(r.id), { sucesso: 'Rotina excluída', desfazer: 'bpo/rotina/excluir' })
               }}
             >
               <TrashIcon />

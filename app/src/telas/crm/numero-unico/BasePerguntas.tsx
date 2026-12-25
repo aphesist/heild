@@ -7,6 +7,7 @@ import { Campo, CampoArea, CampoTexto, GavetaFormulario } from '@/components/ui/
 import { diaEHora } from '../remetente'
 import { pedeDadoDoCliente, repetida, temDataOuValor, type PerguntaFrequente } from './perguntas'
 import { usePerguntas } from './usePerguntas'
+import { plural } from '@/lib/plural'
 
 const TETO = 8
 const NAO_ENTRA = 'Pede data, valor ou situação do cliente. Isso sai das outras respostas ou de uma pessoa, nunca daqui: mude a pergunta para poder aprovar.'
@@ -35,7 +36,7 @@ export function BasePerguntasVista({ perguntas, podeEditar, podeAprovar, ...acoe
       {perguntas.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-muted-foreground min-w-0 grow basis-40 text-xs">
-            {perguntas.length - rascunhos} {perguntas.length - rascunhos === 1 ? 'aprovada' : 'aprovadas'}
+            {plural(perguntas.length - rascunhos, 'aprovada', 'aprovadas')}
             {rascunhos > 0 && `, ${rascunhos} em rascunho`}
           </p>
           {perguntas.length > TETO && <Busca valor={busca} onMudar={setBusca} rotulo="Buscar na base" placeholder="Buscar pergunta" className="grow basis-48 sm:max-w-64" />}

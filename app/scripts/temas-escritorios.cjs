@@ -4,7 +4,7 @@
 // Tira Início, Painel e Financeiro de cada tema, claro e escuro, em 1440x900, e mede o
 // contraste WCAG nas variáveis CSS que o ThemeProvider aplicou de fato. Detalhes em
 // src/theme/TEMAS-ESCRITORIOS.md.
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const out = process.argv[2] || require('path').join(require('os').tmpdir(), 'heild-temas')
 require('fs').mkdirSync(out, { recursive: true })
 const url = process.argv[3] || process.env.URL_APP || 'http://localhost:6300/'

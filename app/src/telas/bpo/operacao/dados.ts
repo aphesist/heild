@@ -1,9 +1,11 @@
+import { centavos, porcento } from '@/lib/numeros'
 import { useMemo } from 'react'
 import { banco } from '@/nucleo/banco'
 import type { BpoDocumento, BpoItemFila, BpoTransacao, Evento } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import type { RascunhoGerencial } from '@/nucleo/repositorios/s08b-operacao'
 import { agoraBpo, brl, contaAberta, dataCurta, diasAte, hojeBpo, hora, type EmpresaVista } from '../dados'
+import { comMilhar, plural } from '@/lib/plural'
 
 /**
  * S08b · Leitura da operação do BPO para a Fila e as Rotinas: há quanto tempo
@@ -22,7 +24,7 @@ export const rotuloCanal: Record<string, string> = { whatsapp: 'WhatsApp', app: 
 const MS_H = 36e5
 /** Horas entre duas datas da demonstração (o "agora" é 18/11 com a hora do relógio). */
 export const horasDesde = (iso?: string | null) => (iso ? Math.max(0, (Date.parse(agoraBpo()) - Date.parse(iso)) / MS_H) : 0)
-export const textoHoras = (h: number) => (h < 1 ? 'menos de 1 h' : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} dias`)
+export const textoHoras = (h: number) => (h < 1 ? 'menos de 1 h' : h < 48 ? `${comMilhar(Math.round(h))} h` : `${plural(Math.round(h / 24), 'dia', 'dias')}`)
 
 /** O último "passar a bola" de cada item, montado uma vez por lista de eventos (a Fila pergunta por item, várias vezes). */
 const passagens = new WeakMap<Evento[], Map<string, Evento>>()
@@ -136,7 +138,7 @@ export function proximoExtrato(e: EmpresaVista, todas: BpoTransacao[]): Omit<Bpo
 
 /* ---------- O rascunho do relatório gerencial (o integrante Gerencial escreve; o Gestor revisa) ---------- */
 
-const repartir = (total: number, partes: [string, number][]) => partes.map(([rotulo, p]) => ({ rotulo, valor: Math.round((total * p) / 100) * 10 }))
+const repartir = (total: number, partes: [string, number][]) => partes.map(([rotulo, p]) => ({ rotulo, valor: centavos((total * p) / 10) }))
 
 /** Escrito a partir do espelho do ERP e do extrato da competência (aqui, do fluxo da empresa e do que está no banco). */
 export function montarRascunho(clienteId: string, competencia: string, autor: string): RascunhoGerencial {
@@ -180,7 +182,7 @@ export function montarRascunho(clienteId: string, competencia: string, autor: st
     atrasos,
     pendencias,
     riscos,
-    comentario: `${rotuloCompetencia(competencia).replace(/^./, (x) => x.toUpperCase())} fechou com ${brl(entradas)} de entradas e ${brl(saidas)} de saídas: resultado de ${brl(resultado)} (margem de ${margem}%). ${riscos.length ? `Pontos de atenção: ${riscos.join('; ')}.` : 'Sem pontos de atenção no caixa.'} Rascunho para o Gestor revisar; nada sai ao cliente sem a revisão.`,
+    comentario: `${rotuloCompetencia(competencia).replace(/^./, (x) => x.toUpperCase())} fechou com ${brl(entradas)} de entradas e ${brl(saidas)} de saídas: resultado de ${brl(resultado)} (margem ${porcento(margem)}). ${riscos.length ? `Pontos de atenção: ${riscos.join('; ')}.` : 'Sem pontos de atenção no caixa.'} Rascunho para o Gestor revisar; nada sai ao cliente sem a revisão.`,
     escrito_por: autor,
     escrito_em: agoraBpo(),
   }

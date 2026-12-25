@@ -11,6 +11,7 @@ import { configTimesheet, foraDaJornada, itemNaoEraEsta, repos } from '@/nucleo/
 import { hashParaDestino, useHash } from '@/nucleo/rotas'
 import { OuvinteExtensaoLab } from './lab'
 import { OuvinteLancamento } from './lancamento'
+import { comMilhar } from '@/lib/plural'
 
 /** Evento do painel da demonstração: abre a sessão em 5 s em vez de 60 s (para mostrar ao vivo). */
 export const EVENTO_CAPTURA_RAPIDA = 'heild:ts-captura-rapida'
@@ -95,7 +96,7 @@ export function CapturaTempo({ conta, espera, modulo, aba, clienteId }: { conta:
     const c = ctxRef.current
     if (desde && c && Date.now() - desde >= 10 * 60000) {
       try {
-        repos.itensConfirmacao.criar({ usuario_id: usuario.id, setor_id: c.setor_id, dia: HOJE_TS, inicio: agoraDemo(desde), fim: agoraDemo(), tipo: 'espera', texto: `${Math.round((Date.now() - desde) / 60000)} min em espera`, pista: `antes e depois: ${c.atividade_id ?? ''} ${c.rotulo}`, sugestao: { atividade_id: c.atividade_id, rotulo: c.rotulo, cliente_id: c.cliente_id, minutos: Math.round((Date.now() - desde) / 60000), tarefa_id: c.tarefa_id }, situacao: 'marcado', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })
+        repos.itensConfirmacao.criar({ usuario_id: usuario.id, setor_id: c.setor_id, dia: HOJE_TS, inicio: agoraDemo(desde), fim: agoraDemo(), tipo: 'espera', texto: `${comMilhar(Math.round((Date.now() - desde) / 60000))} min em espera`, pista: `antes e depois: ${c.atividade_id ?? ''} ${c.rotulo}`, sugestao: { atividade_id: c.atividade_id, rotulo: c.rotulo, cliente_id: c.cliente_id, minutos: Math.round((Date.now() - desde) / 60000), tarefa_id: c.tarefa_id }, situacao: 'marcado', expira_em: new Date(Date.now() + 7 * 86400000).toISOString() })
       } catch {
         /* sem permissão: ignora */
       }

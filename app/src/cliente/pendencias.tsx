@@ -324,7 +324,7 @@ function FolhaPendencia({ t, ctx, onFechar }: { t: Tarefa; ctx: Ctx; onFechar: (
       )}
       <ol className="flex flex-col gap-2 text-sm">
         {def.passos?.map((p, i) => (
-          <li key={p} className="flex gap-2">
+          <li key={`${i}-${p}`} className="flex gap-2">
             <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">{i + 1}</span>
             <span>{p}</span>
           </li>
@@ -389,11 +389,11 @@ function FolhaEnvio({ t, def, onFechar, onEnviar }: { t: Tarefa; def: DefItem; o
       )}
       <p className="text-muted-foreground text-xs">Ou escolha arquivos do aparelho (na demonstração, estes):</p>
       <div className="flex flex-col gap-1.5">
-        {amostras.map((a) => {
+        {amostras.map((a, i) => {
           const sel = escolhidos.includes(a.nome)
           return (
             <button
-              key={a.nome}
+              key={`${i}-${a.nome}`}
               type="button"
               aria-pressed={sel}
               onClick={() => setEscolhidos((l) => (sel ? l.filter((x) => x !== a.nome) : [...l, a.nome]))}
@@ -405,8 +405,8 @@ function FolhaEnvio({ t, def, onFechar, onEnviar }: { t: Tarefa; def: DefItem; o
             </button>
           )
         })}
-        {fotos.map((f) => (
-          <span key={f.nome} className="bg-raised shadow-contorno flex items-center gap-2 rounded-md px-3 py-2 text-sm">
+        {fotos.map((f, i) => (
+          <span key={`${i}-${f.nome}`} className="bg-raised shadow-contorno flex items-center gap-2 rounded-md px-3 py-2 text-sm">
             <ImageIcon className="size-5 shrink-0" /> {f.nome}
           </span>
         ))}

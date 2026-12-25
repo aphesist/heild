@@ -1,6 +1,7 @@
 import { BellIcon, CaretDownIcon, ChatCircleDotsIcon, CheckCircleIcon, DotsThreeOutlineIcon, FileTextIcon, HouseIcon, ListChecksIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { alturaDoAviso } from '@/lib/desvio-campo'
 import { cn } from '@/lib/utils'
 import { usePreferencia } from '@/hooks/usePreferencia'
 import { fiscalDe } from '@/dados/painel'
@@ -170,7 +171,7 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
             </span>
             {pessoa.empresas.length > 1 && <CaretDownIcon className="size-4 shrink-0" />}
           </button>
-          <button type="button" aria-label={`Notificações${naoLidos ? ` (${naoLidos} não lidas)` : ''}`} onClick={() => ir('avisos')} className="hover:bg-sunken relative cursor-pointer rounded-full p-2">
+          <button type="button" aria-label={`Notificações${naoLidos ? ` (${plural(naoLidos, 'não lida', 'não lidas')})` : ''}`} onClick={() => ir('avisos')} className="hover:bg-sunken relative cursor-pointer rounded-full p-2">
             <BellIcon className="size-5" weight={tela === 'avisos' ? 'fill' : 'regular'} />
             {naoLidos > 0 && <span className="bg-destructive text-destructive-foreground absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs tabular-nums">{naoLidos > 9 ? '9+' : naoLidos}</span>}
           </button>
@@ -182,7 +183,7 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
 
         {/* K-2: a rolagem e o aviso numa camada própria acima do menu inferior; o aviso nunca cobre o menu e o fim da lista tem respiro. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <AreaRolagem as="main" className={cn('flex-1 px-4 pt-4 pb-8', largo && 'mx-auto w-full max-w-3xl px-6')}>
+          <AreaRolagem as="main" className={cn('pe-aviso flex-1 px-4 pt-4 [--pe:2rem]', largo && 'mx-auto w-full max-w-3xl px-6')}>
             {tela === 'inicio' && <Inicio ctx={ctx} pessoa={pessoa} />}
             {tela === 'documentos' && <Documentos ctx={ctx} />}
             {tela === 'pendencias' && <Pendencias ctx={ctx} />}
@@ -202,7 +203,7 @@ function AppDaPessoa({ pessoa, onSair, largo }: { pessoa: PessoaApp; onSair: () 
           </AreaRolagem>
 
           {aviso && (
-            <div role="status" className={"bg-foreground text-background absolute right-3 bottom-3 left-3 z-30 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm shadow-lg"}>
+            <div ref={alturaDoAviso} role="status" className="bg-foreground text-background absolute right-3 bottom-3 left-3 z-30 flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm shadow-lg">
               <CheckCircleIcon className="mt-0.5 size-4 shrink-0" weight="fill" /> <span className="min-w-0 flex-1">{aviso}</span>
             </div>
           )}
@@ -243,7 +244,7 @@ function SeletorEmpresa({ pessoa, atual, onEscolher, onFechar }: { pessoa: Pesso
               <span className="min-w-0 flex-1">
                 {loja.clientes.find((c) => c.id === e.clienteId)?.nome} <span className="text-muted-foreground text-xs font-normal">· {e.contato.papel}</span>
               </span>
-              {n?.pendencias ? <span className="text-muted-foreground text-xs">{n.pendencias} pend.</span> : null}
+              {n?.pendencias ? <span className="text-muted-foreground text-xs">{plural(n.pendencias, 'pendência', 'pendências')}</span> : null}
             </button>
           )
         })}

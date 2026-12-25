@@ -52,7 +52,8 @@ export function perguntasDoCenario(c: Pick<Cenario, 'itens' | 'texto'>) {
   return Array.from({ length: c.itens ?? 3 }, (_, i) => {
     const [pergunta, resposta] = base[i % base.length]
     const n = i < base.length ? '' : ` (${i + 1})`
-    return { id: `pf-cen-${i}`, pergunta: nomeado(pergunta, t) + n, resposta: nomeado(resposta, t), ...(i % 3 === 2 || i % base.length === 4 ? {} : { aprovada: { por: nomeado('Marina Costa', c), em: '2026-11-03T13:10:00.000Z' } }) }
+    const textos = { pergunta: nomeado(pergunta, t) + n, resposta: nomeado(resposta, t) }
+    return { id: `pf-cen-${i}`, ...textos, ...(i % 3 === 2 || i % base.length === 4 ? {} : { aprovada: { por: nomeado('Marina Costa', c), em: '2026-11-03T13:10:00.000Z', texto: `${textos.pergunta}\n${textos.resposta}` } }) }
   })
 }
 

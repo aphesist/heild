@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { Destino } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { useTabela } from '@/nucleo/react'
-import { repos } from '@/nucleo/repositorios'
+import { repos, retoques } from '@/nucleo/repositorios'
 import { ID_HORIZONTE } from '@/nucleo/semente'
 
 /**
@@ -293,7 +293,10 @@ export function useConectores(): SaudeConector[] {
 /** Muda a situação de um conector (tela de Conectores, painel Demonstração, rotinas simuladas). */
 export function definirEstadoConector(id: IdConector, patch: Partial<SituacaoConector>) {
   const atual = gravado()
-  repos.telas.lembrar(CHAVE_ESTADO, { ...atual, [id]: { ...atual[id], ...patch } })
+  // O que a tela mostrava em cada campo que muda agora: quem volta ao mesmo valor à mão não conta como outra mudança.
+  const era = estadoConector(id)
+  const mostrava = Object.assign(retoques<unknown>(), Object.fromEntries((Object.keys(patch) as (keyof SituacaoConector)[]).map((k) => [k, era[k]])))
+  repos.telas.lembrar(CHAVE_ESTADO, { ...atual, [id]: { ...atual[id], ...patch } }, Object.assign(retoques<unknown>(), { [id]: mostrava }))
 }
 
 /** Volta todos os conectores ao padrão do escritório de exemplo. */

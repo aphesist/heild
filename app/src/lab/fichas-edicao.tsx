@@ -1,5 +1,6 @@
 import { BabyIcon, BuildingsIcon, CakeIcon, ShieldCheckIcon, FishIcon, ForkKnifeIcon, LeafIcon, PawPrintIcon, PizzaIcon, TreeIcon, WhatsappLogoIcon, EnvelopeSimpleIcon, DeviceMobileIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Caixa } from '@/components/compostos/blocos'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { Toasts } from '@/ambiente/interface'
@@ -37,9 +38,9 @@ function configDoTipo(t: TipoLab, p: ParamsLab): { config: ConfigValor; valor: Q
     case 'entidade':
       return { rotulo: 'Cliente', config: { tipo: 'entidade', buscar: 'Buscar cliente ou CNPJ', opcoes: p.estado === 'vazio' ? [] : exemplo.clientes.slice(0, Math.max(1, n)).map((c, i) => ({ valor: c.id, rotulo: i === 0 ? textoDe(p.texto, 0, 'rotulo') : c.nome, detalhe: c.documento })), ...estado }, valor: semValor ? null : exemplo.clientes[0].id }
     case 'intervalo':
-      return { rotulo: 'Idade das crianças', config: { tipo: 'intervalo', min: 0, max: 17, unidade: 'anos' }, valor: semValor ? null : [3, 9] }
+      return { rotulo: 'Idade das crianças', config: { tipo: 'intervalo', min: 0, max: 17, unidade: ['ano', 'anos'] }, valor: semValor ? null : [3, 9] }
     case 'numero':
-      return { rotulo: 'Pessoas no jantar', config: { tipo: 'numero', min: 1, max: 40, unidade: 'pessoas' }, valor: semValor ? null : 6 }
+      return { rotulo: 'Pessoas no jantar', config: { tipo: 'numero', min: 1, max: 40, unidade: ['pessoa', 'pessoas'] }, valor: semValor ? null : 6 }
     case 'dinheiro':
       return { rotulo: 'Valor da guia', config: { tipo: 'dinheiro', min: 0 }, valor: semValor ? null : p.texto === 'numeros' ? 12345678901.23 : 2840.12 }
     case 'data':
@@ -90,8 +91,8 @@ function FichaValorEditavel({ p }: { p: ParamsLab }) {
         {registro.length > 0 && (
           <ul className="text-muted-foreground border-t pt-2 text-xs" aria-label="Histórico desta demonstração">
             {registro.map((r, i) => (
-              <li key={i} className="truncate">
-                {r}
+              <li key={i}>
+                <TextoLinha>{r}</TextoLinha>
               </li>
             ))}
           </ul>
@@ -140,6 +141,34 @@ function FichaHora({ p }: { p: ParamsLab }) {
   return <FichaSeletor rotulo="Começa às" inicial={p.estado === 'vazio' ? '' : p.estado === 'erro' ? '25:70' : v.valor} config={v.config} frase={p.texto === 'curto' ? 'Atendimento a partir das' : textoDe(p.texto, 0)} vazio="definir a hora" desabilitado={p.estado === 'desabilitado'} />
 }
 
+/** Quem grava arruma o que a pessoa digitou (espaços, máscara): o campo e o aviso mostram o que ficou gravado, na hora ou depois da espera. */
+function FichaValorGravado({ p }: { p: ParamsLab }) {
+  const espera = p.variante === 'demora' ? 600 : 0
+  const [nome, setNome] = useState<string | null>(p.estado === 'vazio' ? null : textoDe(p.texto, 0))
+  const [telefone, setTelefone] = useState<string | null>(p.estado === 'vazio' ? null : '(11) 98765-4321')
+  const gravar = async (guardar: () => void) => {
+    if (espera) await new Promise((r) => setTimeout(r, espera))
+    guardar()
+  }
+  const comMascara = (v: string) => v.replace(/\D/g, '').replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3')
+  return (
+    <div data-vitrine>
+      <Caixa>
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Nome</dt>
+          <dd className="min-w-0">
+            <ValorEditavel rotulo="Nome" valor={nome} config={{ tipo: 'texto' }} desabilitado={p.estado === 'desabilitado'} onMudar={(v) => gravar(() => setNome(v.trim().replace(/\s+/g, ' ')))} />
+          </dd>
+          <dt className="text-muted-foreground">Telefone</dt>
+          <dd className="min-w-0">
+            <ValorEditavel rotulo="Telefone" valor={telefone} config={{ tipo: 'texto' }} desabilitado={p.estado === 'desabilitado'} onMudar={(v) => gravar(() => setTelefone(comMascara(v)))} />
+          </dd>
+        </dl>
+      </Caixa>
+      <Toasts />
+    </div>
+  )
+}
 function FichaDataLimpar({ p }: { p: ParamsLab }) {
   const competencia = p.variante === 'competencia'
   const limpar = p.texto === 'curto' ? (competencia ? 'Sem competência' : 'Fora do paralelo') : textoDe(p.texto, 1)
@@ -150,6 +179,29 @@ function FichaCorLivre({ p }: { p: ParamsLab }) {
   const so = p.variante === 'so-livre'
   const opcoes = so ? [] : paleta.map((o, i) => ({ ...o, rotulo: p.texto === 'curto' ? o.rotulo : textoDe(p.texto, i, 'rotulo') }))
   return <FichaSeletor rotulo="Cor do orb" inicial={p.estado === 'vazio' ? '' : p.estado === 'selecionado' && !so ? paleta[1].valor : p.variante === 'cinza' ? '#808080' : '#b85c9e'} config={{ tipo: 'cor', livre: true, opcoes, limpar: 'Cor padrão' }} frase={p.texto === 'curto' ? 'Orb na cor' : textoDe(p.texto, 0)} vazio="cor padrão" desabilitado={p.estado === 'desabilitado'} />
+}
+
+/** O seletor de vários itens de cada lado do limite (7 sem busca, 8 com) e com a carteira inteira. */
+function FichaMultiplaLonga({ p }: { p: ParamsLab }) {
+  const total = p.estado === 'vazio' ? 0 : Number(p.variante || 200)
+  const opcoes = Array.from({ length: total }, (_, i) => ({ valor: `c${i}`, rotulo: `${textoDe(p.texto, i, 'detalhe')} ${i + 1}` }))
+  const config: ConfigValor = { tipo: 'multipla', outra: false, opcoes }
+  const [valor, setValor] = useState<QualquerValor>(opcoes.slice(0, 2).map((o) => o.valor))
+  return (
+    <div data-vitrine className="grid items-start gap-4 md:grid-cols-[20rem_minmax(0,1fr)]">
+      <Caixa>
+        <p className="text-muted-foreground text-xs">O seletor (popover no computador, folha de baixo no celular)</p>
+        <Seletor config={config} valor={valor} rotulo="Clientes-piloto" aplicar={(v) => setValor(v)} />
+      </Caixa>
+      <Caixa>
+        <p className="text-muted-foreground text-xs">No lugar</p>
+        <p className="text-sm leading-7">
+          O integrante envia sozinho só para <ValorEditavel rotulo="Clientes-piloto" valor={valor} vazio="nenhum cliente" config={config} abertoInicial={p.estado === 'selecionado'} onMudar={setValor} />.
+        </p>
+      </Caixa>
+      <Toasts />
+    </div>
+  )
 }
 
 const pedidos: Record<string, string> = {
@@ -198,7 +250,7 @@ function FichaLacunas({ p }: { p: ParamsLab }) {
   const longo = p.texto === 'longo' || p.texto === 'muito-longo'
   const partes: ParteRascunho[] = [
     longo ? 'Oi, Rita! Para o jantar de fim de ano do escritório, que vai ser na sexta depois do fechamento, reservei uma mesa para ' : 'O jantar é para ',
-    { lacuna: { id: 'pessoas', pergunta: 'quantas pessoas', config: { tipo: 'numero', min: 1, max: 60, unidade: 'pessoas' } } },
+    { lacuna: { id: 'pessoas', pergunta: 'quantas pessoas', config: { tipo: 'numero', min: 1, max: 60, unidade: ['pessoa', 'pessoas'] } } },
     ', a pessoa homenageada gosta de ',
     { lacuna: { id: 'comida', pergunta: 'qual comida', config: { tipo: 'multipla', opcoes: [{ valor: 'pizza', rotulo: 'Pizza', icone: PizzaIcon }, { valor: 'peixe', rotulo: 'Peixe', icone: FishIcon }, { valor: 'vegetariana', rotulo: 'Vegetariana', icone: LeafIcon }, { valor: 'churrasco', rotulo: 'Churrasco', icone: ForkKnifeIcon }] } } },
     ' e o brinde soa como ',
@@ -258,9 +310,9 @@ function FichaCentralAprovacoes({ p }: { p: ParamsLab }) {
   const itens = todos.filter((i) => !decididos[i.cartao.id])
   const registro = Object.entries(decididos)
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]">
-      {/* A mesma peça da folha (direita no computador, inteira no celular), numa moldura do tamanho dela. */}
-      <div data-vitrine className="bg-popover text-popover-foreground shadow-campo rounded-cartao flex h-[44rem] max-h-[80dvh] min-w-0 flex-col border">
+    <div className="flex w-full max-w-[32rem] flex-col gap-4">
+      {/* A mesma peça da folha (direita no computador, inteira no celular), numa moldura da largura dela; a altura segue o conteúdo até o teto. */}
+      <div data-vitrine className="bg-popover text-popover-foreground shadow-campo rounded-cartao flex max-h-[min(44rem,80dvh)] min-w-0 flex-col border">
         <div className="flex flex-col gap-1 border-b p-4">
           <p className="font-semibold">Aprovações</p>
           <p className="text-muted-foreground text-sm">Tudo o que os integrantes prepararam e espera a sua decisão. Decidir aqui vale no chat, no sino e na Visão geral.</p>
@@ -306,6 +358,14 @@ export const fichasEdicao: FichaLab[] = [
     render: (p) => <FichaValorEditavel key={p.variante} p={p} />,
   },
   {
+    id: 'valor-gravado',
+    nome: 'Valor que volta da gravação',
+    grupo: 'Edição no lugar',
+    descricao: 'Quem grava pode arrumar o que a pessoa digitou: tira espaços do nome, põe a máscara no telefone. Depois de gravar, o campo e o aviso mostram o que ficou gravado, mesmo quando a gravação demora ou o valor volta igual ao de antes.',
+    eixos: { estados: ['padrao', 'vazio', 'desabilitado'], texto: true, variantes: [{ valor: '', rotulo: 'Na hora' }, { valor: 'demora', rotulo: 'Gravação que demora' }] },
+    render: (p) => <FichaValorGravado key={`${p.variante}-${p.estado}`} p={p} />,
+  },
+  {
     id: 'seletor-hora',
     nome: 'Hora',
     grupo: 'Edição no lugar',
@@ -320,6 +380,14 @@ export const fichasEdicao: FichaLab[] = [
     descricao: 'Data e competência com um botão que tira o valor, com o nome do que fica no lugar ("Fora do paralelo", "Sem prazo"). Só aparece quando há o que tirar, e o aviso traz "Desfazer".',
     eixos: { estados: ['padrao', 'vazio', 'desabilitado', 'foco'], texto: true, variantes: [{ valor: '', rotulo: 'Data' }, { valor: 'competencia', rotulo: 'Competência' }] },
     render: (p) => <FichaDataLimpar key={`${p.variante}-${p.estado}`} p={p} />,
+  },
+  {
+    id: 'multipla-longa',
+    nome: 'Escolha múltipla longa',
+    grupo: 'Edição no lugar',
+    descricao: 'Até 7 opções, só as fichas e o "Pronto" no fim. Da oitava em diante aparece a busca, com o "Pronto" ao lado, e as fichas rolam por dentro, para a carteira inteira caber no popover e na folha do celular.',
+    eixos: { estados: ['padrao', 'selecionado', 'vazio'], texto: true, variantes: [{ valor: '', rotulo: '200 opções' }, { valor: '7', rotulo: '7 opções' }, { valor: '8', rotulo: '8 opções' }] },
+    render: (p) => <FichaMultiplaLonga key={`${p.variante}-${p.estado}-${p.texto}`} p={p} />,
   },
   {
     id: 'cor-livre',

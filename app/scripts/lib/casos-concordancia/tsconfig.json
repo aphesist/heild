@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.app.json",
+  "compilerOptions": { "composite": false, "noEmit": true, "noUnusedLocals": false, "paths": { "@/*": ["../../../src/*"] } },
+  "include": ["casos.tsx"]
+}

@@ -16,6 +16,8 @@ import { irParaPagina } from '@/nucleo/rotas'
 import { agora, repos } from '@/nucleo/repositorios'
 import { catalogoServicos, servicos, type Resultado } from '@/servicos'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { plural } from '@/lib/plural'
+import { SemQuebra } from '@/lib/siglas'
 
 /**
  * Vitrine viva do kit de interação e dos serviços simulados (#/kit). Tudo
@@ -101,7 +103,6 @@ function QuadroTarefas() {
   const { permissoes } = useSessao()
   const executar = useAcao()
   const confirmar = useConfirmar()
-  const loja = useLoja()
   const [nova, setNova] = useState(false)
   const [setor, setSetor] = useState<SetorIntegrante>(permissoes.setores.find((s) => s !== 'bpo_financeiro') ?? 'fiscal')
   const tarefas = useMemo(() => repos.tarefas.listar((t) => t.setor_id === setor && t.status !== 'cancelada'), [tTarefa, setor]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -115,23 +116,22 @@ function QuadroTarefas() {
         if (antes.status !== status) repos.tarefas.mudarStatus(id, status as StatusTarefa)
         repos.tarefas.mover(id, 'status', status as StatusTarefa, posicao)
       },
-      { sucesso: antes.status !== status ? `${antes.titulo}: ${colunas.find((c) => c.id === status)?.titulo.toLowerCase()}` : undefined, desfazer: () => repos.tarefas.reverter(antes) },
+      { sucesso: antes.status !== status ? `${antes.titulo}: ${colunas.find((c) => c.id === status)?.titulo.toLowerCase()}` : undefined, desfazer: 'kit/tarefa/mover' },
     )
   }
   const cancelar = async (t: Tarefa) => {
     const motivo = await confirmar({ titulo: `Cancelar “${t.titulo}”?`, descricao: 'A tarefa não some: fica cancelada, com o motivo, o seu nome e a data. Tarefa de obrigação só Gestor ou Administrador cancela.', acao: 'Cancelar tarefa', perigo: true, exigirMotivo: true })
-    if (typeof motivo === 'string') executar(() => repos.tarefas.cancelar(t.id, motivo), { sucesso: 'Tarefa cancelada', desfazer: () => repos.tarefas.reverter(t) })
+    if (typeof motivo === 'string') executar(() => repos.tarefas.cancelar(t.id, motivo), { sucesso: 'Tarefa cancelada', desfazer: 'kit/tarefa/cancelar' })
   }
   const acoes = (t: Tarefa): AcaoMenu[] => [
     { rotulo: 'Concluir', icone: <CheckCircleIcon />, onSelecionar: () => mover(t.id, 'concluida', 0), motivo: t.status === 'concluida' ? 'Já está concluída' : undefined },
     { rotulo: 'Abrir no Painel', icone: <PencilSimpleIcon />, onSelecionar: () => (window.location.hash = `#/painel/${t.setor_id === 'consultor' ? 'consultoria' : t.setor_id}?tarefa=${t.id}`) },
-    { rotulo: 'Arquivar', icone: <ArchiveIcon />, separar: true, onSelecionar: () => executar(() => repos.tarefas.arquivar(t.id), { sucesso: 'Tarefa arquivada', desfazer: () => repos.tarefas.desarquivar(t.id) }), motivo: repos.tarefas.pode('arquivar', t) ? undefined : 'Só quem gere o setor' },
+    { rotulo: 'Arquivar', icone: <ArchiveIcon />, separar: true, onSelecionar: () => executar(() => repos.tarefas.arquivar(t.id), { sucesso: 'Tarefa arquivada', desfazer: 'kit/tarefa/arquivar' }), motivo: repos.tarefas.pode('arquivar', t) ? undefined : 'Só quem gere o setor' },
     { rotulo: 'Cancelar com motivo', icone: <ProhibitIcon />, perigo: true, onSelecionar: () => void cancelar(t), motivo: repos.tarefas.pode('atualizar', t) ? undefined : 'Sua conta não tem esse setor' },
     { rotulo: 'Excluir', icone: <TrashIcon />, perigo: true, onSelecionar: () => executar(() => repos.tarefas.excluir(t.id)), motivo: 'Tarefa não se apaga (Fundações 4.8): cancele com motivo' },
   ]
   const lote = (status: StatusTarefa) => (ids: string[]) => {
-    const antes = ids.map((id) => repos.tarefas.obter(id)!)
-    executar(() => ids.forEach((id) => repos.tarefas.mudarStatus(id, status)), { sucesso: `${ids.length} tarefas atualizadas`, desfazer: () => antes.forEach((a) => repos.tarefas.reverter(a)) })
+    executar(() => ids.forEach((id) => repos.tarefas.mudarStatus(id, status)), { sucesso: `${plural(ids.length, 'tarefa atualizada', 'tarefas atualizadas')}`, desfazer: 'kit/tarefas/lote' })
     selecao.limpar()
   }
   return (
@@ -174,7 +174,7 @@ function QuadroTarefas() {
                     <BotaoAcoes acoes={acoes(t)} rotulo={`Ações de ${t.titulo}`} />
                   </div>
                   <p className="text-muted-foreground pl-6 text-xs">
-                    {nomeCliente(t.cliente_id)} · <span className="font-mono">{t.atividade_id}</span>
+                    {nomeCliente(t.cliente_id)} · <span className="font-mono"><SemQuebra>{t.atividade_id}</SemQuebra></span>
                     {t.prazo_interno ? ` · ${t.prazo_interno.slice(8, 10)}/${t.prazo_interno.slice(5, 7)}` : ''}
                   </p>
                 </div>
@@ -193,12 +193,13 @@ function QuadroTarefas() {
       ) : (
         <EstadoVazio icone={TrayIcon} titulo="Nenhuma tarefa neste setor" descricao="Crie uma para ver o quadro funcionando." compacto />
       )}
-      {nova && <NovaTarefa setor={setor} onFechar={() => setNova(false)} onCriada={(t) => loja.toastDesfazer(`Tarefa criada: ${t.titulo}`, () => repos.tarefas.desfazerCriacao(t.id))} />}
+      {nova && <NovaTarefa setor={setor} onFechar={() => setNova(false)} />}
     </Secao>
   )
 }
 
-function NovaTarefa({ setor, onFechar, onCriada }: { setor: SetorIntegrante; onFechar: () => void; onCriada: (t: Tarefa) => void }) {
+function NovaTarefa({ setor, onFechar }: { setor: SetorIntegrante; onFechar: () => void }) {
+  const loja = useLoja()
   const clientes = useTabela('cliente')
   const f = useFormulario({ titulo: '', atividade: '', cliente: clientes[0]?.id ?? '', prazo: '' }, (v) => ({
     titulo: v.titulo.trim().length >= 3 ? null : 'Escreva um título (pelo menos 3 letras)',
@@ -214,8 +215,7 @@ function NovaTarefa({ setor, onFechar, onCriada }: { setor: SetorIntegrante; onF
       formulario={f}
       acao="Criar tarefa"
       onSalvar={(v) => {
-        const t = repos.tarefas.criar({ titulo: v.titulo.trim(), atividade_id: v.atividade.trim(), cliente_id: v.cliente || null, setor_id: setor, origem: 'pessoa', quem_conclui: 'pessoa', status: 'a_fazer', status_desde: agora(), prazo_interno: v.prazo || null, prioridade: 'normal', checklist: [], risco: false, ordem: 0 })
-        onCriada(t)
+        loja.fazerComDesfazer('kit/tarefa/criar', `Tarefa criada: ${v.titulo.trim()}`, () => repos.tarefas.criar({ titulo: v.titulo.trim(), atividade_id: v.atividade.trim(), cliente_id: v.cliente || null, setor_id: setor, origem: 'pessoa', quem_conclui: 'pessoa', status: 'a_fazer', status_desde: agora(), prazo_interno: v.prazo || null, prioridade: 'normal', checklist: [], risco: false, ordem: 0 }))
       }}
     >
       <Campo rotulo="Título" erro={f.erro('titulo')}>
@@ -252,7 +252,7 @@ function ConversaInterna() {
               <span className="font-medium">{nome(m.autor_id)}</span>
               {m.editada_em && (
                 <button type="button" className="text-muted-foreground cursor-pointer underline-offset-2 hover:underline" onClick={() => setVersoes(versoes === m.id ? null : m.id)}>
-                  editada · {m.versoes.length} {m.versoes.length === 1 ? 'versão anterior' : 'versões anteriores'}
+                  editada · {plural(m.versoes.length, 'versão anterior', 'versões anteriores')}
                 </button>
               )}
               <BotaoAcoes
@@ -310,7 +310,7 @@ function Obrigacoes() {
             <span className="min-w-0 flex-1">
               <span className={cn('block', o.cancelada_em && 'line-through')}>{o.nome}</span>
               <span className="text-muted-foreground block text-xs">
-                <span className="font-mono">{o.atividade_id}</span> · {rotuloSetorCurto[o.gera_tarefa_para_setor as SetorIntegrante] ?? o.gera_tarefa_para_setor} · dia {o.regra_prazo.dia}
+                <span className="font-mono"><SemQuebra>{o.atividade_id}</SemQuebra></span> · {rotuloSetorCurto[o.gera_tarefa_para_setor as SetorIntegrante] ?? o.gera_tarefa_para_setor} · dia {o.regra_prazo.dia}
                 {o.cancelada_motivo ? ` · cancelada: ${o.cancelada_motivo}` : ''}
               </span>
             </span>
@@ -322,7 +322,7 @@ function Obrigacoes() {
                   className="rounded-full"
                   onClick={async () => {
                     const motivo = await confirmar({ titulo: `Cancelar a obrigação ${o.nome}?`, descricao: 'As tarefas futuras deixam de nascer. O passado fica. O motivo vai para o evento.', acao: 'Cancelar obrigação', perigo: true, exigirMotivo: true })
-                    if (typeof motivo === 'string') executar(() => repos.obrigacoes.cancelar(o.id, motivo), { sucesso: 'Obrigação cancelada', desfazer: () => repos.obrigacoes.reverter(o) })
+                    if (typeof motivo === 'string') executar(() => repos.obrigacoes.cancelar(o.id, motivo), { sucesso: 'Obrigação cancelada', desfazer: 'kit/obrigacao/cancelar' })
                   }}
                 >
                   <XCircleIcon /> Cancelar
@@ -371,7 +371,7 @@ function Convites() {
                   aria-label={`Excluir convite de ${c.destino}`}
                   onClick={async () => {
                     if (!(await confirmar({ titulo: `Excluir o convite de ${c.destino}?`, descricao: 'O link do convite deixa de funcionar.', acao: 'Excluir convite', perigo: true }))) return
-                    executar(() => repos.convites.excluir(c.id), { sucesso: 'Convite excluído', desfazer: (antes) => repos.convites.reverter(antes) })
+                    executar(() => repos.convites.excluir(c.id), { sucesso: 'Convite excluído', desfazer: 'kit/convite/excluir' })
                   }}
                 >
                   <TrashIcon />

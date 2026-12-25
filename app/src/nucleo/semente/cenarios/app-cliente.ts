@@ -1,6 +1,7 @@
 import type { Documento, StatusTarefa, Tarefa } from '../../modelo/entidades'
 import type { Ajuda, ModuloDeCenario } from './comum'
 import { carimbo, dia } from './comum'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Cenários do app do cliente: a empresa de quem entra na demonstração (João
@@ -93,7 +94,7 @@ function documento(i: number, a: Ajuda): Documento {
     caminho: pasta.join('/'),
     visivel_ao_cliente: true,
     versao: 1,
-    extras: { pasta, quando: dia(-(i % 60)), por: a.texto('Fiscal (integrante)'), tamanho: `${60 + ((i * 211) % 900)} KB`, forcarVisivel: true },
+    extras: { pasta, quando: dia(-(i % 60)), por: a.texto('Fiscal (integrante)'), tamanho: tamanhoLegivel((60 + ((i * 211) % 900)) * 1024), forcarVisivel: true },
   } as unknown as Documento
 }
 
@@ -140,7 +141,7 @@ export const cenarioAppCliente: ModuloDeCenario = {
           ...modelo,
           id: `fat-app-${i}`,
           competencia: `${String(12 - (i % 12)).padStart(2, '0')}/${2026 - Math.floor(i / 12)}`,
-          situacao: ['aberta', 'paga', 'vencida', 'paga', 'cancelada'][i % 5],
+          situacao: ['a_vencer', 'paga', 'vencida', 'paga', 'cancelada'][i % 5],
           valor: modelo.valor + i,
           vencimento: dia(-30 * i),
         })),

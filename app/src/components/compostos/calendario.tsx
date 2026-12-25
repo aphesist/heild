@@ -1,10 +1,10 @@
+import { SemQuebra } from '@/lib/siglas'
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { CalendarDotsIcon, CaretLeftIcon, CaretRightIcon, WarningIcon } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { temDado, TextoLinha } from '@/components/compostos/texto-linha'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useSessao } from '@/ambiente/sessao'
-import { useConfirmar } from '@/components/kit/confirmar'
-import { SeloDemonstracao } from '@/components/kit/selo-demonstracao'
 import { Button } from '@/components/ui/button'
 import type { StatusTarefa, Tarefa } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
@@ -12,10 +12,12 @@ import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useTema } from '@/theme/ThemeProvider'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { rotuloStatus, statusFinal } from './rotulos'
+import { plural } from '@/lib/plural'
+import { useConfirmarPrazo } from './prazo-legal'
 
 /**
  * Calendário de tarefas (S04-T04; contrato C5; 03, 4.1). Dia, semana e mês
- * (no celular só dia e semana); arrastar para reprogramar o prazo interno
+ * (estreito, só dia e semana); arrastar para reprogramar o prazo interno
  * (passar do legal pede confirmação com a multa estimada); "reprogramar" sem
  * arrastar (celular e teclado); grupos ("PGDAS-D × 14"); filtros por
  * responsável, setor (cor), status e só atrasadas; feriados marcados.
@@ -33,7 +35,7 @@ export interface FiltrosCalendario {
 
 export interface CalendarioProps {
   tarefas: Tarefa[]
-  /** Visão inicial (padrão semana; no celular só dia e semana). */
+  /** Visão inicial (padrão semana; onde a semana não cabe, abre no dia). */
   visao?: VisaoCalendario
   /** Reprogramar o prazo interno (novo prazo em dd/mm). Sem ela, o calendário só mostra. */
   onReprogramar?: (tarefa: Tarefa, novoPrazo: string) => void
@@ -84,31 +86,40 @@ export function filtrarCalendario(tarefas: Tarefa[], f: FiltrosCalendario = {}) 
   )
 }
 
-/** Multa estimada ao passar do prazo legal (demonstração: o valor real vem da regra da obrigação). */
-export function multaEstimada(t: Tarefa) {
-  const base = t.setor === 'dp' ? 'R$ 402,54 por evento do eSocial em atraso, mais juros' : t.setor === 'fiscal' ? 'a partir de R$ 50,00 por declaração em atraso, mais juros sobre o tributo' : t.setor === 'contabil' ? 'multa por atraso na escrituração, proporcional ao período' : 'multa e juros conforme a obrigação'
-  return base
-}
+/** Um dia da semana em que as palavras dos cartões cabem inteiras ("Conferência", "reprogramar"). */
+const DIA_REM = 7.5
+const larguraDaSemana = (dias: number) => dias * DIA_REM + (dias - 1) * 0.5
 
-function useCelular() {
-  const [celular, setCelular] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches)
-  useEffect(() => {
-    const m = window.matchMedia('(max-width: 639px)')
-    const f = () => setCelular(m.matches)
-    m.addEventListener('change', f)
-    return () => m.removeEventListener('change', f)
+/** Largura do calendário em rem (0 antes de medir): a vista segue o espaço que ele tem, não o da janela. */
+function useLarguraRem() {
+  const no = useRef<HTMLDivElement | null>(null)
+  const [rem, setRem] = useState(0)
+  useLayoutEffect(() => {
+    const el = no.current
+    if (!el) return
+    const medir = () => setRem(el.clientWidth / (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16))
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [])
-  return celular
+  return [no, rem] as const
 }
 
 export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogramar, filtros, onAbrir, data = HOJE_DEMO, semFiltros, className }: CalendarioProps) {
   const fluxos = useFluxos()
   const { integrante } = useTema()
   const { usuario, permissoes } = useSessao()
-  const confirmar = useConfirmar()
-  const celular = useCelular()
-  const [visaoEscolhida, setVisao] = useState<VisaoCalendario>(visaoInicial)
-  const visao = celular && visaoEscolhida === 'mes' ? 'semana' : visaoEscolhida
+  const confirmarPrazo = useConfirmarPrazo()
+  const [caixa, largura] = useLarguraRem()
+  const [escolhida, setVisao] = useState<VisaoCalendario | null>(null)
+  // Estreito: sem mês, e a semana são os cinco dias úteis.
+  const estreito = largura > 0 && largura < 40
+  const diasDaSemana = estreito ? 5 : 7
+  const semanaCabe = !largura || largura >= larguraDaSemana(diasDaSemana)
+  // Sem escolha da pessoa, a semana que não cabe abre no dia; se ela pedir a semana, a semana rola de lado.
+  const pedida = escolhida ?? (visaoInicial === 'semana' && !semanaCabe ? 'dia' : visaoInicial)
+  const visao = estreito && pedida === 'mes' ? 'dia' : pedida
   const [ref, setRef] = useState(data)
   const [proprio, setProprio] = useState<FiltrosCalendario>({})
   const [grupoAberto, setGrupoAberto] = useState<string | null>(null)
@@ -125,25 +136,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
 
   const reprogramar = async (t: Tarefa, iso: string) => {
     if (!onReprogramar || isoDeDiaMes(t.prazo) === iso) return
-    const legal = t.prazoLegal ? isoDeDiaMes(t.prazoLegal) : ''
-    if (legal && iso > legal) {
-      const ok = await confirmar({
-        titulo: 'Passar do prazo legal?',
-        descricao: (
-          <span className="flex flex-col gap-2">
-            <span>
-              O prazo legal de {t.titulo} é {t.prazoLegal}; o novo prazo interno ({diaMesDeIso(iso)}) fica depois dele.
-            </span>
-            <span>
-              Multa estimada: {multaEstimada(t)}. <SeloDemonstracao fonte="estimativa" />
-            </span>
-          </span>
-        ),
-        acao: 'Reprogramar mesmo assim',
-        perigo: true,
-      })
-      if (!ok) return
-    }
+    if (!(await confirmarPrazo({ titulo: t.titulo, setor: t.setor, legal: t.prazoLegal ? isoDeDiaMes(t.prazoLegal) : null }, iso))) return
     onReprogramar(t, diaMesDeIso(iso))
     setReprogramando(null)
   }
@@ -155,7 +148,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
   }
 
   // Dias da visão.
-  const dias = visao === 'dia' ? [ref] : visao === 'semana' ? Array.from({ length: celular ? 5 : 7 }, (_, i) => somarDias(inicioDaSemana(ref), i)) : (() => {
+  const dias = visao === 'dia' ? [ref] : visao === 'semana' ? Array.from({ length: diasDaSemana }, (_, i) => somarDias(inicioDaSemana(ref), i)) : (() => {
     const primeiro = `${ref.slice(0, 8)}01`
     const inicio = inicioDaSemana(primeiro)
     return Array.from({ length: 42 }, (_, i) => somarDias(inicio, i))
@@ -181,7 +174,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
   const item = (t: Tarefa, compacto: boolean) => <ItemCalendario key={t.id} t={t} compacto={compacto} cor={integrante(t.setor).cor} nomeSetor={integrante(t.setor).nome} movel={podeMover(t)} reprogramando={reprogramando === t.id} onReprogramar={() => setReprogramando(reprogramando === t.id ? null : t.id)} onEscolherData={(iso) => void reprogramar(t, iso)} onAbrir={() => abrir(t)} />
 
   return (
-    <div className={cn('flex min-w-0 flex-col gap-2', className)}>
+    <div ref={caixa} className={cn('flex min-w-0 flex-col gap-2', className)}>
       <div className="flex flex-wrap items-center gap-1.5">
         <Button size="icon-sm" variant="ghost" aria-label="Anterior" onClick={() => mover(-1)}>
           <CaretLeftIcon />
@@ -197,7 +190,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
         </span>
         <div role="tablist" aria-label="Visão do calendário" className="bg-sunken/70 ml-auto flex rounded-full p-0.5">
           {(['dia', 'semana', 'mes'] as const)
-            .filter((v) => !celular || v !== 'mes')
+            .filter((v) => !estreito || v !== 'mes')
             .map((v) => (
               <button key={v} type="button" role="tab" aria-selected={visao === v} onClick={() => setVisao(v)} className={cn('h-7 cursor-pointer rounded-full px-2.5 text-xs', visao === v ? 'bg-background shadow-xs font-medium' : 'text-muted-foreground')}>
                 {v === 'dia' ? 'Dia' : v === 'semana' ? 'Semana' : 'Mês'}
@@ -216,7 +209,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
               </button>
             )
           })}
-          <select aria-label="Responsável" className="bg-popover h-7 rounded-md border px-1.5" value={proprio.responsavel ?? ''} onChange={(e) => setProprio({ ...proprio, responsavel: e.target.value || undefined })}>
+          <select aria-label="Responsável" className="bg-popover h-7 max-w-full truncate rounded-md border px-1.5" value={proprio.responsavel ?? ''} onChange={(e) => setProprio({ ...proprio, responsavel: e.target.value || undefined })}>
             <option value="">todos os responsáveis</option>
             {responsaveis.map((r) => (
               <option key={r} value={r}>
@@ -224,7 +217,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
               </option>
             ))}
           </select>
-          <select aria-label="Status" className="bg-popover h-7 rounded-md border px-1.5" value={proprio.status?.[0] ?? ''} onChange={(e) => setProprio({ ...proprio, status: e.target.value ? [e.target.value as StatusTarefa] : undefined })}>
+          <select aria-label="Status" className="bg-popover h-7 max-w-full truncate rounded-md border px-1.5" value={proprio.status?.[0] ?? ''} onChange={(e) => setProprio({ ...proprio, status: e.target.value ? [e.target.value as StatusTarefa] : undefined })}>
             <option value="">todos os status</option>
             {(Object.keys(rotuloStatus) as StatusTarefa[]).map((s) => (
               <option key={s} value={s}>
@@ -242,8 +235,8 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
         <AreaRolagem eixo="x">
         {visao === 'mes' ? (
           <div className="grid grid-cols-7 gap-1" role="grid" aria-label={titulo}>
-            {nomesDia.slice(1).concat('dom').map((n) => (
-              <div key={n} className="text-muted-foreground px-1 text-xs">
+            {nomesDia.slice(1).concat('dom').map((n, i) => (
+              <div key={`${i}-${n}`} className="text-muted-foreground px-1 text-xs">
                 {n}
               </div>
             ))}
@@ -254,7 +247,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
                   {lista.slice(0, 3).map((t) => item(t, true))}
                   {lista.length > 3 && (
                     <button type="button" className="text-muted-foreground hover:text-foreground cursor-pointer text-left text-xs" onClick={() => (setRef(iso), setVisao('dia'))}>
-                      + {lista.length - 3} tarefas
+                      + {plural(lista.length - 3, 'tarefa', 'tarefas')}
                     </button>
                   )}
                 </Dia>
@@ -262,7 +255,7 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
             })}
           </div>
         ) : (
-          <div className={cn('grid gap-2', visao === 'dia' ? 'grid-cols-1' : celular ? 'min-w-[540px] grid-cols-5' : 'min-w-[720px] grid-cols-7')} role="grid" aria-label={titulo}>
+          <div className={cn('grid gap-2', visao === 'dia' ? 'grid-cols-1' : diasDaSemana === 5 ? 'grid-cols-5' : 'grid-cols-7')} style={visao === 'semana' ? { minWidth: `${larguraDaSemana(diasDaSemana)}rem` } : undefined} role="grid" aria-label={titulo}>
             {dias.map((iso) => {
               const lista = doDia(iso)
               return (
@@ -272,8 +265,11 @@ export function Calendario({ tarefas, visao: visaoInicial = 'semana', onReprogra
                       <div key={`g-${g.grupo}`} className="flex flex-col gap-1">
                         <button type="button" aria-expanded={grupoAberto === `${iso}:${g.grupo}`} onClick={() => setGrupoAberto(grupoAberto === `${iso}:${g.grupo}` ? null : `${iso}:${g.grupo}`)} className="bg-raised hover:bg-raised/70 flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-xs">
                           <span className="size-2 shrink-0 rounded-full" style={{ background: integrante(g.tarefas[0].setor).cor }} aria-hidden />
-                          <span className="font-medium">{g.grupo}</span>
-                          <span className="text-muted-foreground">× {g.tarefas.length}</span>
+                          {/* Dia estreito: a quantidade desce inteira; o código não se parte. */}
+                          <span className="flex min-w-0 flex-wrap gap-x-1.5 whitespace-nowrap">
+                            <span className="font-medium">{g.grupo}</span>
+                            <span className="text-muted-foreground">× {g.tarefas.length}</span>
+                          </span>
                           {g.tarefas.some((t) => t.atrasada) && <WarningIcon className="text-destructive ml-auto size-3" aria-label="com atrasadas" />}
                         </button>
                         {grupoAberto === `${iso}:${g.grupo}` && <div className="flex flex-col gap-1 pl-2">{g.tarefas.map((t) => item(t, true))}</div>}
@@ -323,10 +319,16 @@ function ItemCalendario({ t, compacto, cor, nomeSetor, movel, reprogramando, onR
       <button type="button" {...attributes} {...listeners} onClick={onAbrir} aria-roledescription={movel ? 'tarefa arrastável' : undefined} className={cn('flex min-w-0 cursor-pointer flex-col gap-0.5 text-left', movel && 'touch-none')}>
         <span className="text-muted-foreground flex items-center gap-1.5">
           <span className="size-2 shrink-0 rounded-full" style={{ background: cor }} aria-hidden />
-          <span className="truncate">{compacto ? t.titulo : `${nomeSetor} · ${t.cliente}`}</span>
+          {compacto ? (
+            <TextoLinha>{t.titulo}</TextoLinha>
+          ) : (
+            <TextoLinha>
+              {nomeSetor} · {t.cliente}
+            </TextoLinha>
+          )}
           {t.atrasada && <WarningIcon className="text-destructive ml-auto size-3 shrink-0" aria-label="atrasada" />}
         </span>
-        {!compacto && <span className="text-foreground line-clamp-2 font-medium">{t.titulo}</span>}
+        {!compacto && <span title={t.titulo} className={cn('text-foreground font-medium text-ellipsis [overflow-wrap:normal]', temDado(t.titulo) ? 'text-pretty' : 'line-clamp-2')}><SemQuebra>{t.titulo}</SemQuebra></span>}
         {!compacto && t.prazoLegal && t.prazoLegal !== t.prazo && <span className="text-muted-foreground text-xs">prazo legal {t.prazoLegal}</span>}
         {!compacto && t.status !== 'a_fazer' && <span className="text-muted-foreground text-xs">{rotuloStatus[t.status]}</span>}
       </button>

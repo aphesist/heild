@@ -5,7 +5,7 @@ import { useSessao } from '@/ambiente/sessao'
 import { BotaoAcoes, Carregando, EstadoErro, EstadoVazio, SeloDemonstracao, SePode, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoNumero, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import type { BpoConta } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
@@ -19,6 +19,7 @@ import { useAcoesErp } from '../FichaEmpresa'
 import { usePedirBpo } from '../integrantes'
 import { noDiaDaDemo, proximoExtrato, useExtratoCompleto } from './dados'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
+import { comArtigo, comMilhar, type Legenda, legendaDe, plural, semPlural } from '@/lib/plural'
 
 /**
  * S08b · As seções das Rotinas com uma empresa escolhida: contas a pagar
@@ -41,12 +42,12 @@ function EstadoServico({ estado, onTentar }: { estado: { carregando?: string; er
 
 /* ---------- Contas a pagar: captura do ERP e conferência ---------- */
 
-const grupos: { rotulo: string; etapas: BpoConta['etapa'][] }[] = [
-  { rotulo: 'para conferir', etapas: ['capturada'] },
-  { rotulo: 'conferidas, para o lote', etapas: ['conferida', 'em_lote'] },
-  { rotulo: 'com o cliente', etapas: ['aguardando_cliente'] },
-  { rotulo: 'aprovadas e liberadas', etapas: ['aprovada', 'liberada'] },
-  { rotulo: 'pagas (baixa no extrato)', etapas: ['paga'] },
+const grupos: { legenda: Legenda; etapas: BpoConta['etapa'][] }[] = [
+  { legenda: semPlural('para conferir'), etapas: ['capturada'] },
+  { legenda: ['conferida, para o lote', 'conferidas, para o lote'], etapas: ['conferida', 'em_lote'] },
+  { legenda: semPlural('com o cliente'), etapas: ['aguardando_cliente'] },
+  { legenda: ['aprovada e liberada', 'aprovadas e liberadas'], etapas: ['aprovada', 'liberada'] },
+  { legenda: ['paga (baixa no extrato)', 'pagas (baixa no extrato)'], etapas: ['paga'] },
 ]
 
 export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir }) {
@@ -99,8 +100,8 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
           {grupos.map((g, i) => {
             const n = contas.filter((c) => g.etapas.includes(c.etapa)).length
             return (
-              <button key={g.rotulo} type="button" aria-pressed={grupo === i} onClick={() => setGrupo(grupo === i ? null : i)} className={cn('bg-sunken/60 flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs', grupo === i && 'bg-foreground text-background')}>
-                <span className="tabular-nums">{n}</span> {g.rotulo}
+              <button key={i} type="button" aria-pressed={grupo === i} onClick={() => setGrupo(grupo === i ? null : i)} className={cn('bg-sunken/60 flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs', grupo === i && 'bg-foreground text-background')}>
+                <span className="tabular-nums">{comMilhar(n)}</span> {legendaDe(n, g.legenda)}
               </button>
             )
           })}
@@ -157,10 +158,10 @@ export function SecaoPagar({ e, onEscolher }: { e: EmpresaVista; onEscolher: Ir 
 function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => void }) {
   const executar = useAcao()
   const { usuario } = useSessao()
-  const [r, setR] = useState({ fornecedor: '', valor: '', vencimento: '', categoria: 'Fornecedor eventual' })
+  const [r, setR] = useState({ fornecedor: '', valor: null as number | null, vencimento: '', categoria: 'Fornecedor eventual' })
   const [tentou, setTentou] = useState(false)
   const conhecido = e.fornecedores.some((f) => f.nome.toLowerCase() === r.fornecedor.trim().toLowerCase())
-  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !(Number(r.valor) > 0) ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
+  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !r.valor ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
   return (
     <GavetaFormulario
       aberta
@@ -170,10 +171,11 @@ function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => voi
       acao="Lançar"
       onAcao={() => {
         setTentou(true)
-        if (erro) return
+        const { valor } = r
+        if (erro || !valor) return
         const ok = executar(() => {
           if (!conhecido) repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: r.fornecedor.trim(), risco: 'novo', banco: 'a confirmar por segundo canal' })
-          return repos.bpo.contas.capturar({ cliente_id: e.clienteId, contraparte: r.fornecedor.trim(), categoria: r.categoria, valor: Number(r.valor), vencimento: r.vencimento, origem: 'lançada à mão', lancar_no_erp: e.erp.modo === 'E2', alerta: conhecido ? null : 'fornecedor novo: confirmar os dados bancários por segundo canal antes do lote' })
+          return repos.bpo.contas.capturar({ cliente_id: e.clienteId, contraparte: r.fornecedor.trim(), categoria: r.categoria, valor, vencimento: r.vencimento, origem: 'lançada à mão', lancar_no_erp: e.erp.modo === 'E2', alerta: conhecido ? null : 'fornecedor novo: confirmar os dados bancários por segundo canal antes do lote' })
         }, { sucesso: 'Conta lançada: outra pessoa confere em Aprovações' })
         if (ok) onFechar()
       }}
@@ -182,7 +184,7 @@ function GavetaNovaConta({ e, onFechar }: { e: EmpresaVista; onFechar: () => voi
         {(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}
       </Campo>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)" erro={tentou && !(Number(r.valor) > 0) ? 'Maior que zero.' : undefined}>{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)" erro={tentou && !r.valor ? 'Maior que zero.' : undefined}>{(id) => <CampoNumero id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento" erro={tentou && !r.vencimento ? 'Obrigatório.' : undefined}>{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria">{(id) => <CampoTexto id={id} valor={r.categoria} onMudar={(v) => setR((x) => ({ ...x, categoria: v }))} />}</Campo>
@@ -231,9 +233,9 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                 onClick={() =>
                   pedir({
                     integrante: 'i-bpo-receber',
-                    titulo: `Lembrete aos ${atrasadas.length} atrasados de ${e.nome}`,
+                    titulo: `Lembrete ${comArtigo(atrasadas.length, ['ao', 'aos'], ['atrasado', 'atrasados'])} de ${e.nome}`,
                     cliente: e.nome,
-                    inicio: `Vou preparar um lembrete amigável aos ${atrasadas.length} clientes em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
+                    inicio: `Vou preparar um lembrete amigável ${comArtigo(atrasadas.length, ['ao', 'aos'], ['cliente', 'clientes'])} em atraso de ${e.nome}. O Atendimento envia; cobrança firme é de uma pessoa.`,
                     etapas: ['Lendo os vencidos no ERP', 'Escrevendo o lembrete no tom da empresa', 'Passando ao Atendimento'],
                     fim: { texto: `Lembretes prontos e enviados pelo Atendimento (régua amigável). Ninguém recebeu cobrança firme.`, aviso: `Contas a Receber preparou lembretes de ${e.nome}` },
                     efeito: { tipo: 'cobrar', clienteId: e.clienteId },
@@ -249,9 +251,9 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
         Contas a receber e cobrança
       </TituloBloco>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Numero valor={brl(abertas.reduce((s, c) => s + c.valor, 0))} rotulo="a receber" detalhe={`${abertas.length} título${abertas.length === 1 ? '' : 's'}`} />
-        <Numero valor={brl(atrasadas.reduce((s, c) => s + c.valor, 0))} rotulo="em atraso" detalhe={`${atrasadas.length} título${atrasadas.length === 1 ? '' : 's'}`} />
-        <Numero valor={brl(recebidas.reduce((s, c) => s + c.valor, 0))} rotulo="recebido no mês" detalhe="baixa no extrato" />
+        <Numero valor={brl(abertas.reduce((s, c) => s + c.valor, 0), false)} rotulo="a receber" detalhe={plural(abertas.length, 'título', 'títulos')} />
+        <Numero valor={brl(atrasadas.reduce((s, c) => s + c.valor, 0), false)} rotulo="em atraso" detalhe={plural(atrasadas.length, 'título', 'títulos')} />
+        <Numero valor={brl(recebidas.reduce((s, c) => s + c.valor, 0), false)} rotulo="recebido no mês" detalhe="baixa no extrato" />
       </div>
       {lista.length === 0 ? (
         <EstadoVazio compacto titulo="Nenhum título a receber" descricao={`Os títulos vêm do ${e.erp.provedor} na sincronização.`} />
@@ -266,7 +268,7 @@ export function SecaoReceber({ e, onEscolher }: { e: EmpresaVista; onEscolher: I
                     <span className="block">{c.contraparte}</span>
                     <span className="text-muted-foreground block text-xs">
                       {c.categoria} · vence {dataCurta(c.vencimento)}
-                      {c.etapa === 'atrasada' && ` · ${-diasAte(c.vencimento)} dias de atraso`}
+                      {c.etapa === 'atrasada' && ` · ${plural(-diasAte(c.vencimento), 'dia', 'dias')} de atraso`}
                     </span>
                     {c.alerta && <span className="text-muted-foreground block text-xs">{c.alerta}</span>}
                     {t && <span className="text-success-text block text-xs">o extrato tem {t.descricao} ({brl(t.valor)}): pode ser este</span>}
@@ -320,7 +322,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
       const n = conciliacaoOperacao.importarExtrato(e.clienteId, proximoExtrato(e, tTrans), 'Open Finance (demonstração)')
       for (const b of e.bancos.filter((x) => x.via === 'open_finance' || x.via === 'api_banco')) repos.bpo.bancos.atualizar(b.id, { saldo_em: agoraBpo() }, { ferramenta: 'extrato.buscar', texto: `Saldo de ${b.nome} relido` })
       setEstado({ demo: r.fonte })
-      loja.toast(n ? `${n} lançamento${n > 1 ? 's' : ''} novo${n > 1 ? 's' : ''} no extrato de ${e.nome}` : `Extrato de ${e.nome} em dia: nada novo desde a última leitura`)
+      loja.toast(n ? `${plural(n, 'lançamento novo', 'lançamentos novos')} no extrato de ${e.nome}` : `Extrato de ${e.nome} em dia: nada novo desde a última leitura`)
     } catch (err) {
       setEstado({ erro: err instanceof ErroServico ? err.message : 'O banco não respondeu.' })
     }
@@ -384,7 +386,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                     cliente: e.nome,
                     inicio: 'Vou casar o extrato com o espelho do ERP pelas regras aprovadas; o que não casar fica para você conferir.',
                     etapas: ['Lendo o extrato do dia', 'Casando por regra aprovada (Pix por valor e CNPJ, crédito do provedor)', 'Separando o que precisa de conferência'],
-                    fim: { texto: `Conciliei ${seguras.length} lançamento${seguras.length > 1 ? 's' : ''} por regra em ${e.nome}. O resto ficou para conferir.`, aviso: `Conciliação de ${e.nome} feita` },
+                    fim: { texto: `Conciliei ${plural(seguras.length, 'lançamento', 'lançamentos')} por regra em ${e.nome}. O resto ficou para conferir.`, aviso: `Conciliação de ${e.nome} feita` },
                     efeito: { tipo: 'conciliar', clienteId: e.clienteId },
                   })
                 }
@@ -427,7 +429,7 @@ export function SecaoConciliacao({ e }: { e: EmpresaVista }) {
                       <span className="min-w-24 shrink-0 whitespace-nowrap text-right tabular-nums">{brl(t.valor, true)}</span>
                       {b !== 'manual_feita' && (
                         <SePode ferramenta="conciliacao.confirmar" alvo={{ cliente_id: e.clienteId }}>
-                          <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
+                          <Button size="icon-sm" variant="ghost" className="rounded-full" data-desfazer="botao/bpo/conciliacao" aria-label={`Desfazer a conciliação de ${t.descricao}`} title="Desfazer" onClick={() => executar(() => conciliacaoOperacao.desfazer(t.id), { sucesso: 'Conciliação desfeita: voltou para conferir' })}>
                             <ArrowCounterClockwiseIcon />
                           </Button>
                         </SePode>

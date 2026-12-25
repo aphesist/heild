@@ -87,14 +87,14 @@ export function BarraLote({ selecao, acoes, nome = ['item', 'itens'] }: { seleca
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-          className="bg-foreground text-background shadow-lg sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-full p-1 pl-4 text-sm"
+          className="bg-foreground text-background shadow-lg sticky bottom-3 z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-2xl p-1 pl-4 text-sm"
         >
           <span className="pr-2 font-medium tabular-nums">
             {selecao.quantos} {selecao.quantos === 1 ? nome[0] : nome[1]}
           </span>
-          {acoes.map((a) => (
+          {acoes.map((a, i) => (
             <Button
-              key={a.rotulo}
+              key={`${i}-${a.rotulo}`}
               size="sm"
               variant="ghost"
               title={a.motivo}

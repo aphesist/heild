@@ -26,6 +26,7 @@ import { useMeusIntegrantes } from './contadores-s01'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
+import { comArtigo, concorda, plural } from '@/lib/plural'
 import { OQueClienteRecebe } from '@/components/compostos/ao-cliente'
 import { aoClienteDoCartao } from '@/telas/crm/numero-unico/motor'
 import { usePerguntas } from '@/telas/crm/numero-unico/usePerguntas'
@@ -191,10 +192,10 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
   }
   const aprovarLote = async (setor: SetorIntegrante, lista: ItemAprovacao[]) => {
-    const ok = await confirmar({ titulo: `Aprovar os ${lista.length} cartões do ${rotuloSetorCurto[setor]}?`, descricao: <ResumoDoLote itens={lista} />, acao: `Aprovar os ${lista.length}` })
+    const ok = await confirmar({ titulo: `Aprovar ${comArtigo(lista.length, ['o', 'os'], ['cartão', 'cartões'])} do ${rotuloSetorCurto[setor]}?`, descricao: <ResumoDoLote itens={lista} />, acao: lista.length === 1 ? 'Aprovar' : `Aprovar os ${lista.length}` })
     if (!ok) return
     lista.forEach((i) => onDecidir(i, i.corrigido ? 'editar_e_aprovar' : 'aprovar'))
-    setUltima(`${lista.length} cartões do ${rotuloSetorCurto[setor]} aprovados.`)
+    setUltima(`${plural(lista.length, 'cartão', 'cartões')} do ${rotuloSetorCurto[setor]} ${concorda(lista.length, 'aprovado', 'aprovados')}.`)
   }
 
   if (carregando) return <Carregando linhas={3} rotulo="Lendo os cartões" className={cn('p-4', className)} />
@@ -204,17 +205,17 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
     <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
       <div className={cn('flex flex-col gap-2 border-b px-4 py-3', !itens.length && 'hidden')}>
         <p className="text-sm">
-          {visiveis.length === 0 ? 'Nada esperando você' : `${visiveis.length} ${visiveis.length === 1 ? 'cartão espera' : 'cartões esperam'} você`}, de{' '}
+          {visiveis.length === 0 ? 'Nada esperando você' : `${plural(visiveis.length, 'cartão espera', 'cartões esperam')} você`}, de{' '}
           <ValorEditavel rotulo="Cliente" valor={filtro.cliente ?? 'todos'} config={{ tipo: 'entidade', buscar: 'Buscar cliente', opcoes: opcoesCliente, outra: false }} desfazer={false} onMudar={(v) => onFiltro({ ...filtro, cartao: undefined, cliente: v === 'todos' ? undefined : String(v) })} />
           .
         </p>
         {setores.length > 1 && (
           <AreaRolagem eixo="x" role="radiogroup" aria-label="Setor" className="-mx-4 flex gap-1.5 px-4 [scrollbar-width:none]">
-            {([null, ...setores] as (SetorIntegrante | null)[]).map((s) => {
+            {([null, ...setores] as (SetorIntegrante | null)[]).map((s, k) => {
               const n = s ? doCliente.filter((i) => i.setor === s).length : doCliente.length
               const ativo = setorAtivo === s
               return (
-                <button key={s ?? 'todos'} type="button" role="radio" aria-checked={ativo} onClick={() => onFiltro({ ...filtro, cartao: undefined, setor: s ?? undefined })} className={cn('shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors', ativo ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised')}>
+                <button key={`${k}-${s ?? 'todos'}`} type="button" role="radio" aria-checked={ativo} onClick={() => onFiltro({ ...filtro, cartao: undefined, setor: s ?? undefined })} className={cn('shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors', ativo ? 'bg-foreground text-background' : 'bg-sunken hover:bg-raised')}>
                   {s ? rotuloSetorCurto[s] : 'Todos'} <span className="tabular-nums opacity-70">{n}</span>
                 </button>
               )
@@ -233,7 +234,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
           {ultima}
         </p>
       </div>
-      <AreaRolagem className="flex flex-1 flex-col gap-5 p-4">
+      <AreaRolagem className="pe-aviso flex flex-1 flex-col gap-5 p-4">
         {itens.length === 0 ? (
           <EstadoVazio icone={ShieldCheckIcon} titulo="Nada esperando você" descricao="Quando um integrante preparar algo que precisa da sua aprovação, aparece aqui, de qualquer tela." />
         ) : grupos.length === 0 ? (
@@ -243,7 +244,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
             titulo={`Nada de ${filtro.cliente ? (nomeCliente(filtro.cliente) ?? 'este cliente') : 'este setor'} esperando você`}
             acao={
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => onFiltro({})}>
-                Ver todos os {itens.length}
+                Ver todos ({itens.length})
               </Button>
             }
           />
@@ -351,7 +352,7 @@ export function CentralAprovacoes() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative shrink-0 rounded-full"
+          className={cn('relative shrink-0 rounded-full', itens.length > 99 && 'mr-4')}
           aria-label={`Aprovações (${itens.length} esperando você)`}
           onClick={() => {
             setFiltro({})
@@ -359,7 +360,7 @@ export function CentralAprovacoes() {
           }}
         >
           <ShieldCheckIcon weight="duotone" className="size-5" />
-          <Contador valor={itens.length} className="absolute top-1 right-1" />
+          <Contador valor={itens.length} className="absolute top-0 left-[58%]" />
         </Button>
       </Tooltip>
       <Sheet open={aberto} onOpenChange={setAberto}>

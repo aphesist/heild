@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellIcon, BuildingsIcon, CaretRightIcon, CertificateIcon, CheckCircleIcon, DeviceMobileIcon, FingerprintIcon, KeyIcon, ReceiptIcon, ScrollIcon, ShieldCheckIcon, SignOutIcon, UsersIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
@@ -14,6 +15,8 @@ import { useAbrirPedido } from './pedidos'
 import { FolhaRecibo, usePendencias } from './pendencias'
 import { AreaTexto, Bloco, Campo, Escolha, Faixa, Folha, Linha, Selo, TituloTela, emDias } from './pecas'
 import { registrarPush, validarCertificado } from './simulados'
+import { concorda } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S10-T09 · Empresa (06, 3.9; 2.5; 6; 12.4; 10). Tudo só leitura: mudar dado
@@ -49,7 +52,7 @@ export function Empresa({ ctx }: { ctx: Ctx }) {
       <RevisaoAnual ctx={ctx} />
       {visiveis.map((s) => (
         <button key={s.id} type="button" onClick={() => ctx.ir('empresa', s.id)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm">
-          <s.icone className="size-5" /> <span className="flex-1">{s.titulo}</span>
+          <s.icone className="size-5" /> <span className="flex-1"><SemQuebra>{s.titulo}</SemQuebra></span>
           <CaretRightIcon className="text-muted-foreground size-4" />
         </button>
       ))}
@@ -71,7 +74,7 @@ function Dados({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
     ['Razão social', cliente?.nome ?? ctx.clienteNome],
     ['CNPJ / CPF', cliente?.documento ?? '—'],
     ['Regime', cliente?.regime ?? '—'],
-    ['Situação', cliente?.situacao === 'implantacao' ? 'em implantação' : cliente?.situacao === 'saida' ? 'em saída' : 'ativa'],
+    ['Situação', cliente?.situacao === 'implantacao' ? 'em implantação' : cliente?.situacao === 'saida' ? 'em saída' : cliente?.situacao === 'encerrado' ? 'encerrada' : cliente?.situacao === 'proposta' ? 'em proposta' : 'ativa'],
     ['UF', perfil?.uf ?? '—'],
     ['Serviços contratados', (perfil?.servicos_contratados ?? ['contabil']).map((x) => (x === 'contabil' ? 'contabilidade' : x === 'bpo' ? 'BPO financeiro' : x)).join(', ')],
     ['Perfil vigente desde', perfil?.vigente_de?.split('-').reverse().join('/') ?? '—'],
@@ -116,7 +119,7 @@ function Dados({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                 ctx.ir('pedidos', id)
               }}
             >
-              Abrir pedido (SOC-002)
+              <SemQuebra>Abrir pedido (SOC-002)</SemQuebra>
             </Button>
           }
         >
@@ -153,10 +156,10 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
     <div className="flex flex-col gap-4">
       <TituloTela voltar={voltar}>Pessoas e papéis</TituloTela>
       <Bloco titulo="Quem tem contato com o escritório">
-        {contatos.map((c) => {
+        {contatos.map((c, i) => {
           const s = extras.saidas[c.nome]
           return (
-            <div key={c.nome} className="flex items-center gap-2 text-sm">
+            <div key={`${i}-${c.nome}`} className="flex items-center gap-2 text-sm">
               <span className="min-w-0 flex-1">
                 <span className="block">
                   {c.nome}
@@ -165,7 +168,7 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                 <span className="text-muted-foreground block text-xs">
                   {c.papel}
                   {c.app ? ' · usa o app' : ' · sem app'}
-                  {c.alcadaPagamento ? ` · aprova pagamentos até ${c.alcadaPagamento.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })}` : ''}
+                  {c.alcadaPagamento ? ` · aprova pagamentos até ${dinheiro(c.alcadaPagamento)}` : ''}
                 </span>
               </span>
               {s ? <Selo tom="atencao">saída avisada</Selo> : ctx.ehSocio && c.nome !== ctx.contato.nome && !ctx.leitura ? (
@@ -188,7 +191,7 @@ function Pessoas({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
                   {c.nome} <span className="text-muted-foreground text-xs">· {c.papel}</span>
                 </span>
                 <span className="text-muted-foreground block text-xs">
-                  {c.situacao === 'expirado' ? `venceu em ${c.expiraEm}` : `vale até ${c.expiraEm}`} · {c.canal === 'whatsapp' ? 'WhatsApp' : 'e-mail'}
+                  {c.situacao === 'expirado' ? `venceu em ${c.expiraEm}` : `vale até ${c.expiraEm}`} · {c.canal === 'whatsapp' ? 'WhatsApp' : <SemQuebra>{'e-mail'}</SemQuebra>}
                   {c.reenvios ? ` · reenviado ${c.reenvios}×` : ''}
                 </span>
               </span>
@@ -259,8 +262,8 @@ function RevisaoAnual({ ctx }: { ctx: Ctx }) {
   return (
     <Bloco titulo="Revisão anual de acessos" acao={<Selo tom="atencao">1 minuto</Selo>}>
       <p className="text-sm">Estas pessoas ainda trabalham com vocês?</p>
-      {contatos.map((c) => (
-        <div key={c.nome} className="flex items-center gap-2 text-sm">
+      {contatos.map((c, i) => (
+        <div key={`${i}-${c.nome}`} className="flex items-center gap-2 text-sm">
           <span className="min-w-0 flex-1">
             {c.nome} <span className="text-muted-foreground text-xs">· {c.papel}</span>
           </span>
@@ -283,7 +286,7 @@ function RevisaoAnual({ ctx }: { ctx: Ctx }) {
             novasSaidas[n] = { em: agoraTexto(), tarefaId: id }
           }
           setExtras((e) => ({ ...e, revisao: { em: agoraTexto(), respostas }, saidas: { ...e.saidas, ...novasSaidas } }))
-          loja.registrar(ator(ctx), `Respondeu a revisão anual de acessos: ${saidas.length ? `${saidas.join(', ')} saíram` : 'todos continuam'} · ${ctx.clienteNome}`)
+          loja.registrar(ator(ctx), `Respondeu a revisão anual de acessos: ${saidas.length ? `${saidas.join(', ')} ${concorda(saidas.length, 'saiu', 'saíram')}` : 'todos continuam'} · ${ctx.clienteNome}`)
           ctx.avisarApp(saidas.length ? 'Obrigado. O escritório revoga os acessos de quem saiu.' : 'Obrigado. Tudo certo com os acessos.')
         }}
       >
@@ -466,7 +469,7 @@ function FolhaEnvioCertificado({ ctx, onFechar, onOk }: { ctx: Ctx; onFechar: ()
       {passo === 'pronto' && res && (
         <>
           <p className="flex items-center gap-2 text-sm">
-            <CheckCircleIcon className="text-success size-4" weight="fill" /> Validado: a senha abre o arquivo, o CNPJ confere e vale até {res.validade}. Cadeia ICP-Brasil ok.
+            <CheckCircleIcon className="text-success size-4" weight="fill" /> <SemQuebra>Validado: a senha abre o arquivo, o CNPJ confere e vale até {res.validade}. Cadeia ICP-Brasil ok.</SemQuebra>
           </p>
           <SeloDemonstracao fonte={res.fonte} />
           <Button variant="outline" className="rounded-full" onClick={onFechar}>
@@ -488,9 +491,9 @@ function Procuracoes({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
     <div className="flex flex-col gap-4">
       <TituloTela voltar={voltar}>Procurações</TituloTela>
       <p className="text-muted-foreground text-xs">O que o escritório pode fazer por você em cada órgão, com a validade. Serve também para revogar tudo se um dia vocês saírem.</p>
-      {lista.map((p) => (
+      {lista.map((p, i) => (
         <Bloco
-          key={p.orgao}
+          key={`${i}-${p.orgao}`}
           titulo={p.orgao}
           acao={<Selo tom={p.situacao === 'ativa' ? 'ok' : p.situacao === 'vence_em_breve' ? 'atencao' : p.situacao === 'vencida' ? 'erro' : 'neutro'}>{p.situacao === 'vence_em_breve' ? 'vence em breve' : p.situacao}</Selo>}
         >
@@ -518,7 +521,7 @@ function Procuracoes({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
         <Folha titulo={passos} onFechar={() => setPassos(null)}>
           <ol className="flex flex-col gap-2 text-sm">
             {def.passos?.map((x, i) => (
-              <li key={x} className="flex gap-2">
+              <li key={`${i}-${x}`} className="flex gap-2">
                 <span className="bg-sunken flex size-6 shrink-0 items-center justify-center rounded-full text-xs">{i + 1}</span>
                 {x}
               </li>
@@ -649,8 +652,8 @@ function Acessos({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
         />
       </Bloco>
       <Bloco titulo="Histórico de entradas">
-        {historicoEntradas.map((h) => (
-          <Linha key={h.quando} titulo={`${h.quando} · ${h.aparelho}`} apoio={`${h.local} · ${h.forma}`} />
+        {historicoEntradas.map((h, i) => (
+          <Linha key={`${i}-${h.quando}`} titulo={`${h.quando} · ${h.aparelho}`} apoio={`${h.local} · ${h.forma}`} />
         ))}
       </Bloco>
       {ctx.areas.includes('societario') && (
@@ -662,8 +665,8 @@ function Acessos({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
           ].map(([q, s, por]) => (
             <Linha key={q} titulo={`${q} · ${s}`} apoio={por === 'escritório' ? 'pelo escritório' : 'automático'} />
           ))}
-          {acessosLinks.map((a) => (
-            <Linha key={a.quando + a.nome} titulo={`${a.quando} · link de ${a.nome}`} apoio={`aberto por ${a.para} · IP ${a.ip}`} />
+          {acessosLinks.map((a, i) => (
+            <Linha key={`${i}-${a.quando + a.nome}`} titulo={`${a.quando} · link de ${a.nome}`} apoio={`aberto por ${a.para} · IP ${a.ip}`} />
           ))}
         </Bloco>
       )}
@@ -725,14 +728,14 @@ function PreferenciasAviso({ ctx, voltar }: { ctx: Ctx; voltar: () => void }) {
             {ligando ? 'Ligando…' : 'Permitir avisos neste aparelho'}
           </Button>
         ) : (
-          <p className="text-muted-foreground text-xs">Sem o app instalado ou sem permissão, os avisos vão pelo WhatsApp (com o seu aceite) e, por último, pelo e-mail.</p>
+          <p className="text-muted-foreground text-xs"><SemQuebra>Sem o app instalado ou sem permissão, os avisos vão pelo WhatsApp (com o seu aceite) e, por último, pelo e-mail.</SemQuebra></p>
         )}
       </Bloco>
       <Bloco titulo="Por onde chega cada aviso">
         <div className="grid grid-cols-[1fr_repeat(3,auto)] items-center gap-x-2 gap-y-1.5 text-sm">
           <span />
-          {canais.map(([, r]) => (
-            <span key={r} className="text-muted-foreground text-center text-xs">
+          {canais.map(([, r], i) => (
+            <span key={`${i}-${r}`} className="text-muted-foreground text-center text-xs">
               {r}
             </span>
           ))}

@@ -1,3 +1,4 @@
+import { SITUACAO_NA_TELA } from '@/lib/carteira'
 import type { AvisoSistema, Trabalho } from '@/ambiente/loja'
 import type { FichaCliente } from '@/ambiente/clientes'
 import type { Documento as DocumentoTela } from '@/dados/arquivos'
@@ -24,6 +25,8 @@ import type {
   Usuario,
   VinculoSetor,
 } from '../modelo/entidades'
+import { lerNumero } from '@/lib/numeros'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Tradução entre as entidades do banco e os formatos de tela que as telas do
@@ -59,7 +62,7 @@ export interface Consulta {
 
 const regimeModelo: Record<ClienteTela['regime'], Regime> = { 'Simples Nacional': 'simples', 'Lucro Presumido': 'presumido', 'Lucro Real': 'real', MEI: 'mei', 'Pessoa física': 'pf' }
 const regimeTela = Object.fromEntries(Object.entries(regimeModelo).map(([k, v]) => [v, k])) as Record<Regime, ClienteTela['regime']>
-const cicloModelo = { ativo: 'ativo', implantacao: 'em_implantacao', saida: 'em_saida' } as const
+const cicloModelo = { proposta: 'proposta', ativo: 'ativo', implantacao: 'em_implantacao', saida: 'em_saida', encerrado: 'encerrado' } as const
 
 export function clienteParaModelo(c: ClienteTela, ficha?: FichaCliente): SemRegistro<Cliente> {
   return {
@@ -77,7 +80,7 @@ export function clienteParaModelo(c: ClienteTela, ficha?: FichaCliente): SemRegi
 }
 
 export function clienteParaTela(c: Cliente): ClienteTela {
-  const situacao = c.estado_ciclo === 'em_implantacao' ? 'implantacao' : c.estado_ciclo === 'em_saida' ? 'saida' : 'ativo'
+  const situacao = SITUACAO_NA_TELA[c.estado_ciclo] ?? 'ativo'
   return { id: c.id, codigo: c.codigo, nome: c.nome, documento: c.documento, regime: regimeTela[c.regime] ?? 'Simples Nacional', situacao, ...(c.extras?.servicos_definidos ? { servicos: c.servicos_contratados as ('contabil' | 'bpo')[] } : {}) }
 }
 
@@ -212,10 +215,10 @@ export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCr
 
 const mimes: Record<string, string> = { pdf: 'application/pdf', xml: 'application/xml', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', png: 'image/png', zip: 'application/zip', ofx: 'application/x-ofx', txt: 'text/plain' }
 const bytes = (t: string) => {
-  const m = t.replace(',', '.').match(/([\d.]+)\s*(KB|MB|GB|B)/i)
+  const m = t.match(/([\d.,]+)\s*(KB|MB|GB|B)/i)
   if (!m) return 0
   const f = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }[m[2].toUpperCase() as 'B']
-  return Math.round(parseFloat(m[1]) * f)
+  return Math.round((lerNumero(m[1]) || 0) * f)
 }
 
 export function documentoParaModelo(d: DocumentoTela, visivel: boolean): SemRegistro<Documento> {
@@ -250,7 +253,7 @@ export function documentoParaTela(d: Documento): DocumentoTela {
     competencia: d.competencia,
     origem: d.origem as DocumentoTela['origem'],
     conector: d.backend_id,
-    tamanho: String(e.tamanho ?? `${Math.max(1, Math.round(d.tamanho_bytes / 1024))} KB`),
+    tamanho: String(e.tamanho ?? tamanhoLegivel(Math.max(1024, d.tamanho_bytes))),
     quando: String(e.quando ?? ''),
     por: String(e.por ?? ''),
     versao: d.versao,

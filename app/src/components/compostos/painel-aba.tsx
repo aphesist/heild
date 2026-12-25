@@ -1,3 +1,5 @@
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { doContabil } from '@/lib/carteira'
 import { VazioWidget } from '@/components/widgets/widget'
 import { createContext, useContext, useState } from 'react'
 import { integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
@@ -17,8 +19,11 @@ import type { Integrante } from '@/dados/tipos'
 import { useAparencia } from '@/hooks/useAparencia'
 import { HistoricoPerfil } from '@/telas/painel/anatomia'
 import { DocumentosDaAba } from '@/telas/painel/documentos-aba'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn, textoDoNo } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import { comArtigo, plural, faltam } from '@/lib/plural'
+import { confianca, dinheiro, porcento } from '@/lib/numeros'
 
 /** Cliente e setor da aba aberta: os botões dos widgets agem sobre eles. */
 export const AbaCtx = createContext<{ cliente?: string; setor: SetorIntegrante; clienteId?: string; somenteLeitura?: boolean }>({ setor: 'fiscal' })
@@ -71,8 +76,8 @@ export function CabecalhoAba({
           <p className="text-muted-foreground text-sm">{cliente ?? 'Carteira · todos os clientes'}</p>
           {cliente ? (
             <dl className="mt-3 flex flex-wrap gap-2">
-              {perfil.map((c) => (
-                <div key={c.rotulo} className={cn('bg-surface shadow-contorno rounded-md px-3 py-2', c.alerta && 'ring-warning/50 ring-1')}>
+              {perfil.map((c, i) => (
+                <div key={`${i}-${c.rotulo}`} className={cn('bg-surface shadow-contorno rounded-md px-3 py-2', c.alerta && 'ring-warning/50 ring-1')}>
                   <dt className="text-muted-foreground text-xs">{c.rotulo}</dt>
                   <dd className="flex items-center gap-1 text-sm font-medium">
                     {c.alerta && <WarningIcon weight="fill" className="text-warning size-3.5" aria-label="atenção" />}
@@ -98,7 +103,7 @@ export function CabecalhoAba({
             <Orb cor={t.cor} corOlhos={t.corOlhos} estado={integrante.estado} tamanho={40} animado modo="wander" cutucavel={false} />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium">{t.nome}</div>
-              <p className="text-muted-foreground line-clamp-2 text-xs">{statusIntegrante}</p>
+              <p className="text-muted-foreground line-clamp-4 text-xs text-pretty">{semQuebrarCodigo(statusIntegrante)}</p>
             </div>
             <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={onFalar}>
               Falar
@@ -128,10 +133,11 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
   const itens = todos.filter((p) => !recebidas.includes(p.id))
   const cobrar = (p: PendenciaSetor) => (p.cliente ?? ctx.cliente) && fluxos.cobrar({ cliente: (p.cliente ?? ctx.cliente)!, setor: ctx.setor, texto: '', assunto: p.item.toLowerCase(), tarefa: p.id.startsWith('t') ? p.id : undefined })
   const receber = (p: PendenciaSetor) => {
-    setRecebidas((xs) => [...xs, p.id])
-    if (p.id.startsWith('t')) loja.atualizarTarefa(p.id, { status: 'em_andamento' })
-    loja.registrar(usuario.nome, `Marcou como recebida: ${p.item}${(p.cliente ?? ctx.cliente) ? ` (${p.cliente ?? ctx.cliente})` : ''}`)
-    loja.toastDesfazer(`${p.item}: recebida. A tarefa volta a andar.`, () => setRecebidas((xs) => xs.filter((x) => x !== p.id)))
+    loja.fazerComDesfazer('pendencia/receber', `${p.item}: recebida. A tarefa volta a andar.`, () => {
+      setRecebidas((xs) => [...xs, p.id])
+      if (p.id.startsWith('t')) loja.atualizarTarefa(p.id, { status: 'em_andamento' })
+      loja.registrar(usuario.nome, `Marcou como recebida: ${p.item}${(p.cliente ?? ctx.cliente) ? ` (${p.cliente ?? ctx.cliente})` : ''}`)
+    })
   }
   if (!itens.length) return <VazioWidget>{ctx.cliente ? 'Nada esperando este cliente neste setor.' : 'Nenhum cliente com pendência neste setor.'} Quando uma tarefa fica aguardando o cliente, ela aparece aqui para cobrar.</VazioWidget>
   if (compacto)
@@ -140,11 +146,11 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
         {itens.slice(0, 2).map((p) => (
           <li key={p.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{p.item}</span>
-              <span className="text-muted-foreground block truncate text-xs">
+              <TextoLinha className="text-sm">{p.item}</TextoLinha>
+              <TextoLinha className="text-muted-foreground text-xs">
                 {p.cliente && !ctx.cliente && `${p.cliente} · `}
                 {p.orgao ? `aguardando ${p.orgao}` : 'aguardando cliente'} · {p.desde}
-              </span>
+              </TextoLinha>
             </span>
             {!p.orgao && (
               <Tooltip conteudo="Cobrar">
@@ -168,11 +174,11 @@ export function PendenciasAba({ itens: todos, compacto }: { itens: PendenciaSeto
       {itens.map((p) => (
         <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 first:pt-0 last:pb-0">
           <div className="min-w-0 grow basis-40">
-            <div className="text-sm">{p.item}</div>
+            <div className="text-sm">{semQuebrarCodigo(p.item)}</div>
             <div className="text-muted-foreground text-xs">
               {p.cliente && !ctx.cliente && `${p.cliente} · `}
               {p.orgao ? `aguardando ${p.orgao}` : 'aguardando cliente'} · {p.desde}
-              {!p.orgao && ` · ${p.cobrancas} ${p.cobrancas === 1 ? 'cobrança' : 'cobranças'}`}
+              {!p.orgao && ` · ${plural(p.cobrancas, 'cobrança', 'cobranças')}`}
             </div>
           </div>
           {!p.orgao && (
@@ -204,7 +210,7 @@ const iconeNivel: Record<NivelAcao, ReactNode> = {
  * E. Ações: o rótulo traz o nível do contrato, sem exceção (03, 5).
  * Com pré-requisito faltando, o botão vira "falta X".
  */
-export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: number }) {
+export function AcoesAba({ itens, naCarteira }: { itens: AcaoCfg[]; naCarteira?: boolean }) {
   const ctx = useContext(AbaCtx)
   const fluxos = useFluxos()
   const loja = useLoja()
@@ -212,21 +218,23 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
   const trabalhar = useAgenteS02()
   const gestor = usuario.papel !== 'colaborador'
   if (ctx.somenteLeitura) return <p className="text-muted-foreground text-sm">Cliente só para leitura: nenhuma ação nova.</p>
+  // Quem é do Contábil: a contagem da linha e o lote são os mesmos (cliente só de BPO não está no Painel).
+  const doPainel = loja.clientes.filter(doContabil).map((c) => c.nome)
   const executar = (a: AcaoCfg) => {
-    const alvo = ctx.cliente ?? `${carteira ?? 0} clientes da carteira`
+    const alvo = ctx.cliente ?? `${plural(doPainel.length, 'cliente', 'clientes')} da carteira`
     if (a.nivel === 'preparar') return fluxos.preparar({ cliente: ctx.cliente ?? 'Carteira', setor: ctx.setor, documento: a.rotulo })
     if (a.nivel === 'executar com aprovação') {
       // Na carteira: um cartão em lote, um item por cliente (03, 3.3); com cliente, um cartão dele.
-      const clientes = ctx.cliente ? [ctx.cliente] : loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil')).map((c) => c.nome)
+      const clientes = ctx.cliente ? [ctx.cliente] : doPainel
       trabalhar({
         setor: ctx.setor,
         titulo: a.rotulo,
         cliente: ctx.cliente,
         clienteId: ctx.clienteId,
-        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando os ${clientes.length} clientes`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
+        etapas: ctx.cliente ? ['Lendo o cadastro e a competência', `Preparando: ${a.rotulo.toLowerCase()}`] : [`Separando ${comArtigo(clientes.length, ['o', 'os'], ['cliente', 'clientes'])}`, `Preparando um item por cliente: ${a.rotulo.toLowerCase()}`, 'Montando o lote para aprovar'],
         seg: 0.9,
-        texto: ctx.cliente ? `Preparei “${a.rotulo}” para ${alvo}. Confere e aprova para eu executar.` : `Preparei “${a.rotulo}” em lote: ${clientes.length} clientes, um item por cliente. Dá para aprovar o lote todo de uma vez.`,
-        cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${clientes.length} clientes`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },
+        texto: ctx.cliente ? `Preparei “${a.rotulo}” para ${alvo}. Confere e aprova para eu executar.` : `Preparei “${a.rotulo}” em lote: ${plural(clientes.length, 'cliente', 'clientes')}, um item por cliente. Dá para aprovar o lote todo de uma vez.`,
+        cartao: { acao: { tipo: 'acao.aba', rotulo: a.rotulo, clientes, setor: ctx.setor }, resumo: ctx.cliente ? a.rotulo : `${a.rotulo} · lote de ${plural(clientes.length, 'cliente', 'clientes')}`, argumentos: [['Nível', a.nivel], ...(ctx.cliente ? [] : [{ rotulo: 'Clientes', valor: clientes.join(', '), campo: 'clientes', bruto: clientes, editavel: { tipo: 'multipla' as const, opcoes: clientes.map((c) => ({ valor: c, rotulo: c })), outra: false } }])] },
       })
       return
     }
@@ -248,21 +256,21 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
       <ul className="divide-border/70 flex flex-col divide-y">
         {itens
           .filter((a) => ctx.cliente || a.nivel !== 'executar com aprovação' || gestor)
-          .map((a) => (
-            <li key={a.rotulo} className="min-w-0">
+          .map((a, i) => (
+            <li key={`${i}-${a.rotulo}`} className="min-w-0">
               <button
                 type="button"
                 disabled={!!a.falta}
                 onClick={() => executar(a)}
-                title={a.falta ? `${a.rotulo}: falta ${a.falta}` : `${a.rotulo} · ${a.nivel}`}
+                title={a.falta ? `${a.rotulo}: ${faltam(a.falta)}` : `${a.rotulo} · ${a.nivel}`}
                 className="hover:bg-accent/60 flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed"
               >
                 <span className="text-muted-foreground shrink-0 [&_svg]:size-4">{a.falta ? <WarningIcon className="text-warning" /> : iconeNivel[a.nivel]}</span>
                 <span className="min-w-0 grow basis-40">
-                  <span className={cn('block truncate', a.falta && 'text-muted-foreground')}>{a.rotulo}</span>
-                  {carteira ? <span className="text-muted-foreground block truncate text-xs">{carteira} clientes da carteira</span> : null}
+                  <TextoLinha className={cn(a.falta && 'text-muted-foreground')}>{a.rotulo}</TextoLinha>
+                  {naCarteira && doPainel.length > 0 ? <TextoLinha className="text-muted-foreground text-xs">{plural(doPainel.length, 'cliente', 'clientes')} da carteira</TextoLinha> : null}
                 </span>
-                {a.falta ? <Badge variant="destaque">falta {a.falta}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
+                {a.falta ? <Badge variant="destaque">{faltam(a.falta)}</Badge> : <Badge variant="neutro">{a.nivel}</Badge>}
               </button>
             </li>
           ))}
@@ -275,7 +283,7 @@ export function AcoesAba({ itens, carteira }: { itens: AcaoCfg[]; carteira?: num
 registrarExecutor('acao.aba', (acao, { loja, quem }) => {
   const clientes = (acao.clientes as string[]) ?? []
   clientes.forEach((c) => loja.registrar(quem, `Aprovou “${String(acao.rotulo)}” · ${c}`))
-  loja.toast(clientes.length > 1 ? `“${String(acao.rotulo)}” aprovado para ${clientes.length} clientes: o integrante executa um por um.` : `“${String(acao.rotulo)}” aprovado: o integrante executa.`)
+  loja.toast(clientes.length > 1 ? `“${String(acao.rotulo)}” aprovado para ${plural(clientes.length, 'cliente', 'clientes')}: o integrante executa um por um.` : `“${String(acao.rotulo)}” aprovado: o integrante executa.`)
 })
 
 /** G. Relatórios da aba: gerar, exportar (CSV, PDF com o tema), agendar. */
@@ -305,9 +313,9 @@ export function RelatoriosAba({ itens, compacto }: { itens: string[]; compacto?:
     return (
       <ul className="flex flex-col">
         {gaveta}
-        {itens.slice(0, 3).map((r) => (
-          <li key={r} className="hover:bg-sunken flex h-7 items-center gap-1 rounded-sm px-2 text-sm">
-            <span className="min-w-0 flex-1 truncate">{r}</span>
+        {itens.slice(0, 3).map((r, i) => (
+          <li key={`${i}-${r}`} className="hover:bg-sunken flex h-7 items-center gap-1 rounded-sm px-2 text-sm">
+            <TextoLinha className="flex-1">{r}</TextoLinha>
             <Button size="icon-sm" variant="ghost" className="size-6" aria-label={`Exportar ${r}`} onClick={() => fluxos.baixar(`${r}.csv`)}>
               <DownloadSimpleIcon />
             </Button>
@@ -321,8 +329,8 @@ export function RelatoriosAba({ itens, compacto }: { itens: string[]; compacto?:
   return (
     <ul className="flex flex-col gap-1">
       {gaveta}
-      {itens.map((r) => (
-        <li key={r} className="hover:bg-sunken flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+      {itens.map((r, i) => (
+        <li key={`${i}-${r}`} className="hover:bg-sunken flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
           <span className="flex-1">{r}</span>
           <Tooltip conteudo="Exportar CSV ou PDF">
             <Button size="icon-sm" variant="ghost" aria-label={`Exportar ${r}`} onClick={() => fluxos.baixar(`${r}.csv`)}>
@@ -381,15 +389,15 @@ function GerarRelatorio({ nome, onFechar, onGerar }: { nome: string; onFechar: (
 export function MedidorSublimite({ usado, teto, rotulo, semAviso }: { usado: number; teto: number; rotulo: string; semAviso?: boolean }) {
   const pct = Math.round((usado / teto) * 100)
   const perto = pct >= 80
-  const fmt = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+  const fmt = (n: number) => dinheiro(n)
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{semQuebrarCodigo(rotulo)}</span>
+        <span className="whitespace-nowrap tabular-nums">
           <strong className="font-medium">{fmt(usado)}</strong>{' '}
           <span className="text-muted-foreground">
-            de {fmt(teto)} · {pct}%
+            de {fmt(teto)} · {porcento(pct)}
           </span>
         </span>
       </div>
@@ -412,7 +420,7 @@ export function Selo({ feito, alerta, children }: { feito: boolean; alerta?: boo
     <span title={textoDoNo(children) || undefined} className={cn('flex w-fit max-w-full min-w-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs whitespace-nowrap', feito ? 'bg-success/15' : alerta ? 'bg-warning/15 text-foreground' : 'bg-sunken text-muted-foreground')}>
       {feito && <CheckIcon weight="bold" className="text-success size-3 shrink-0" />}
       {!feito && alerta && <WarningIcon weight="fill" className="text-warning size-3 shrink-0" />}
-      <span className="min-w-0 truncate">{children}</span>
+      <TextoLinha>{children}</TextoLinha>
     </span>
   )
 }
@@ -422,12 +430,12 @@ export function Contagem({ dias, rotulo }: { dias: number; rotulo: string }) {
   // Prazo inválido não vira "NaN dias"; vencido diz que venceu (nunca "-5 dias"); o selo trunca, com o texto no título.
   const valido = Number.isFinite(dias)
   const urgente = valido && dias <= 3
-  const quando = !valido ? '' : dias === 0 ? 'vence hoje' : dias < 0 ? `venceu há ${-dias} ${dias === -1 ? 'dia' : 'dias'}` : `${dias} ${dias === 1 ? 'dia' : 'dias'}`
+  const quando = !valido ? '' : dias === 0 ? 'vence hoje' : dias < 0 ? `venceu há ${plural(-dias, 'dia', 'dias')}` : plural(dias, 'dia', 'dias')
   const texto = quando ? `${quando} · ${rotulo}` : rotulo
   return (
     <span title={texto} className={cn('flex w-fit max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums whitespace-nowrap', urgente ? 'bg-destructive/12 text-foreground' : 'bg-sunken')}>
       <ClockCounterClockwiseIcon className="size-3.5 shrink-0 -scale-x-100" />
-      <span className="min-w-0 truncate">{texto}</span>
+      <TextoLinha>{texto}</TextoLinha>
     </span>
   )
 }
@@ -441,7 +449,7 @@ export function Confianca({ valor }: { valor: number }) {
         <span className="bg-sunken h-1.5 w-12 overflow-hidden rounded-full" aria-hidden>
           <span className="block h-full rounded-full" style={{ width: `${valor * 100}%`, background: baixa ? 'var(--warning)' : 'color-mix(in oklab, var(--foreground) 60%, transparent)' }} />
         </span>
-        <span className={cn('text-xs tabular-nums', baixa && 'font-medium')}>{valor.toFixed(2).replace('.', ',')}</span>
+        <span className={cn('text-xs tabular-nums', baixa && 'font-medium')}>{confianca(valor)}</span>
       </span>
     </Tooltip>
   )

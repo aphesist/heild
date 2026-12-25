@@ -263,52 +263,36 @@ function contaPendente(tx: Transacao, usuarioId: Id): Usuario {
   return u
 }
 
-/** Desfazer de revogar ou cancelar: só enquanto nada novo aconteceu com a conta. */
-function devolverCodigos(tx: Transacao, email: string, codigos: Convite[]) {
-  if (codigoVigente(tx.ler('convite'), email)) throw new ErroRegra('Já existe um código novo valendo para esta conta.')
-  for (const c of codigos) tx.gravar('convite', { ...c, atualizado_em: agora() })
+/**
+ * Antes de desfazer o cancelamento (a conta está desativada) ou a revogação (ainda aguarda): um código gerado
+ * no meio não pode ficar valendo ao lado do antigo. O resto é a comparação das linhas (desfazer.ts).
+ */
+export function conferirVoltaDoCodigo(usuarioId: Id, situacao: 'desativado' | 'convidado') {
+  exigir('conta.codigo_acesso.revogar')
+  const u = banco.obter('usuario', usuarioId)
+  if (u?.situacao !== situacao) throw new ErroRegra('A conta já mudou: nada para desfazer.')
+  if (codigoVigente(banco.ler('convite'), u.email_login)) throw new ErroRegra('Já existe um código novo valendo para esta conta.')
 }
 
-/** Cancela a conta que ainda não entrou: o código deixa de valer e a conta fica desativada. Devolve o desfazer. */
-export function cancelarContaPendente(usuarioId: Id): () => void {
+/** Cancela a conta que ainda não entrou: o código deixa de valer e a conta fica desativada. */
+export function cancelarContaPendente(usuarioId: Id) {
   const ctx = exigir('conta.codigo_acesso.revogar')
-  let antes: { usuario: Usuario; codigos: Convite[] } | null = null
   banco.transacao((tx) => {
     const u = contaPendente(tx, usuarioId)
-    antes = { usuario: u, codigos: recusarCodigos(tx, u.email_login) }
+    recusarCodigos(tx, u.email_login)
     gravarConta(tx, u, { situacao: 'desativado', ultimo_acesso: 'conta cancelada antes do primeiro acesso' }, { sem_primeiro_acesso: true })
     evento(tx, ctx, 'conta.codigo_acesso.revogar', u.id, `${nomeDoAtor(ctx.ator)} cancelou a conta de ${u.email_login}; o código deixou de valer`)
   })
-  return () => {
-    const a = antes as { usuario: Usuario; codigos: Convite[] } | null
-    if (!a) return
-    banco.transacao((tx) => {
-      if (contaDe(tx, a.usuario.id).situacao !== 'desativado') throw new ErroRegra('A conta já mudou: nada para desfazer.')
-      devolverCodigos(tx, a.usuario.email_login, a.codigos)
-      tx.gravar('usuario', { ...a.usuario, atualizado_em: agora() })
-      evento(tx, ctx, 'conta.usuario.salvar', a.usuario.id, `${nomeDoAtor(ctx.ator)} desfez o cancelamento da conta de ${a.usuario.email_login}`)
-    })
-  }
 }
 
-/** Revoga o código sem mexer na conta: ela segue aguardando, sem código válido. Devolve o desfazer. */
-export function revogarCodigoAcesso(usuarioId: Id): () => void {
+/** Revoga o código sem mexer na conta: ela segue aguardando, sem código válido. */
+export function revogarCodigoAcesso(usuarioId: Id) {
   const ctx = exigir('conta.codigo_acesso.revogar')
-  let email = ''
-  let codigos: Convite[] = []
   banco.transacao((tx) => {
     const u = contaPendente(tx, usuarioId)
-    email = u.email_login
-    codigos = recusarCodigos(tx, email)
-    if (!codigos.length) throw new ErroRegra('Não há código valendo para revogar.')
-    evento(tx, ctx, 'conta.codigo_acesso.revogar', u.id, `${nomeDoAtor(ctx.ator)} revogou o código de acesso de ${email}`)
+    if (!recusarCodigos(tx, u.email_login).length) throw new ErroRegra('Não há código valendo para revogar.')
+    evento(tx, ctx, 'conta.codigo_acesso.revogar', u.id, `${nomeDoAtor(ctx.ator)} revogou o código de acesso de ${u.email_login}`)
   })
-  return () =>
-    banco.transacao((tx) => {
-      const u = contaPendente(tx, usuarioId)
-      devolverCodigos(tx, email, codigos)
-      evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} desfez a revogação do código de ${email}`)
-    })
 }
 
 /** Reativa a conta desativada. Quem nunca entrou volta a aguardar o primeiro acesso, sem código válido. */
@@ -580,33 +564,20 @@ export async function usarCodigoRecuperacao(usuarioId: Id, codigo: string): Prom
     if (esperaDaSegundaEtapa(u) || !v?.codigos.includes(hash)) return
     ok = true
     gravarConta(tx, u, {}, { verificacao: { ...v, codigos: v.codigos.filter((c) => c !== hash) } })
-    evento(tx, contextoSistema, 'conta.segundo_fator.usar_codigo', u.id, `${u.nome} entrou com um código de recuperação (restam ${v.codigos.length - 1})`)
+    evento(tx, contextoSistema, 'conta.segundo_fator.usar_codigo', u.id, `${u.nome} entrou com um código de recuperação (códigos restantes: ${v.codigos.length - 1})`)
   })
   return ok
 }
 
 /** O Administrador redefine a verificação de outra pessoa; nunca vê o segredo nem os códigos. */
-export function redefinirVerificacao(usuarioId: Id): () => void {
+export function redefinirVerificacao(usuarioId: Id) {
   const ctx = exigir('conta.segundo_fator.redefinir')
   if (ctx.ator.tipo === 'pessoa' && ctx.ator.perfil.usuario_id === usuarioId) throw new ErroRegra('A sua própria verificação se troca em Minha conta.')
-  let antes: Usuario | undefined
   banco.transacao((tx) => {
     const u = contaDe(tx, usuarioId)
-    antes = u
     gravarConta(tx, u, { segundo_fator: false }, { verificacao: null, segunda_etapa: null })
     evento(tx, ctx, 'conta.segundo_fator.redefinir', u.id, `${nomeDoAtor(ctx.ator)} redefiniu a verificação em duas etapas de ${u.nome}`)
   })
-  return () => {
-    const a = antes
-    if (!a) return
-    banco.transacao((tx) => {
-      // Só o que a redefinição tirou: o resto da conta pode ter mudado de lá para cá.
-      const u = contaDe(tx, a.id)
-      if (u.segundo_fator) throw new ErroRegra('A pessoa já configurou uma verificação nova.')
-      gravarConta(tx, u, { segundo_fator: a.segundo_fator }, { verificacao: extrasDaConta(a).verificacao ?? null })
-      evento(tx, ctx, 'conta.usuario.salvar', u.id, `${nomeDoAtor(ctx.ator)} desfez a redefinição da verificação de ${u.nome}`)
-    })
-  }
 }
 
 /* ---------- Tentativas da segunda etapa ---------- */

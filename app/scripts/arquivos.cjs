@@ -25,7 +25,7 @@ const { entrarApp } = require('./lib/entrar.cjs')
   await p.waitForTimeout(300)
   await p.getByLabel('Buscar arquivo').fill('holerites')
   await p.waitForTimeout(400)
-  ok((await p.getByText(/resultado\(s\)/).count()) > 0, 'busca em todas as pastas')
+  ok((await p.getByText(/\d+ resultados?/).count()) > 0, 'busca em todas as pastas')
 
   await ir('#/crm/conversas')
   await p.getByRole('button', { name: /Rita Campos/ }).first().click()

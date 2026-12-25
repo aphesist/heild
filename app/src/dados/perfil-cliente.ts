@@ -1,6 +1,7 @@
 import { contabilDe, dpDe, fiscalDe, type CampoPerfil } from './painel'
 import { notasDe, societarioDe } from './painel-abas'
 import { fichas } from '@/ambiente/clientes'
+import { plural } from '@/lib/plural'
 
 /** O que muda de um cliente para outro no cabeçalho das abas do Painel. */
 const fixos: Record<string, { uf: string; municipio: string; sindicato: string; dataBase: string; ponto: string; natureza: string; contas: string }> = {
@@ -36,7 +37,7 @@ export function perfilDoCliente(perfil: CampoPerfil[], clienteId: string, regime
     Ponto: { rotulo: 'Ponto', valor: dp.quadro.ponto },
     Natureza: { rotulo: 'Natureza', valor: f.natureza },
     Sócios: { rotulo: 'Sócios', valor: String(socios) },
-    'Certificado A1': cert ? { rotulo: 'Certificado', valor: `${cert.tipo} · vence em ${cert.dias} dias`, alerta: cert.dias < 30 } : { rotulo: 'Certificado', valor: 'não tem' },
+    'Certificado A1': cert ? { rotulo: 'Certificado', valor: `${cert.tipo} · vence em ${plural(cert.dias, 'dia', 'dias')}`, alerta: cert.dias < 30 } : { rotulo: 'Certificado', valor: 'não tem' },
     'Contas bancárias': { rotulo: 'Contas bancárias', valor: f.contas },
     Etapa: { rotulo: 'Etapa', valor: ctb.etapas.find((e) => e.situacao !== 'feito')?.rotulo.toLowerCase() ?? 'fechado' },
     'Fora do padrão': { rotulo: 'Fora do padrão', valor: String(ctb.linhas.filter((l) => l.confianca < 0.7).length) },

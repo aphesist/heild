@@ -1,7 +1,8 @@
 import { CaretLeftIcon, CaretRightIcon, ChatCircleIcon, GlobeIcon, PauseIcon, PlayIcon, PuzzlePieceIcon, ShieldCheckIcon, TagIcon, TimerIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useNavegacao } from '@/ambiente/loja'
-import { useAcao } from '@/components/kit'
+import { TextoLinha, temDado } from '@/components/compostos/texto-linha'
+import { DuasPilhas, ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,17 +10,23 @@ import { Segmentado } from '@/components/ui/formulario'
 import { Orb } from '@/components/ui/orb'
 import { limitesIa } from '@/dados/timesheet'
 import { rotuloAtividade } from '@/dados/timesheet-catalogo'
-import { agoraDemo, competenciaDe, diaDe, duracaoMin, fmtH, fmtHoras, HOJE_TS, hm, rotuloCompetencia, rotuloDia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
+import { agoraDemo, competenciaDe, diaDe, duracaoMin, fmtH, fmtHoras, fmtMaquina, HOJE_TS, hm, rotuloCompetencia, rotuloDia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import { useAparencia } from '@/hooks/useAparencia'
 import { repos, rotuloMotivoContestacao } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import { DetalheLinha } from './acoes'
-import { Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from './lancamento'
+import { FichaLancamento, Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from './lancamento'
 import type { SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
 import { PausarExtensao, Dominios, religarExtensao, TermoCiencia, VincularExtensao } from './configuracao'
 import { agrupar, confiancaDaLinha, doPacote, linhaDoDia, registrada, resumoDe, rotuloConfianca, rotuloOrigem, semanaDe, useTimesheet, type LinhaDia, type PapelTs } from './dados'
 import { Amostra, Barras, ColunasEmpilhadas, Legenda, LinhaDoDia, Pergunta } from './graficos'
+import { comMilhar } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
+import { SemQuebra } from '@/lib/siglas'
+
+/** O dia é a lista principal da tela: cabe um dia cheio; além disso, "Ver todos". */
+const TETO_DIA = 24
 
 function rotuloPeriodo(vista: 'dia' | 'semana' | 'mes', desvio: number) {
   if (vista === 'dia') return rotuloDia(somarDias(HOJE_TS, desvio))
@@ -80,8 +87,67 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
 
   const rotuloLinha = (l: LinhaDia) => (l.tipo === 'sessao' ? `${l.s.atividade_id ? `${l.s.atividade_id} ` : ''}${l.s.rotulo}${l.s.cliente_id ? ` · ${ts.nomeCliente(l.s.cliente_id)}` : l.s.ator_tipo === 'pessoa' && !l.s.cliente_id ? ' · interno' : ''}` : l.tipo === 'item' ? `${l.i.texto}${l.i.sugestao?.cliente_id ? ` · ${ts.nomeCliente(l.i.sugestao.cliente_id)}?` : ''}` : 'sem classificação')
 
+  // Serviço extra: sob os clientes quando cabe ao lado das atividades; se não, em largura inteira (nunca abre vão na outra coluna).
+  const extraNaPilha = porCliente.length + (extrasMes.length ? Math.min(extrasMes.length, 8) + 2 : 3) <= porAtividade.length + 3
+  const servicoExtra = (
+    <Caixa>
+      <Pergunta acao={<span className="text-muted-foreground text-xs">C2-25</span>}>Quanto do meu tempo foi serviço extra?</Pergunta>
+      <ListaComTeto
+        itens={extrasMes}
+        chave={(s) => s.id}
+        teto={8}
+        titulo="Serviço extra do mês"
+        classeLista="flex flex-col gap-1.5 text-sm"
+        vazio={<p className="text-muted-foreground text-sm">Nenhuma tarefa marcada como serviço extra neste mês. A marcação é feita na ficha da tarefa, na hora do serviço.</p>}
+        render={(s) => (
+          <div className="flex items-center gap-2" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
+            <TagIcon className="text-muted-foreground size-4 shrink-0" />
+            <TextoLinha className="flex-1">
+              {rotuloDia(diaDe(s.inicio))} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
+            </TextoLinha>
+            <span className="shrink-0 text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
+          </div>
+        )}
+      />
+      {extrasMes.length > 0 && <p className="text-muted-foreground border-t pt-1.5 text-xs">Total: {fmtHoras(extrasMes.reduce((t, s) => t + duracaoMin(s), 0))}. Vão para a comanda do Financeiro, que cobra o extra (fase 3).</p>}
+    </Caixa>
+  )
+  // No mês, e no dia com poucas linhas, a coluna larga é curta: a lista de contestações vai para lá em vez de esticar só a lateral.
+  const contestacoesLargas = vista === 'mes' || (vista === 'dia' && visiveis.length < 6 && contestacoes.length > 2)
+  const minhasContestacoes = (
+    <Caixa>
+      <Pergunta>Minhas contestações</Pergunta>
+      <div data-testid="ts-minhas-contestacoes">
+        <ListaComTeto
+          itens={contestacoes}
+          chave={(s) => s.id}
+          teto={contestacoesLargas ? 6 : 5}
+          titulo="Minhas contestações"
+          classeLista={contestacoesLargas ? 'grid gap-x-6 gap-y-2 text-sm md:grid-cols-2' : 'flex flex-col gap-2 text-sm'}
+          vazio={<p className="text-muted-foreground text-sm">Nenhuma. Para contestar, abra a sessão na lista do dia.</p>}
+          render={(s) => {
+            const c = s.contestacao!
+            return (
+              <div className="flex flex-col wrap-anywhere">
+                <span>
+                  <SemQuebra>
+                    {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
+                  </SemQuebra>
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
+                  <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
+                </span>
+              </div>
+            )
+          }}
+        />
+      </div>
+    </Caixa>
+  )
+
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs titulo="Meu tempo" sub={clienteNome ? `Só ${clienteNome} · troque o cliente no topo para ver tudo` : `${ts.usuario.nome} · o que o sistema registrou; você confirma ou contesta`} papel={papel}>
           {chip}
@@ -130,7 +196,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               <Caixa>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <Numero valor={fmtH(resumo.registradas)} rotulo={dia === HOJE_TS ? 'registradas hoje' : 'registradas no dia'} />
-                  <Numero valor={fmtH(resumo.automaticas)} rotulo="automáticas" detalhe={resumo.registradas ? `${Math.round((resumo.automaticas / resumo.registradas) * 100)}% do dia` : 'nada neste filtro'} />
+                  <Numero valor={fmtH(resumo.automaticas)} rotulo="automáticas" detalhe={resumo.registradas ? `${porcento(Math.round((resumo.automaticas / resumo.registradas) * 100))} do dia` : 'nada neste filtro'} />
                   <Numero valor={fmtH(resumo.confirmadas + resumo.estimadas)} rotulo="confirmadas e estimadas" />
                   <Numero valor={fmtH(resumo.sem)} rotulo="sem classificação" />
                 </div>
@@ -154,29 +220,45 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                     </>
                   }
                 />
-                <ul className="divide-border -mx-2 flex flex-col divide-y" data-testid="ts-lista-dia">
-                  {visiveis.map((l) => {
+                <div className="-mx-2" data-testid="ts-lista-dia">
+                  <ListaComTeto
+                    itens={visiveis}
+                    chave={(l) => l.id}
+                    teto={TETO_DIA}
+                    titulo={`Tudo de ${rotuloPeriodo('dia', desvio)}`}
+                    classeLista="divide-border flex flex-col divide-y"
+                    vazio={<p className="text-muted-foreground px-2 py-6 text-center text-sm">{clienteNome ? `Nenhuma sessão de ${clienteNome} neste dia.` : 'Nenhuma sessão neste dia.'}</p>}
+                    render={(l) => {
                     const c = confiancaDaLinha(l)
                     const s = l.tipo === 'sessao' ? l.s : undefined
                     const i = l.tipo === 'item' ? l.i : undefined
                     return (
-                      <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5" data-linha={l.tipo}>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2.5" data-linha={l.tipo}>
                         <button type="button" onClick={() => abrir(l)} className="flex min-w-0 grow basis-40 cursor-pointer items-center gap-3 text-left">
                           <Amostra c={c} />
-                          <span className="w-24 shrink-0 text-xs tabular-nums sm:text-sm">
+                          <span className="w-24 shrink-0 text-sm tabular-nums max-sm:hidden">
                             {hm(l.inicio)}–{hm(l.fim)}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm">{rotuloLinha(l)}</span>
-                            <span className="text-muted-foreground block truncate text-xs">
+                            <TextoLinha className={cn('text-sm', !temDado(rotuloLinha(l)) && 'max-sm:line-clamp-2 max-sm:whitespace-normal')} title={rotuloLinha(l)}>
+                              {rotuloLinha(l)}
+                            </TextoLinha>
+                            <TextoLinha className="text-muted-foreground text-xs">
+                              {/* No celular a hora desce para cá: o nome fica com a linha inteira. */}
+                              <span className="tabular-nums sm:hidden">
+                                {hm(l.inicio)}–{hm(l.fim)} ·{' '}
+                              </span>
                               {rotuloConfianca[c]}
                               {s && ` · ${rotuloOrigem(s)}`}
                               {i && ` · pista: ${i.pista}`}
                               {s?.fora_da_jornada && ' · fora da jornada'}
                               {s?.ao_vivo && ' · contando agora'}
                               {s?.contestacao && ` · contestada (${s.contestacao.status === 'pendente' ? 'aguardando o Gestor' : s.contestacao.status})`}
-                            </span>
+                            </TextoLinha>
                           </span>
+                        </button>
+                        {s && (s.origem === 'manual' || ts.ehExtra(s)) && (
+                          <span className="flex shrink-0 gap-1.5">
                           {s?.origem === 'manual' && (
                             <Badge variant="outline" className="shrink-0">
                               {s.ao_vivo ? 'cronômetro' : 'manual'}
@@ -187,7 +269,8 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                               <TagIcon /> extra
                             </Badge>
                           )}
-                        </button>
+                          </span>
+                        )}
                         {s?.confianca === 'estimada' ? (
                           <span className="flex gap-1.5">
                             <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id), { sucesso: 'Confirmado' })}>
@@ -215,11 +298,11 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                         ) : (
                           <span className="text-muted-foreground text-xs tabular-nums">{fmtH(duracaoMin(l))}</span>
                         )}
-                      </li>
+                      </div>
                     )
-                  })}
-                  {!visiveis.length && <li className="text-muted-foreground px-2 py-6 text-center text-sm">{clienteNome ? `Nenhuma sessão de ${clienteNome} neste dia.` : 'Nenhuma sessão neste dia.'}</li>}
-                </ul>
+                    }}
+                  />
+                </div>
               </Caixa>
             )}
 
@@ -243,16 +326,25 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
 
             {vista === 'mes' && (
               <>
-                <div className="grid gap-4 xl:grid-cols-2">
-                  <Caixa>
-                    <Pergunta>Em que clientes o meu tempo foi?</Pergunta>
-                    <Barras dados={porCliente} destacar={filtroMes ?? clienteNome} onClicar={setFiltroMes} />
-                  </Caixa>
-                  <Caixa>
-                    <Pergunta>Em que atividades?</Pergunta>
-                    <Barras dados={porAtividade} destacar={filtroMes ?? undefined} onClicar={setFiltroMes} />
-                  </Caixa>
-                </div>
+                                <DuasPilhas
+                  className="lg:grid-cols-1 xl:grid-cols-2"
+                  esquerda={
+                    <>
+                      <Caixa>
+                        <Pergunta>Em que clientes o meu tempo foi?</Pergunta>
+                        <Barras dados={porCliente} destacar={filtroMes ?? clienteNome} onClicar={setFiltroMes} />
+                      </Caixa>
+                      {extraNaPilha && servicoExtra}
+                    </>
+                  }
+                  direita={
+                    <Caixa>
+                      <Pergunta>Em que atividades?</Pergunta>
+                      <Barras dados={porAtividade} destacar={filtroMes ?? undefined} onClicar={setFiltroMes} />
+                    </Caixa>
+                  }
+                />
+                {!extraNaPilha && servicoExtra}
                 {filtroMes && (
                   <Caixa>
                     <Pergunta
@@ -264,41 +356,29 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                     >
                       {filtroMes} em {rotuloCompetencia(comp)}
                     </Pergunta>
-                    <ul className="divide-border -mx-2 flex flex-col divide-y text-sm">
-                      {itensDoMes.map((s) => (
-                        <li key={s.id} className="flex items-center gap-3 px-2 py-2">
+                    <ListaComTeto
+                      className="-mx-2"
+                      itens={itensDoMes}
+                      chave={(s) => s.id}
+                      teto={10}
+                      titulo={`${filtroMes} em ${rotuloCompetencia(comp)}`}
+                      classeLista="divide-border flex flex-col divide-y text-sm"
+                      vazio={null}
+                      render={(s) => (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-2 py-2">
                           <Amostra c={s.confianca} />
                           <span className="w-36 shrink-0 text-xs tabular-nums">
                             {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)}
                           </span>
-                          <span className="min-w-0 flex-1 truncate">
+                          <TextoLinha className="grow basis-40" title={`${s.rotulo} · ${ts.nomeCliente(s.cliente_id)}`}>
                             {s.atividade_id} {s.rotulo} <span className="text-muted-foreground">· {ts.nomeCliente(s.cliente_id)}</span>
-                          </span>
-                          <span className="text-muted-foreground text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
-                        </li>
-                      ))}
-                    </ul>
+                          </TextoLinha>
+                          <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
+                        </div>
+                      )}
+                    />
                   </Caixa>
                 )}
-                <Caixa>
-                  <Pergunta acao={<span className="text-muted-foreground text-xs">C2-25</span>}>Quanto do meu tempo foi serviço extra?</Pergunta>
-                  {extrasMes.length ? (
-                    <ul className="flex flex-col gap-1.5 text-sm">
-                      {extrasMes.map((s) => (
-                        <li key={s.id} className="flex items-center gap-2">
-                          <TagIcon className="text-muted-foreground size-4" />
-                          <span className="min-w-0 flex-1 truncate">
-                            {rotuloDia(diaDe(s.inicio))} · {s.atividade_id} {s.rotulo} · {ts.nomeCliente(s.cliente_id)}
-                          </span>
-                          <span className="text-xs tabular-nums">{fmtH(duracaoMin(s))}</span>
-                        </li>
-                      ))}
-                      <li className="text-muted-foreground border-t pt-1.5 text-xs">Total: {fmtHoras(extrasMes.reduce((t, s) => t + duracaoMin(s), 0))}. Vão para a comanda do Financeiro, que cobra o extra (fase 3).</li>
-                    </ul>
-                  ) : (
-                    <p className="text-muted-foreground text-sm">Nenhuma tarefa marcada como serviço extra neste mês. A marcação é feita na ficha da tarefa, na hora do serviço.</p>
-                  )}
-                </Caixa>
               </>
             )}
 
@@ -306,33 +386,39 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
             <Caixa>
               <Pergunta>O que os meus integrantes fizeram {dia === HOJE_TS ? 'hoje' : 'no dia'}?</Pergunta>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <Numero valor={`${Math.round(maquina)} min`} rotulo="de máquina" />
+                <Numero valor={fmtMaquina(maquina)} rotulo="de máquina" />
                 <Numero valor={fmtHoras(poupadas)} rotulo="poupadas (estim.)" />
-                <Numero valor={`${limitesIa.cincoHoras}%`} rotulo="do limite de 5 h" />
-                <Numero valor={`${limitesIa.seteDias}%`} rotulo="do limite de 7 dias" />
+                <Numero valor={porcento(limitesIa.cincoHoras)} rotulo="do limite de 5 h" />
+                <Numero valor={porcento(limitesIa.seteDias)} rotulo="do limite de 7 dias" />
               </div>
-              <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">
-                {agente.map((a) => {
+              <ListaComTeto
+                itens={agente}
+                chave={(a) => a.id}
+                teto={8}
+                titulo="Trabalho dos meus integrantes"
+                classeLista="grid gap-x-6 gap-y-2 md:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]"
+                vazio={<p className="text-muted-foreground text-sm">Nada neste dia.</p>}
+                render={(a) => {
                   const t = aparencia({ setor: a.setor_id as never })
                   return (
-                    <li key={a.id} className="flex items-start gap-2.5 text-sm">
+                    <div className="flex items-start gap-2.5 text-sm">
                       <Orb cor={t.cor} corOlhos={t.corOlhos} tamanho={22} cutucavel={false} extras={false} />
-                      <span className="min-w-0 flex-1">
+                      <span className="min-w-0 flex-1 wrap-anywhere">
                         {t.nome}: {a.rotulo}
                         <span className="text-muted-foreground block text-xs tabular-nums">
-                          {hm(a.inicio)} · {Math.round((a.custo?.maquina_seg ?? 0) / 60)} min de máquina
+                          {hm(a.inicio)} · {fmtMaquina((a.custo?.maquina_seg ?? 0) / 60)} de máquina
                         </span>
                       </span>
-                      <Button size="icon-sm" variant="ghost" className="rounded-full" aria-label={`Abrir o chat de ${t.nome}`} onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: a.ator_id })}>
+                      <Button size="icon-sm" variant="ghost" className="shrink-0 rounded-full" aria-label={`Abrir o chat de ${t.nome}`} onClick={() => nav.irPara({ modulo: 'inicio', aba: 'time', integrante: a.ator_id })}>
                         <ChatCircleIcon />
                       </Button>
-                    </li>
+                    </div>
                   )
-                })}
-                {!agente.length && <li className="text-muted-foreground text-sm md:col-span-2">Nada neste dia.</li>}
-              </ul>
+                }}
+              />
               <p className="text-muted-foreground text-xs">Série separada: nunca soma com as suas horas. Você vê o % do limite, nunca tokens nem custo.</p>
             </Caixa>
+            {contestacoesLargas && minhasContestacoes}
           </div>
 
           <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-0 lg:self-start">
@@ -342,21 +428,25 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               {vinculada ? (
                 <>
                   <p className="text-muted-foreground text-xs">{vinculo?.navegador === 'edge' ? 'Edge' : 'Chrome'} · sinais do dia por portal:</p>
-                  {pulsos.length ? (
-                    <ul className="flex flex-col gap-1.5 text-sm" data-testid="ts-pulsos">
-                      {pulsos.map((p) => (
-                        <li key={p.id} className="flex items-center gap-2">
-                          <GlobeIcon className="text-muted-foreground size-4" />
-                          <span className="min-w-0 flex-1 truncate">
+                  <div data-testid="ts-pulsos">
+                    <ListaComTeto
+                      itens={pulsos}
+                      chave={(p) => p.id}
+                      teto={6}
+                      titulo="Sinais do dia por portal"
+                      classeLista="flex flex-col gap-1.5 text-sm"
+                      vazio={<p className="text-muted-foreground text-sm">Nenhum sinal neste dia.</p>}
+                      render={(p) => (
+                        <div className="flex items-center gap-2" title={`${p.portal} · ${p.cliente_id ? ts.nomeCliente(p.cliente_id) : 'sem cliente'}`}>
+                          <GlobeIcon className="text-muted-foreground size-4 shrink-0" />
+                          <TextoLinha className="flex-1">
                             {p.portal} <span className="text-muted-foreground">· {p.cliente_id ? ts.nomeCliente(p.cliente_id) : 'sem cliente'}</span>
-                          </span>
-                          <span className="text-xs tabular-nums">{p.minutos} min</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-muted-foreground text-sm">Nenhum sinal neste dia.</p>
-                  )}
+                          </TextoLinha>
+                          <span className="shrink-0 text-xs tabular-nums">{comMilhar(p.minutos)} min</span>
+                        </div>
+                      )}
+                    />
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {pausada ? (
                       <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => religarExtensao(u, vinculo), { sucesso: 'Extensão religada' })}>
@@ -387,37 +477,14 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
               )}
             </Caixa>
 
-            <Caixa>
-              <Pergunta>Minhas contestações</Pergunta>
-              {contestacoes.length ? (
-                <ul className="flex flex-col gap-2 text-sm" data-testid="ts-minhas-contestacoes">
-                  {contestacoes.map((s) => {
-                    const c = s.contestacao!
-                    return (
-                      <li key={s.id} className="flex flex-col">
-                        <span>
-                          {rotuloDia(diaDe(s.inicio))} · {hm(s.inicio)}–{hm(s.fim)} · {s.atividade_id} {s.rotulo}
-                        </span>
-                        <span className="text-muted-foreground text-xs">
-                          {rotuloMotivoContestacao(c.motivo)} → {c.correcao} ·{' '}
-                          <span className={cn(c.status === 'aceita' && 'text-success-text', c.status === 'recusada' && 'text-destructive-text')}>{c.status === 'pendente' ? 'aguardando o Gestor' : c.status === 'aceita' ? `aceita por ${c.decidido_por_nome}` : `recusada por ${c.decidido_por_nome}: ${c.motivo_recusa}`}</span>
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className="text-muted-foreground text-sm">Nenhuma. Para contestar, abra a sessão na lista do dia.</p>
-              )}
-            </Caixa>
-
+            {!contestacoesLargas && minhasContestacoes}
           </div>
         </div>
       </div>
 
       {aberta && <DetalheLinha linha={aberta} onFechar={() => setAberta(null)} />}
       {lancar && <LancarTempo inicial={lancar} onFechar={() => setLancar(null)} />}
-      {editando && <LancarTempo editar={ts.sessoes.find((x) => x.id === editando.id) ?? editando} onFechar={() => setEditando(null)} />}
+      {editando && <FichaLancamento s={ts.sessoes.find((x) => x.id === editando.id) ?? editando} onFechar={() => setEditando(null)} />}
       {modal === 'termo' && <TermoCiencia onFechar={() => setModal(null)} />}
       {modal === 'vincular' && <VincularExtensao onFechar={() => setModal(null)} />}
       {modal === 'pausar' && <PausarExtensao onFechar={() => setModal(null)} />}

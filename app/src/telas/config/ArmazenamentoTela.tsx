@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { CabecalhoConfig } from './EscritorioTela'
 import { BlocoManutencao, BlocoRaioX } from './armazenamento-s09'
 import { AutorizarNuvem, CartaoAgente, FaixaOndeFicam, iconeProvedor, ParearAgente, useAgentes } from './armazenamento-s09b'
-import { conectoresDoEscritorio, pastasSemCasamentoDoEscritorio, provedores, type AgenteLocal } from '@/dados/armazenamento'
+import { clientesDaPasta, conectoresDoEscritorio, escolhaDaPasta, pastasSemCasamentoDoEscritorio, provedores, type AgenteLocal } from '@/dados/armazenamento'
 import { definirEstadoConector } from '@/dados/conectores'
 import { useSessao } from '@/ambiente/sessao'
 import { useLoja } from '@/ambiente/loja'
@@ -39,7 +39,7 @@ export function ArmazenamentoTela() {
   const [, setAgentes] = useAgentes()
   const loja = useLoja()
   const { usuario } = useSessao()
-  const opcoesCliente = [{ valor: 'ignorar', rotulo: 'ignorar esta pasta' }, ...loja.clientes.map((c) => ({ valor: c.nome, rotulo: c.nome }))]
+  const opcoesCliente = clientesDaPasta(loja.clientes)
 
   // Marcar uma pasta: as filhas herdam.
   const alternar = (i: number) =>
@@ -54,7 +54,7 @@ export function ArmazenamentoTela() {
     })
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoConfig
           titulo="Armazenamento"
@@ -105,7 +105,7 @@ export function ArmazenamentoTela() {
                     </Button>
                   )}
                 </div>
-                {c.cotaGb ? <BarraUso rotulo="Cota da plataforma" usado={c.usadoGb ?? 0} total={c.cotaGb} unidade=" GB" /> : null}
+                {c.cotaGb ? <BarraUso rotulo="Cota da plataforma" usado={c.usadoGb ?? 0} total={c.cotaGb} unidade="GB" /> : null}
                 {c.tipo === 'servidor_local' && c.agente_id && <CartaoAgente agenteId={c.agente_id} onRevogado={() => setConectores((xs) => xs.map((x) => (x.id === c.id ? { ...x, situacao: 'offline', padrao: false } : x)))} />}
               </li>
             ))}
@@ -118,22 +118,21 @@ export function ArmazenamentoTela() {
             <ListaComTeto
               teto={6}
               itens={semCliente}
-              chave={(p) => p.pasta}
+              chave={(p, i) => `${i}-${p.pasta}`}
               titulo="Pastas sem cliente"
               vazio={<p className="text-muted-foreground text-xs">Todas as pastas casaram com um cliente.</p>}
-              // Na gaveta, uma coluna: a janela virtual da lista conta uma linha por item.
-              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))] in-[[role=dialog]]:[grid-template-columns:minmax(0,1fr)]"
+              classeLista="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))]"
               render={(p, i) => (
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="text-muted-foreground truncate font-mono text-xs" title={p.pasta}>
                     {p.pasta}
                   </span>
-                  <CampoEscolha rotulo={`Cliente da pasta ${p.pasta}`} valor={p.escolha} onMudar={(v) => setSemCliente((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))} opcoes={opcoesCliente} />
+                  <CampoEscolha rotulo={`Cliente da pasta ${p.pasta}`} valor={escolhaDaPasta(p.escolha, loja.clientes)} onMudar={(v) => setSemCliente((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))} opcoes={opcoesCliente} />
                 </div>
               )}
             />
           </div>
-          {plataforma?.usadoGb && plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
+          {!!plataforma?.usadoGb && !!plataforma.cotaGb && plataforma.usadoGb / plataforma.cotaGb > 0.8 && (
             <p className="text-muted-foreground text-xs">A 90% você recebe um aviso; a 100% a gravação segue por uma tolerância e depois para. Arquivos repetidos (mesmo conteúdo) contam uma vez.</p>
           )}
         </Caixa>
@@ -186,7 +185,7 @@ export function ArmazenamentoTela() {
                     desabilitado={!pode}
                     config={{ tipo: 'escolha', opcoes: pastasDeDestino.map((p) => ({ valor: p, rotulo: p })), outra: false }}
                     onMudar={(v) => setDestinos((xs) => xs.map((x, k) => (k === i ? { ...x, pasta: v } : x)))}
-                    className="min-w-0 break-all"
+                    className="min-w-0 wrap-anywhere"
                   />
                 </span>
               </li>
@@ -339,12 +338,12 @@ function ConectarNuvem({ onFechar, onConectar }: { onFechar: () => void; onConec
           </p>
           <span className="font-medium">Não casaram ({mapas.length}):</span>
           {mapas.map((m, i) => (
-            <div key={m.pasta} className="grid gap-1.5 sm:grid-cols-[1fr_14rem] sm:items-center">
+            <div key={`${i}-${m.pasta}`} className="grid gap-1.5 sm:grid-cols-[1fr_14rem] sm:items-center">
               <code className="text-muted-foreground truncate text-xs">{m.pasta}</code>
               <CampoEscolha
-                valor={m.escolha}
+                valor={escolhaDaPasta(m.escolha, clientes)}
                 onMudar={(v) => setMapas((xs) => xs.map((x, k) => (k === i ? { ...x, escolha: v } : x)))}
-                opcoes={[{ valor: 'ignorar', rotulo: 'ignorar esta pasta' }, ...clientes.map((c) => ({ valor: c.nome, rotulo: c.nome }))]}
+                opcoes={clientesDaPasta(clientes)}
               />
             </div>
           ))}

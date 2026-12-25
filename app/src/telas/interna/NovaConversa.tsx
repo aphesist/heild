@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAcoesInternas, usePresenca } from '@/ambiente/interna'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -40,7 +41,7 @@ export function EscolherPessoas({ escolhidas, onMudar, excluir = [], unica }: { 
                   <Avatar nome={u.nome} tamanho="sm" />
                   <PontoPresenca presenca={presenca(u.id)} className="absolute -right-0.5 -bottom-0.5 size-2" />
                 </span>
-                <span className="min-w-0 flex-1 truncate">{u.nome}</span>
+                <TextoLinha className="flex-1">{u.nome}</TextoLinha>
                 <span className="text-muted-foreground text-xs">{u.cargo ?? ''}</span>
                 {sel && <CheckIcon className="text-primary-text size-4" />}
               </button>

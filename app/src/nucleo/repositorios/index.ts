@@ -9,8 +9,13 @@ import { reposFinanceiro } from './financeiro'
 import { regraDaConta, RepositorioContas } from './regras-conta'
 import { agora, novoId, registrarEvento, Repositorio, type OpcoesEscrita, type RegrasEntidade } from './repositorio'
 import { registrarRepoSessoes, RepositorioItensConfirmacao, RepositorioSessoes } from './s06-timesheet'
+import { comMilhar } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 export * from './contexto'
+export { anotando, desfazerAgora, devolverPreferencia, devolverTodas, exigirVolta, type Devolver, type OpcoesDesfazer } from './desfazer'
+export type { PontoDesfazer } from './pontos-desfazer.gerado'
+export { retoques } from '../banco/diario'
 export * from './repositorio'
 export * from './s06-timesheet'
 export { ehGestorBpo, eventoBpo } from './bpo'
@@ -128,9 +133,14 @@ export class RepositorioNotificacoes extends Repositorio<'notificacao'> {
 /* ---------- Estado de tela: chave e valor, sem evento ---------- */
 
 export class RepositorioTela extends Repositorio<'registro_tela'> {
-  lembrar(chave: string, valor: unknown) {
+  /**
+   * `inicial`: o que a tela mostrava antes da primeira gravação (o "Desfazer" volta a ele).
+   * Obrigatório: sem ele, desfazer a primeira mudança levaria junto o que veio depois.
+   */
+  lembrar(chave: string, valor: unknown, inicial: unknown) {
     const atual = this.obter(chave)
     banco.transacao((tx) => tx.gravar('registro_tela', { ...(atual ?? { id: chave, escritorio_id: banco.escritorioId ?? '', criado_em: agora() }), valor, atualizado_em: agora() }))
+    banco.anotarInicial(chave, inicial, atual?.valor)
   }
   esquecer(chave: string) {
     if (this.obter(chave)) banco.transacao((tx) => tx.remover('registro_tela', chave))
@@ -195,9 +205,9 @@ export const repos = {
   sessoes: new RepositorioSessoes(b, regras({ tabela: 'sessao_trabalho', prefixo: 'ss', artigo: 'a sessão', ferramentas: { criar: 'timesheet.registrar', atualizar: 'timesheet.registrar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Sessão de trabalho não se apaga: corrija ou descarte (fica substituída).', rotulo: (r) => `${r.atividade_id ?? ''} ${r.rotulo}`.trim(), alvo: porSetor, linhaDoTempo: false })),
   itensConfirmacao: new RepositorioItensConfirmacao(b, regras({ tabela: 'item_confirmacao', prefixo: 'ic', artigo: 'o item', ferramentas: { criar: 'timesheet.registrar', atualizar: 'timesheet.confirmar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Item de confirmação não se apaga: expira em 7 dias.', rotulo: (r) => r.texto, alvo: (r) => ({ setor_id: r.setor_id ?? null }), linhaDoTempo: false })),
   ausencias: new Repositorio(b, regras({ tabela: 'ausencia', prefixo: 'au', artigo: 'a ausência de', ferramentas: { criar: 'ausencia.registrar', atualizar: 'ausencia.registrar', arquivar: 'ausencia.registrar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Ausência registrada não se apaga: cancele (fica no histórico).', rotulo: (r) => String(r.extras?.pessoa_nome ?? r.usuario_id), validar: (r) => (!r.inicio || !r.fim ? 'Informe o início e o fim.' : r.fim < r.inicio ? 'O fim é antes do início.' : null) })),
-  custosHora: new Repositorio(b, regras({ tabela: 'custo_hora', prefixo: 'ch', artigo: 'o custo-hora', ferramentas: { criar: 'custo_hora.definir', atualizar: 'custo_hora.definir' }, exclusao: 'proibida', motivoExclusaoProibida: 'Custo-hora é versionado: defina um novo.', rotulo: (r) => `${r.competencia} · R$ ${r.valor}/h`, validar: (r) => (r.valor > 0 ? null : 'O custo-hora precisa ser maior que zero.') })),
+  custosHora: new Repositorio(b, regras({ tabela: 'custo_hora', prefixo: 'ch', artigo: 'o custo-hora', ferramentas: { criar: 'custo_hora.definir', atualizar: 'custo_hora.definir' }, exclusao: 'proibida', motivoExclusaoProibida: 'Custo-hora é versionado: defina um novo.', rotulo: (r) => `${r.competencia} · ${dinheiro(r.valor)}/h`, validar: (r) => (r.valor > 0 ? null : 'O custo-hora precisa ser maior que zero.') })),
   vinculosExtensao: new Repositorio(b, regras({ tabela: 'vinculo_extensao', prefixo: 've', artigo: 'a extensão de', ferramentas: { criar: 'extensao.vincular', atualizar: 'extensao.vincular' }, exclusao: 'proibida', rotulo: (r) => r.usuario_id, linhaDoTempo: false })),
-  pulsos: new Repositorio(b, regras({ tabela: 'pulso_portal', prefixo: 'pp', artigo: 'os pulsos', ferramentas: { criar: 'extensao.pulso', atualizar: 'extensao.pulso' }, exclusao: 'proibida', rotulo: (r) => `${r.portal} · ${r.minutos} min`, semEvento: true })),
+  pulsos: new Repositorio(b, regras({ tabela: 'pulso_portal', prefixo: 'pp', artigo: 'os pulsos', ferramentas: { criar: 'extensao.pulso', atualizar: 'extensao.pulso' }, exclusao: 'proibida', rotulo: (r) => `${r.portal} · ${comMilhar(r.minutos)} min`, semEvento: true })),
   portaisExtensao: new Repositorio(b, regras({ tabela: 'portal_extensao', prefixo: 'px', artigo: 'o portal', ferramentas: { criar: 'extensao.portal.pedir', atualizar: 'extensao.portal.configurar' }, exclusao: 'proibida', rotulo: (r) => r.portal, validar: (r) => (!r.portal.trim() ? 'Informe o portal.' : !/\./.test(r.dominio) ? 'Domínio inválido.' : null) })),
   conectoresCore: new Repositorio(b, regras({ tabela: 'conector_core', prefixo: 'cn', artigo: 'o conector', ferramentas: { criar: 'core.conectar', atualizar: 'core.conectar' }, exclusao: 'proibida', motivoExclusaoProibida: 'Conector não se apaga: desconecte.', rotulo: (r) => r.core })),
   equivalencias: new Repositorio(b, regras({ tabela: 'equivalencia_core', prefixo: 'eq', artigo: 'a equivalência', ferramentas: { criar: 'core.equivalencia', atualizar: 'core.equivalencia' }, exclusao: 'proibida', rotulo: (r) => `"${r.core_tipo_tarefa}"` })),

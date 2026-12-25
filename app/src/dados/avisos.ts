@@ -40,7 +40,7 @@ export const avisosIniciais: AvisoSistema[] = [
     para: ['u1', 'u4'],
     tipo: 'prazo',
     setor: 'societario',
-    titulo: 'Exigência da JUCESP vence em 14 dias',
+    titulo: 'Exigência da JUCESP vence em 21/11',
     detalhe: 'Metalúrgica Andrade · alteração contratual',
     quando: 'ontem',
     lidoPor: ['u1'],

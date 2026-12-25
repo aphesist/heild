@@ -1,3 +1,4 @@
+import { semQuebrarCodigo, SemQuebra } from '@/lib/siglas'
 import {
   BankIcon,
   CalculatorIcon,
@@ -24,22 +25,27 @@ import { useState, type ReactNode } from 'react'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { MedidorSublimite } from '@/components/compostos/painel-aba'
-import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode } from '@/components/kit'
+import { Carregando, EstadoErro, SeloDemonstracao, useConfirmar, usePode, ValorEditavel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Campo, CampoArea, GavetaFormulario, Passos } from '@/components/ui/formulario'
 import type { DefWidget, TamanhoWidget } from '@/components/widgets/tipos'
-import { brl, brl0, COMPETENCIA, ddmm, diasAte, fiscalS03, HOJE, pct, perfilS03, somarDias, type DeclaracaoS03, type GuiaS03 } from '@/dados/painel-s03'
+import { brl, COMPETENCIA, ddmm, diasAte, fiscalS03, HOJE, pct, perfilS03, somarDias, type DeclaracaoS03, type GuiaS03 } from '@/dados/painel-s03'
 import type { Cliente } from '@/dados/tipos'
+import { doContabil } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { servicos } from '@/servicos'
 import { widgetObrigacoesDoSetor } from './obrigacoes-setor'
 import { Aprendizado, CartaoPendente, useConversaS03, usePostarS03 } from './s03/cartoes'
 import { chaveFiscal, fiscalVazio, hojeCurto, lerEstado, useDadosS03, useEstadoFiscal, type EstadoFiscal } from './s03/estado'
+import { impedimento } from './s03/transmissao'
 import { BotaoNivel, Rotulo, SaudeConectores, SeloFase, useConectorParado, Vazio } from './s03/pecas'
 import { PedirAoIntegrante, type SugestaoPedido } from './s03/pedir'
 import { Linha, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { faltam, plural, type Par } from '@/lib/plural'
+import { Contagem } from '@/components/compostos/blocos'
 
 /**
  * Fiscal (03, 6.4; mapa S03-T01): cada obrigação do mês conferida, transmitida
@@ -47,6 +53,8 @@ import type { CtxAba, WidgetsAba } from './tipos'
  * pagamento confirmado. Os blocos mudam com o regime (Simples, MEI,
  * Presumido/Real, pessoa física) e os números são do cliente selecionado.
  */
+const LEGENDA_GUIAS = { enviadas: ['enviada', 'enviadas'], lidas: ['lida', 'lidas'], pagas: ['paga', 'pagas'], vencidas: ['vencida', 'vencidas'] } satisfies Record<string, Par>
+
 export function widgetsFiscal(ctx: CtxAba): WidgetsAba {
   const { cliente } = ctx
   if (!cliente)
@@ -129,8 +137,8 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       )}
       {tamanho === 'XL' && (
         <Tabela colunas={[{ rotulo: 'Receita segregada (S03-A05)' }, { rotulo: 'Anexo' }, { rotulo: 'Valor', direita: true }, { rotulo: 'Origem do número' }]} minimo={520}>
-          {s.segregacao.map((x) => (
-            <tr key={x.rotulo}>
+          {s.segregacao.map((x, i) => (
+            <tr key={`${i}-${x.rotulo}`}>
               <td className="py-1.5 pr-2">{x.rotulo}</td>
               <td className="py-1.5 pr-2">{x.anexo}</td>
               <td className="py-1.5 pr-2 text-right tabular-nums">{brl(x.receita)}</td>
@@ -139,7 +147,7 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
           ))}
           <tr>
             <td colSpan={4} className="text-muted-foreground py-1.5 text-xs">
-              Alíquota efetiva = (RBT12 {brl0(s.rbt12)} × {pct(s.aliquota.nominal)} − {brl0(s.aliquota.deduzir)}) ÷ RBT12 · LC 123/2006, art. 18
+              Alíquota efetiva = (RBT12 {brl(s.rbt12)} × {pct(s.aliquota.nominal)} − {brl(s.aliquota.deduzir)}) ÷ RBT12 · LC 123/2006, art. 18
             </td>
           </tr>
         </Tabela>
@@ -147,10 +155,10 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
       <div className="mt-auto flex flex-wrap items-center gap-2 text-xs">
         {transmitida ? (
           <Rotulo tom="ok">
-            <CheckIcon weight="bold" className="text-success size-3" /> PGDAS-D transmitido · recibo {transmitida.recibo}
+            <CheckIcon weight="bold" className="text-success size-3" /> <SemQuebra>PGDAS-D transmitido · recibo {transmitida.recibo}</SemQuebra>
           </Rotulo>
         ) : (
-          <span className="text-muted-foreground">PGDAS-D {COMPETENCIA}: {s.parado ? `parado: ${s.parado}` : estado.conferido ? 'conferido, pronto para transmitir' : 'preparado, aguardando a conferência (FIS-004)'}</span>
+          <span className="text-muted-foreground"><SemQuebra>PGDAS-D</SemQuebra> {COMPETENCIA}: {s.parado ? `parado: ${s.parado}` : estado.conferido ? 'conferido, pronto para transmitir' : <SemQuebra>{'preparado, aguardando a conferência (FIS-004)'}</SemQuebra>}</span>
         )}
       </div>
     </div>
@@ -160,9 +168,17 @@ function SimplesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanho
 function Dado({ rotulo, valor, detalhe }: { rotulo: string; valor: ReactNode; detalhe?: string }) {
   return (
     <div className="bg-raised min-w-0 rounded-md px-3 py-2">
-      <dt className="text-muted-foreground truncate text-xs">{rotulo}</dt>
-      <dd className="truncate font-medium tabular-nums">{valor}</dd>
-      {detalhe && <dd className="text-muted-foreground truncate text-xs">{detalhe}</dd>}
+      <dt>
+        <TextoLinha className="text-muted-foreground text-xs">{rotulo}</TextoLinha>
+      </dt>
+      <dd>
+        <TextoLinha className="font-medium tabular-nums">{valor}</TextoLinha>
+      </dd>
+      {detalhe && (
+        <dd>
+          <TextoLinha className="text-muted-foreground text-xs">{detalhe}</TextoLinha>
+        </dd>
+      )}
     </div>
   )
 }
@@ -201,8 +217,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', novas.length && 'text-warning-text')}>{novas.length}</span>
-        <span className="text-muted-foreground text-xs">{novas.length === 1 ? 'mensagem não aberta' : 'mensagens não abertas'}</span>
+        <Contagem valor={novas.length} legenda={['mensagem não aberta', 'mensagens não abertas']} className={cn('text-4xl', novas.length && 'text-warning-text')} />
       </div>
     )
   return (
@@ -223,7 +238,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">{m.assunto}</span>
                   <span className="text-muted-foreground block text-xs">
-                    {m.orgao} · recebida {ddmm(m.recebida)} · {ciencia ? `aberta em ${ddmm(ciencia)} (ciência dada)` : dias >= 0 ? `ciência tácita em ${ddmm(tacita)} (${dias} ${dias === 1 ? 'dia' : 'dias'})` : `ciência tácita em ${ddmm(tacita)}`}
+                    {m.orgao} · recebida {ddmm(m.recebida)} · {ciencia ? `aberta em ${ddmm(ciencia)} (ciência dada)` : dias >= 0 ? `ciência tácita em ${ddmm(tacita)} (${plural(dias, 'dia', 'dias')})` : `ciência tácita em ${ddmm(tacita)}`}
                   </span>
                 </span>
                 <Rotulo tom={m.classificacao === 'informativo' || m.classificacao === 'comunicado' ? 'neutro' : 'atencao'}>{m.classificacao}</Rotulo>
@@ -245,7 +260,7 @@ function CaixasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoW
                         nivel="executar com aprovação"
                         ferramenta="fiscal.caixa_postal.abrir"
                         setor="fiscal"
-                        falta={parado}
+                        parado={parado}
                         onClick={() =>
                           postar({
                             setor: 'fiscal',
@@ -317,9 +332,9 @@ function SituacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tamanh
     <div className="flex flex-col gap-2">
       <SaudeConectores ids={['integra_contador']} />
       <ul className="divide-border/70 flex flex-col divide-y">
-        {f.situacao.slice(0, tamanho === 'M' ? 2 : 4).map((x) => (
+        {f.situacao.slice(0, tamanho === 'M' ? 2 : 4).map((x, i) => (
           <Linha
-            key={x.orgao}
+            key={`${i}-${x.orgao}`}
             inicio={x.atual === 'regular' ? <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="regular" /> : <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="atenção" />}
             titulo={x.orgao}
             detalhe={`${x.atual}${x.mudou ? ` · antes: ${x.anterior}` : ''}${x.termo ? ` · ${x.termo}` : ''}`}
@@ -377,7 +392,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
           const recibo = tx?.recibo ?? d.recibo
           const pend = estado.pendentes[`transmitir:${d.id}`]
           const falha = estado.falhas[d.id]
-          const falta = !estado.conferido && !recibo ? 'conferência FIS-004' : d.falta ?? parado
+          const impede = impedimento(d, estado, parado)
           return (
             <li key={d.id} className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -398,7 +413,7 @@ function DeclaracoesBloco({ cliente }: { cliente: Cliente }) {
                 ) : pend ? (
                   <Rotulo tom="atencao">cartão aguardando</Rotulo>
                 ) : (
-                  <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.declaracao.transmitir" setor="fiscal" falta={falta} onClick={() => transmitir(d)}>
+                  <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.declaracao.transmitir" setor="fiscal" falta={impede.conferencia ?? impede.falta} parado={impede.parado} onClick={() => transmitir(d)}>
                     Transmitir
                   </BotaoNivel>
                 )}
@@ -435,7 +450,7 @@ function ApuracoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
       etapas: ['Lendo os totalizadores', grupo === 'Reinf' ? 'Cruzando com as notas tomadas' : 'Cruzando com o eSocial', 'Separando as divergências'],
       seg: 1.2,
       fim: difs.length
-        ? { texto: `Encontrei ${difs.length} divergência(s) na ${grupo}: ${difs.map((x) => `${x.item} (${brl(x.apurado - x.declarado)})`).join('; ')}. Abri a tarefa para tratar antes de transmitir.`, tarefaNova: { codigo: grupo === 'Reinf' ? 'FIS-020' : 'FIS-019', titulo: `Tratar divergência na ${grupo} ${COMPETENCIA}`, cliente: cliente.nome, setor: 'fiscal', prazo: ddmm(somarDias(HOJE, 3)), status: 'a_fazer', responsavel: { tipo: 'integrante', nome: 'Fiscal' } }, aviso: `Divergência na ${grupo} de ${cliente.nome}` }
+        ? { texto: `Encontrei ${plural(difs.length, 'divergência', 'divergências')} na ${grupo}: ${difs.map((x) => `${x.item} (${brl(x.apurado - x.declarado)})`).join('; ')}. Abri a tarefa para tratar antes de transmitir.`, tarefaNova: { codigo: grupo === 'Reinf' ? 'FIS-020' : 'FIS-019', titulo: `Tratar divergência na ${grupo} ${COMPETENCIA}`, cliente: cliente.nome, setor: 'fiscal', prazo: ddmm(somarDias(HOJE, 3)), status: 'a_fazer', responsavel: { tipo: 'integrante', nome: 'Fiscal' } }, aviso: `Divergência na ${grupo} de ${cliente.nome}` }
         : { texto: `A ${grupo} de ${cliente.nome} confere com a folha e as retenções. Pode seguir para transmitir.`, aviso: `${grupo} conferida: ${cliente.nome}` },
     })
     loja.toast(`O Fiscal começou a conferir a ${grupo}.`, { modulo: 'inicio', aba: 'time', integrante: 'i-fiscal' }, 'Acompanhar')
@@ -506,7 +521,7 @@ function ApuracoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
           ]
         })}
       </Tabela>
-      {estado.guiasNovas.length > 0 && <p className="text-muted-foreground text-xs">{estado.guiasNovas.length} rascunho(s) de guia na central.</p>}
+      {estado.guiasNovas.length > 0 && <p className="text-muted-foreground text-xs">{plural(estado.guiasNovas.length, 'rascunho', 'rascunhos')} de guia na central.</p>}
     </div>
   )
 }
@@ -522,7 +537,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
   const aprovar = async () => {
     let motivo = ''
     if (difs.length) {
-      const r = await confirmar({ titulo: `Aprovar com ${difs.length} diferença(s)?`, descricao: 'A conferência libera o transmitir. Diga por que as diferenças não impedem (fica no evento).', acao: 'Aprovar conferência', exigirMotivo: true, rotuloMotivo: 'Justificativa' })
+      const r = await confirmar({ titulo: `Aprovar com ${plural(difs.length, 'diferença', 'diferenças')}?`, descricao: 'A conferência libera o transmitir. Diga por que as diferenças não impedem (fica no evento).', acao: 'Aprovar conferência', exigirMotivo: true, rotuloMotivo: 'Justificativa' })
       if (!r) return
       motivo = typeof r === 'string' ? r : ''
     }
@@ -538,7 +553,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           return (
             <li key={x.id} className="flex items-center gap-2 text-sm">
               {Math.abs(dif) > 0.5 ? <WarningIcon weight="fill" className="text-warning size-4 shrink-0" aria-label="diferença" /> : <CheckIcon weight="bold" className="text-success size-4 shrink-0" aria-label="confere" />}
-              <span className="min-w-0 flex-1 truncate">{x.rotulo}</span>
+              <TextoLinha className="flex-1">{x.rotulo}</TextoLinha>
               <span className={cn('text-xs tabular-nums', Math.abs(dif) > 0.5 ? 'text-warning-text' : 'text-muted-foreground')}>{Math.abs(dif) > 0.5 ? `dif. ${brl(dif)}` : 'confere'}</span>
             </li>
           )
@@ -563,7 +578,7 @@ function ConferenciaBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           </BotaoNivel>
         )}
         {estado.conferido && (
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => (atualizar((x) => ({ ...x, conferido: undefined })), loja.registrar(usuario.nome, `Desfez a conferência fiscal · ${cliente.nome}`))}>
+          <Button data-desfazer="botao/fiscal/conferencia" size="sm" variant="ghost" className="text-muted-foreground" onClick={() => (atualizar((x) => ({ ...x, conferido: undefined })), loja.registrar(usuario.nome, `Desfez a conferência fiscal · ${cliente.nome}`))}>
             Desfazer
           </Button>
         )}
@@ -585,7 +600,9 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
   const [erro, setErro] = useState<string | null>(null)
   const guias = [...f.guias, ...estado.guiasNovas].map((g) => guiaAtual(g, estado))
   const comImposto = guias.filter((g) => g.valor > 0)
-  const naoEnviadas = comImposto.filter((g) => !g.enviada)
+  const estaVencida = (g: GuiaS03) => !g.paga && g.valor > 0 && diasAte(g.vencimento) < 0
+  // O lote é o que cabe mandar agora: a paga não vai, a vencida só depois de recalculada (o valor dela mudou) e o DAS sai sozinho (FIS-010).
+  const paraEnviar = comImposto.filter((g) => !g.enviada && !g.paga && !(estaVencida(g) && !g.recalculo) && !g.tributo.startsWith('DAS'))
   const enviarDireto = (g: GuiaS03) => {
     // DAS e DAS-MEI: FIS-010 foi promovida para "faz sozinho" (Configurações › Integrantes).
     atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], enviada: true } } }))
@@ -595,16 +612,17 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
     loja.registrar(usuario.nome, `Enviou o ${g.tributo} ${g.competencia} a ${cliente.nome} (FIS-010, executar)`)
     loja.toast(`${g.tributo} enviado ao contato de guias. O registro de entrega mostra quando abrirem.`, { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
   }
-  const enviarComCartao = (lista: GuiaS03[]) =>
+  const aPagar = (g: (typeof paraEnviar)[number]) => g.recalculo?.total ?? g.valor
+  const enviarComCartao = (lista: typeof paraEnviar) =>
     postar({
       setor: 'fiscal',
       acao: 'fiscal.guia.enviar',
       cliente: { id: cliente.id, nome: cliente.nome },
       chave: 'enviar-guias',
-      texto: `Separei ${lista.length} guia(s) de ${cliente.nome} para enviar ao contato de guias. Confere os valores.`,
-      resumo: `Enviar ${lista.length} guia(s) · ${cliente.nome}`,
-      argumentos: lista.map((g) => ({ rotulo: g.tributo, valor: `${brl(g.valor)} · vence ${ddmm(g.vencimento)}` })),
-      dados: { guias: lista.map((g) => g.id), nomes: lista.map((g) => `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`), competencia: COMPETENCIA, lista: lista.map((g) => `${g.tributo} ${brl(g.valor)}`).join(', ') },
+      texto: `Separei ${plural(lista.length, 'guia', 'guias')} de ${cliente.nome} para enviar ao contato de guias. Confere os valores.`,
+      resumo: `Enviar ${plural(lista.length, 'guia', 'guias')} · ${cliente.nome}`,
+      argumentos: lista.map((g) => ({ rotulo: g.tributo, valor: `${brl(aPagar(g))} · vence ${ddmm(g.recalculo?.novoVencimento ?? g.vencimento)}` })),
+      dados: { guias: lista.map((g) => g.id), nomes: lista.map((g) => `${g.tributo} ${g.competencia.replace('/', '-')}.pdf`), competencia: COMPETENCIA, lista: lista.map((g) => `${g.tributo} ${brl(aPagar(g))}`).join(', ') },
     })
   const cobrar = (g: GuiaS03 & { cobrancas?: number }) =>
     postar({
@@ -631,24 +649,18 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       .finally(() => setRecalc(null))
   }
   const marcarPaga = (g: GuiaS03) => {
-    atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: true, lida: true } } }))
-    loja.registrar(usuario.nome, `Marcou como paga: ${g.tributo} ${g.competencia} · ${cliente.nome} (pagamento conferido no extrato)`)
-    loja.toastDesfazer(`${g.tributo} marcada como paga.`, () => atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: false } } })))
+    loja.fazerComDesfazer('fiscal/guia/paga', `${g.tributo} marcada como paga.`, () => {
+      atualizar((x) => ({ ...x, guias: { ...x.guias, [g.id]: { ...x.guias[g.id], paga: true, lida: true } } }))
+      loja.registrar(usuario.nome, `Marcou como paga: ${g.tributo} ${g.competencia} · ${cliente.nome} (pagamento conferido no extrato)`)
+    })
   }
   if (tamanho === 'M')
     return (
       <div className="grid h-full grid-cols-4 items-end gap-2">
-        {[
-          { r: 'enviadas', v: comImposto.filter((x) => x.enviada).length },
-          { r: 'lidas', v: comImposto.filter((x) => x.lida).length },
-          { r: 'pagas', v: comImposto.filter((x) => x.paga).length },
-          { r: 'vencidas', v: comImposto.filter((x) => !x.paga && diasAte(x.vencimento) < 0).length },
-        ].map((x) => (
-          <div key={x.r} className="flex flex-col">
-            <span className="font-heading text-2xl font-light tabular-nums">{x.v}</span>
-            <span className="text-muted-foreground text-xs">{x.r}</span>
-          </div>
-        ))}
+        <Contagem valor={comImposto.filter((x) => x.enviada).length} legenda={LEGENDA_GUIAS.enviadas} />
+        <Contagem valor={comImposto.filter((x) => x.lida).length} legenda={LEGENDA_GUIAS.lidas} />
+        <Contagem valor={comImposto.filter((x) => x.paga).length} legenda={LEGENDA_GUIAS.pagas} />
+        <Contagem valor={comImposto.filter((x) => !x.paga && diasAte(x.vencimento) < 0).length} legenda={LEGENDA_GUIAS.vencidas} />
       </div>
     )
   const pendEnvio = estado.pendentes['enviar-guias']
@@ -657,7 +669,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       {erro && <Erro texto={erro} onTentar={() => setErro(null)} />}
       <Tabela colunas={[{ rotulo: 'Tributo' }, { rotulo: 'Valor', direita: true }, { rotulo: 'Vence' }, { rotulo: 'Situação' }, { rotulo: '' }]} minimo={660}>
         {guias.map((g) => {
-          const vencida = !g.paga && g.valor > 0 && diasAte(g.vencimento) < 0
+          const vencida = estaVencida(g)
           const pend = estado.pendentes[`cobrar:${g.id}`]
           return (
             <tr key={g.id} className={cn(vencida && 'bg-destructive/5')}>
@@ -677,7 +689,7 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
                     <Rotulo tom={g.paga ? 'ok' : vencida ? 'erro' : 'neutro'}>{g.paga && <CheckIcon weight="bold" className="text-success size-3" />}{vencida ? 'vencida' : 'paga'}</Rotulo>
                   </span>
                 ) : (
-                  <Rotulo tom="neutro">guia não gerada</Rotulo>
+                  <Rotulo tom="neutro" className="max-w-full">guia não gerada</Rotulo>
                 )}
                 {pend && <CartaoPendente id={pend} className="mt-1" />}
               </td>
@@ -710,9 +722,9 @@ function GuiasBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
       {pendEnvio ? (
         <CartaoPendente id={pendEnvio} />
       ) : (
-        naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length > 0 && (
-          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.guia.enviar" setor="fiscal" className="w-fit" onClick={() => enviarComCartao(naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')))}>
-            Enviar {naoEnviadas.filter((g) => !g.tributo.startsWith('DAS')).length} guia(s) ao cliente
+        paraEnviar.length > 0 && (
+          <BotaoNivel compacto nivel="executar com aprovação" ferramenta="fiscal.guia.enviar" setor="fiscal" className="w-fit" onClick={() => enviarComCartao(paraEnviar)}>
+            Enviar {plural(paraEnviar.length, 'guia', 'guias')} ao cliente
           </BotaoNivel>
         )
       )}
@@ -728,8 +740,7 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     const atrasadas = f.parcelamentos.reduce((t, x) => t + x.atrasadas, 0)
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', atrasadas && 'text-warning-text')}>{atrasadas}</span>
-        <span className="text-muted-foreground text-xs">{atrasadas === 1 ? 'parcela atrasada' : 'parcelas atrasadas'}</span>
+        <Contagem valor={atrasadas} legenda={['parcela atrasada', 'parcelas atrasadas']} className={cn('text-4xl', atrasadas && 'text-warning-text')} />
       </div>
     )
   }
@@ -737,11 +748,11 @@ function ParcelamentosBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: T
     <ul className="flex flex-col gap-1.5">
       {f.parcelamentos.map((x) => (
         <li key={x.id} className="text-sm">
-          <span className="block truncate">{x.modalidade}</span>
+          <TextoLinha>{x.modalidade}</TextoLinha>
           <span className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
-            {x.pagas} de {x.total} pagas · {brl(x.parcela)}/mês ·{' '}
+            {x.pagas} de {plural(x.total, 'paga', 'pagas')} · {brl(x.parcela)}/mês ·{' '}
             <span className={cn(x.atrasadas && 'text-warning-text font-medium')}>
-              {x.atrasadas} atrasada{x.atrasadas === 1 ? '' : 's'} ({x.risco})
+              {plural(x.atrasadas, 'atrasada', 'atrasadas')} ({x.risco})
             </span>
           </span>
         </li>
@@ -794,8 +805,8 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
               titulo={c.nome}
               detalhe={positiva ? `positiva · causa: ${c0.causa ?? 'pendência no órgão'}` : `válida até ${c.validade}${estado.certidoes[c0.nome] ? ` · emitida ${estado.certidoes[c0.nome].emitida}` : ''}`}
               fim={
-                <span className="flex items-center gap-1">
-                  <Rotulo tom={positiva ? 'erro' : c.dias <= 30 ? 'atencao' : 'neutro'}>{positiva ? 'positiva' : `${c.dias} dias`}</Rotulo>
+                <span className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+                  <Rotulo tom={positiva ? 'erro' : c.dias <= 30 ? 'atencao' : 'neutro'}>{positiva ? 'positiva' : `${plural(c.dias, 'dia', 'dias')}`}</Rotulo>
                   {tamanho !== 'M' && (
                     <BotaoNivel compacto nivel="executar" ferramenta="fiscal.certidao.emitir" setor="fiscal" variante="ghost" onClick={() => emitir(c.nome, c0.causa)}>
                       {emitindo === c.nome ? 'Emitindo…' : 'Emitir'}
@@ -822,7 +833,7 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
                   <span className="min-w-0 grow basis-40 text-sm">
                     {i.numero} · {i.assunto}
                     <span className="text-muted-foreground block text-xs">
-                      {i.orgao} · prazo {ddmm(i.prazo)} ({dias} dias) · pede: {i.documentos.join(', ')}
+                      {i.orgao} · prazo {ddmm(i.prazo)} ({plural(dias, 'dia', 'dias')}) · pede: {i.documentos.join(', ')}
                       {i.multa ? ` · multa possível ${brl(i.multa)}` : ''}
                     </span>
                   </span>
@@ -856,7 +867,7 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
               acao: 'fiscal.intimacao.responder',
               cliente: { id: cliente.id, nome: cliente.nome },
               chave: `intimacao:${intim.id}`,
-              texto: `Rascunhei a resposta à ${intim.numero} com ${intim.documentos.length} documento(s). Aprova para eu protocolar.`,
+              texto: `Rascunhei a resposta à ${intim.numero} com ${plural(intim.documentos.length, 'documento', 'documentos')}. Aprova para eu protocolar.`,
               resumo: `Responder ${intim.numero} · ${cliente.nome}`,
               argumentos: [{ rotulo: 'Órgão', valor: intim.orgao }, { rotulo: 'Prazo', valor: ddmm(intim.prazo) }, { rotulo: 'Anexos', valor: intim.documentos.join(', ') }],
               expira: `expira em ${ddmm(somarDias(intim.prazo, -1))}`,
@@ -869,8 +880,8 @@ function CertidoesBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
           <Campo rotulo="Texto da resposta">{(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={7} />}</Campo>
           <div className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground text-xs">Documentos anexados</span>
-            {intim.documentos.map((d) => (
-              <span key={d} className="flex items-center gap-1.5">
+            {intim.documentos.map((d, i) => (
+              <span key={`${i}-${d}`} className="flex items-center gap-1.5">
                 <CheckIcon className="text-success size-3.5" /> {d}
               </span>
             ))}
@@ -891,16 +902,18 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
     <div className="flex flex-col gap-1.5">
       {f.trimestresReinf.slice(tamanho === 'M' ? -2 : 0).map((t) => (
         <div key={t.id} className="bg-raised rounded-md px-3 py-1.5">
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
             <LockSimpleIcon className="size-4 shrink-0" aria-label="travado" />
-            <span className="min-w-0 flex-1 truncate">{t.trimestre}</span>
-            {t.complementares > 0 && <Rotulo tom="atencao">{t.complementares} complementar</Rotulo>}
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
-              protocolo
-            </Button>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => fluxos.baixar(`REINF ${t.trimestre.replace('/', '-')} · ${cliente.nome}.csv`)}>
-              exportar
-            </Button>
+            <TextoLinha className="grow basis-20" title={t.trimestre}>{t.trimestre}</TextoLinha>
+            {t.complementares > 0 && <Rotulo tom="atencao">{plural(t.complementares, 'complementar', 'complementares')}</Rotulo>}
+            <span className="-mr-2 ml-auto flex shrink-0">
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setAberto(aberto === t.id ? null : t.id)}>
+                protocolo
+              </Button>
+              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => fluxos.baixar(`REINF ${t.trimestre.replace('/', '-')} · ${cliente.nome}.csv`)}>
+                exportar
+              </Button>
+            </span>
           </div>
           {aberto === t.id && (
             <p className="text-muted-foreground pl-6 text-xs">
@@ -918,15 +931,22 @@ function ReinfBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWi
 function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: TamanhoWidget }) {
   const { f, estado, atualizar } = useFiscal(cliente)
   const postar = usePostarS03()
-  const [editar, setEditar] = useState(false)
-  const [texto, setTexto] = useState(f.resumoMes)
+  const loja = useLoja()
+  const { usuario } = useSessao()
+  const texto = estado.resumoTexto ?? f.resumoMes
+  const mudarTexto = (v: string) => {
+    atualizar((x) => ({ ...x, resumoTexto: v }))
+    loja.registrar(usuario.nome, `Mudou o resumo fiscal de ${COMPETENCIA} de ${cliente.nome}`)
+  }
   const pend = estado.pendentes['resumo']
   return (
     <div className="flex h-full flex-col gap-2">
-      <p className="bg-raised line-clamp-4 rounded-md px-3 py-2 text-sm leading-relaxed">{texto}</p>
+      <p className="bg-raised rounded-md px-3 py-2 text-sm leading-relaxed">
+        <ValorEditavel rotulo="Resumo do mês" valor={texto} config={{ tipo: 'texto', multilinha: true, validar: (v) => (v.trim() ? null : 'Escreva o resumo que o cliente recebe.') }} desabilitado={!!pend || estado.resumo === 'enviado'} onMudar={mudarTexto} />
+      </p>
       {tamanho !== 'M' && (
         <div className="text-muted-foreground text-xs">
-          Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”
+          <SemQuebra>Respostas recorrentes (FIS-044): “como pago o DAS?”, “o que é a DCTFWeb?”, “por que a guia mudou de valor?”</SemQuebra>
         </div>
       )}
       {pend && <CartaoPendente id={pend} />}
@@ -938,9 +958,6 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
         ) : (
           !pend && (
             <>
-              <Button size="sm" variant="ghost" onClick={() => setEditar(true)}>
-                Editar
-              </Button>
               <BotaoNivel
                 compacto
                 nivel="executar com aprovação"
@@ -957,11 +974,6 @@ function ComunicacaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Tam
           )
         )}
       </div>
-      {editar && (
-        <GavetaFormulario aberta onFechar={() => setEditar(false)} titulo="Resumo do mês" descricao="Prévia do que o cliente recebe pelo canal do assunto “guias”." acao="Salvar" onAcao={() => setEditar(false)}>
-          <Campo rotulo="Texto">{(id) => <CampoArea id={id} valor={texto} onMudar={setTexto} linhas={6} />}</Campo>
-        </GavetaFormulario>
-      )}
     </div>
   )
 }
@@ -979,7 +991,7 @@ function CreditosBloco({ cliente }: { cliente: Cliente }) {
           <span className="min-w-0 flex-1">
             <span className="block">{c.tributo}</span>
             <span className="text-muted-foreground block text-xs">
-              estimado {brl0(c.valor)} · {c.origem}
+              estimado {brl(c.valor)} · {c.origem}
             </span>
           </span>
           <SeloFase fase={c.fase} />
@@ -1074,8 +1086,8 @@ function CarneLeaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
       {tamanho === 'XL' && (
         <ul className="grid grid-cols-2 gap-1.5 text-xs">
           <li className="text-muted-foreground col-span-2">Receita Saúde: {pf.receitaSaude ? 'recibos emitidos pelo app da Receita entram sozinhos' : 'não se aplica (não é profissional de saúde)'}</li>
-          {pf.outros.map((o) => (
-            <li key={o.item} className="bg-raised flex items-center gap-2 rounded-sm px-2 py-1">
+          {pf.outros.map((o, i) => (
+            <li key={`${i}-${o.item}`} className="bg-raised flex items-center gap-2 rounded-sm px-2 py-1">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">{o.item}</span>
                 <span className="text-muted-foreground">{o.situacao}</span>
@@ -1093,7 +1105,7 @@ function CarneLeaoBloco({ cliente, tamanho }: { cliente: Cliente; tamanho: Taman
 
 function useClientesFiscal() {
   const loja = useLoja()
-  return loja.clientes.filter((c) => !c.servicos || c.servicos.includes('contabil'))
+  return loja.clientes.filter(doContabil)
 }
 
 function CarteiraFiscal() {
@@ -1102,6 +1114,7 @@ function CarteiraFiscal() {
   const postar = usePostarS03()
   const pode = usePode('fiscal.declaracao.transmitir_lote', { setor_id: 'fiscal' })
   const fluxos = useFluxos()
+  const conector = useConectorParado('integra_contador')
   const linhas = clientes.map((c) => {
     const p = perfilS03(c)
     const f = fiscalS03(p)
@@ -1109,7 +1122,9 @@ function CarteiraFiscal() {
     const principal = f.declaracoes.find((d) => d.nome === 'PGDAS-D' || d.nome === 'DCTFWeb')
     const guias = f.guias.filter((g) => g.valor > 0).map((g) => guiaAtual(g, e))
     const tx = principal ? e.transmitidas[principal.id] : undefined
-    const fora = principal && !tx ? principal.falta : undefined
+    const i = principal && !tx ? impedimento(principal, e, conector) : undefined
+    const pedida = principal && e.pendentes[`transmitir:${principal.id}`] ? 'cartão aguardando aprovação' : undefined
+    const fora = i ? [i.falta && faltam(i.falta), i.parado, i.conferencia && faltam(i.conferencia), pedida].filter(Boolean).join(' · ') : ''
     return { c, p, f, e, principal, tx, fora, guias, novas: [...e.caixasExtras, ...f.caixas].filter((m) => !e.abertas[m.id]).length }
   })
   const pgdas = linhas.filter((l) => l.principal?.nome === 'PGDAS-D' && !l.tx)
@@ -1119,9 +1134,9 @@ function CarteiraFiscal() {
     postar({
       setor: 'fiscal',
       acao: 'fiscal.lote',
-      texto: `PGDAS-D de outubro de ${prontos.length} clientes pronto. ${deFora.length ? `${deFora.length} de fora: ${deFora.map((l) => `${l.c.nome} (${l.fora})`).join('; ')}.` : ''} Aprova o lote ou um a um.`,
-      resumo: `Transmitir PGDAS-D 10/2026 de ${prontos.length} clientes`,
-      argumentos: [...prontos.map((l) => ({ rotulo: l.c.nome, valor: brl(l.principal!.valor ?? 0) })), ...deFora.map((l) => ({ rotulo: `${l.c.nome} (de fora)`, valor: l.fora! }))],
+      texto: `PGDAS-D de outubro de ${plural(prontos.length, 'cliente pronto', 'clientes prontos')}. ${deFora.length ? `${deFora.length} de fora: ${deFora.map((l) => `${l.c.nome} (${l.fora})`).join('; ')}.` : ''} Aprova o lote ou um a um.`,
+      resumo: `Transmitir PGDAS-D 10/2026 de ${plural(prontos.length, 'cliente', 'clientes')}`,
+      argumentos: [...prontos.map((l) => ({ rotulo: l.c.nome, valor: brl(l.principal!.valor ?? 0) })), ...deFora.map((l) => ({ rotulo: `${l.c.nome} (de fora)`, valor: l.fora }))],
       lote: prontos.length,
       expira: 'expira em 19/11 (véspera do prazo)',
       dados: { itens: prontos.map((l) => ({ id: l.c.id, nome: l.c.nome, declId: l.principal!.id, valor: l.principal!.valor })) },
@@ -1130,7 +1145,13 @@ function CarteiraFiscal() {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 grow basis-40 text-sm">
-          PGDAS-D de outubro de <strong className="font-medium">{prontos.length} {prontos.length === 1 ? 'cliente pronto' : 'clientes prontos'}</strong>
+          {prontos.length ? (
+            <>
+              <SemQuebra>PGDAS-D de outubro de</SemQuebra> <strong className="font-medium">{plural(prontos.length, 'cliente pronto', 'clientes prontos')}</strong>
+            </>
+          ) : (
+            <SemQuebra>Nenhum PGDAS-D de outubro pronto</SemQuebra>
+          )}
           {deFora.length ? `; ${deFora.length} de fora` : ''}.
         </p>
         {pode && prontos.length > 0 && (
@@ -1148,14 +1169,14 @@ function CarteiraFiscal() {
             </td>
             <td className="py-1.5 pr-2">
               {!l.principal ? (
-                <span className="text-muted-foreground text-xs">{l.p.tipo === 'pf' ? 'carnê-leão · IRPF' : l.p.tipo === 'mei' ? 'DAS-MEI (sem declaração mensal)' : '—'}</span>
+                <span className="text-muted-foreground text-xs">{l.p.tipo === 'pf' ? 'carnê-leão · IRPF' : l.p.tipo === 'mei' ? <SemQuebra>{'DAS-MEI (sem declaração mensal)'}</SemQuebra> : '—'}</span>
               ) : l.tx ? (
                 <Rotulo tom="ok">
                   <CheckIcon weight="bold" className="text-success size-3" /> {l.principal.nome} transmitida
                 </Rotulo>
               ) : l.fora ? (
                 <span className="text-xs">
-                  <Rotulo tom="atencao">{l.principal.nome} de fora</Rotulo> <span className="text-muted-foreground">{l.fora}</span>
+                  <Rotulo tom="atencao">{l.principal.nome} de fora</Rotulo> <span className="text-muted-foreground">{semQuebrarCodigo(l.fora)}</span>
                 </span>
               ) : (
                 <Rotulo tom="info">{l.principal.nome} pronta</Rotulo>
@@ -1181,21 +1202,18 @@ function GuiasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
     const gs = fiscalS03(perfilS03(c)).guias.filter((g) => g.valor > 0).map((g) => guiaAtual(g, e))
     return { c, enviadas: gs.filter((g) => g.enviada).length, lidas: gs.filter((g) => g.lida).length, pagas: gs.filter((g) => g.paga).length, vencidas: gs.filter((g) => !g.paga && diasAte(g.vencimento) < 0).length }
   })
-  const t = (k: 'enviadas' | 'lidas' | 'pagas' | 'vencidas') => linhas.reduce((s, l) => s + l[k], 0)
+  const t = (k: keyof typeof LEGENDA_GUIAS) => linhas.reduce((s, l) => s + l[k], 0)
   if (tamanho !== 'XL')
     return (
       <div className={cn('grid h-full grid-cols-4 gap-2', tamanho === 'M' ? 'items-end' : 'content-start')}>
         {(['enviadas', 'lidas', 'pagas', 'vencidas'] as const).map((k) => (
-          <div key={k} className="flex flex-col">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', k === 'vencidas' && t(k) > 0 && 'text-destructive-text')}>{t(k)}</span>
-            <span className="text-muted-foreground text-xs">{k}</span>
-          </div>
+          <Contagem key={k} valor={t(k)} legenda={LEGENDA_GUIAS[k]} className={k === 'vencidas' && t(k) > 0 ? 'text-destructive-text' : undefined} />
         ))}
         {tamanho === 'G' && (
           <ul className="col-span-4 mt-2 flex flex-col gap-1 text-xs">
             {linhas.filter((l) => l.vencidas).map((l) => (
               <li key={l.c.id} className="text-destructive-text">
-                {l.c.nome}: {l.vencidas} vencida(s)
+                {l.c.nome}: {plural(l.vencidas, 'vencida', 'vencidas')}
               </li>
             ))}
           </ul>
@@ -1227,8 +1245,7 @@ function CaixasCarteira({ tamanho }: { tamanho: TamanhoWidget }) {
   if (tamanho === 'P')
     return (
       <div className="flex h-full flex-col justify-end">
-        <span className={cn('font-heading text-4xl font-light tabular-nums', itens.length && 'text-warning-text')}>{itens.length}</span>
-        <span className="text-muted-foreground text-xs">não abertas na carteira</span>
+        <Contagem valor={itens.length} legenda={['não aberta na carteira', 'não abertas na carteira']} className={cn('text-4xl', itens.length && 'text-warning-text')} />
       </div>
     )
   if (!itens.length) return <Vazio>Nenhuma mensagem pendente na carteira.</Vazio>
@@ -1256,7 +1273,7 @@ function CampanhaCarteira() {
         return (
           <li key={c.id} className="flex items-center gap-2 text-sm">
             <UserFocusIcon className="text-muted-foreground size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{c.nome}</span>
+            <TextoLinha className="flex-1">{c.nome}</TextoLinha>
             <span className="text-muted-foreground text-xs">
               {etapasIrpf[etapa]} · docs {e.irpf.coletados ?? pf.campanha.coletados}/{pf.campanha.pedidos}
             </span>

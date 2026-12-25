@@ -81,6 +81,7 @@ export function PainelTela({ abaId, cliente, clientesNaCarteira, tarefas, integr
     return [
       ...perfilBase.filter((c) => c.rotulo === 'Regime' || c.rotulo === 'UF'),
       { rotulo: 'Obrigações abertas', valor: String(abertas.length) },
+      // plural: nome do campo na ficha ("Atrasadas: 1"), como "Obrigações abertas", e não a legenda da contagem.
       { rotulo: 'Atrasadas', valor: String(atrasadas), alerta: atrasadas > 0 },
       { rotulo: 'Em risco ou vence hoje', valor: String(risco), alerta: risco > 0 },
     ]
@@ -98,7 +99,7 @@ export function PainelTela({ abaId, cliente, clientesNaCarteira, tarefas, integr
   const chave = `painel-${chavePadrao(aba.id, !cliente, cliente?.regime === 'Simples Nacional')}${soFicha ? '-proposta' : ''}`
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         {/* A */}
         <CabecalhoAba

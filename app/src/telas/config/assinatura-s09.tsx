@@ -3,14 +3,16 @@ import { useState } from 'react'
 import { useContas, useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { Caixa, TituloBloco } from '@/components/compostos/blocos'
-import { useConfirmar } from '@/components/kit'
+import { ListaComTeto, useConfirmar } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, GavetaFormulario } from '@/components/ui/formulario'
 import { registrar } from '@/nucleo/repositorios'
 import { plural } from '@/telas/financeiro/comum'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { reais } from './comum-s09'
 import { precoComplemento, useComplementos, type Complementos } from './marca-branca'
+import { porcento } from '@/lib/numeros'
 
 /**
  * Blocos novos de Configurações › Assinatura (S09-T10): pacotes de área com
@@ -66,7 +68,7 @@ export function Complementos() {
                 <span className="block">
                   {nome} <span className="text-muted-foreground text-xs">· {precoComplemento[k]}</span>
                 </span>
-                <span className="text-muted-foreground block text-xs">{descricao}</span>
+                <span className="text-muted-foreground block text-xs">{semQuebrarCodigo(descricao)}</span>
               </span>
               {c[k] ? <Badge variant="sucesso">contratado</Badge> : <Badge variant="outline">não contratado</Badge>}
               <Button size="sm" variant={c[k] ? 'ghost' : 'outline'} className="rounded-full" onClick={() => void alternar(k)}>
@@ -121,15 +123,16 @@ export function Pacotes() {
 
 /** Configurador de preço do Jurídico (S09-A78; JU-12, 3). Esboço: a equação completa é da S11. */
 function ConfiguradorJuridico({ inicial, onFechar, onSalvar }: { inicial: { contratado: boolean; advogados: number; processos: number } | null; onFechar: () => void; onSalvar: (j: { contratado: boolean; advogados: number; processos: number }) => void }) {
-  const [adv, setAdv] = useState(String(inicial?.advogados ?? 3))
-  const [proc, setProc] = useState(String(inicial?.processos ?? 300))
-  const a = Math.max(0, Number(adv) || 0)
-  const p = Math.max(0, Number(proc) || 0)
+  const [adv, setAdv] = useState<number | null>(inicial?.advogados ?? 3)
+  const [proc, setProc] = useState<number | null>(inicial?.processos ?? 300)
+  const a = adv ?? 0
+  const p = proc ?? 0
+  // resumo: arredonda as faixas de 100 processos, e não o preço
   const preco = 490 + a * 89 + Math.ceil(p / 100) * 60
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Configurador do Jurídico" descricao="Base + por advogado + por faixa de 100 processos monitorados. Valores de demonstração; a equação final é a do JU-12." acao="Adicionar à assinatura" acaoDesabilitada={a < 1} onAcao={() => onSalvar({ contratado: true, advogados: a, processos: p })}>
-      <Campo rotulo="Advogados">{(id) => <CampoTexto id={id} valor={adv} onMudar={setAdv} mono />}</Campo>
-      <Campo rotulo="Processos monitorados">{(id) => <CampoTexto id={id} valor={proc} onMudar={setProc} mono />}</Campo>
+      <Campo rotulo="Advogados">{(id) => <CampoNumero id={id} tipo="quantidade" min={1} max={999} nome="Advogados" valor={adv} onMudar={setAdv} />}</Campo>
+      <Campo rotulo="Processos monitorados">{(id) => <CampoNumero id={id} tipo="quantidade" max={999_999} nome="Processos" valor={proc} onMudar={setProc} />}</Campo>
       <p className="text-sm">
         Preço estimado: <strong className="font-medium">{reais(preco)}/mês</strong>
       </p>
@@ -152,16 +155,21 @@ export function PlanosIa() {
   return (
     <Caixa>
       <TituloBloco descricao="Cada pessoa tem o seu plano de IA. A pessoa vê só a % do próprio limite; aqui o Administrador vê o uso nas janelas de 5 horas e de 7 dias.">Planos de IA por pessoa</TituloBloco>
-      <ul className="divide-border/70 flex flex-col divide-y">
-        {contas.map((u, i) => {
+      <ListaComTeto
+        itens={contas}
+        chave={(u) => u.id}
+        titulo="Planos de IA por pessoa"
+        teto={12}
+        vazio={<p className="text-muted-foreground text-sm">Nenhuma conta ativa.</p>}
+        render={(u, i) => {
           const pl = planosIa.find((p) => p.id === planoDe(u.id, u.papel))!
           const uso5 = Math.round(pl.janela5h * (((i * 37) % 90) + 5) / 100)
           const uso7 = Math.round(pl.janela7d * (((i * 53) % 85) + 10) / 100)
           return (
-            <li key={u.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+            <div className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <span className="min-w-0 flex-1 basis-40">{u.nome}</span>
               <span className="text-muted-foreground w-44 text-xs tabular-nums">
-                5 h: {Math.round((uso5 / pl.janela5h) * 100)}% · 7 dias: {Math.round((uso7 / pl.janela7d) * 100)}%
+                5 h: {porcento(Math.round((uso5 / pl.janela5h) * 100))} · 7 dias: {porcento(Math.round((uso7 / pl.janela7d) * 100))}
               </span>
               <span className="w-36">
                 <CampoEscolha
@@ -174,10 +182,10 @@ export function PlanosIa() {
                   opcoes={planosIa.map((p) => ({ valor: p.id, rotulo: p.nome }))}
                 />
               </span>
-            </li>
+            </div>
           )
-        })}
-      </ul>
+        }}
+      />
     </Caixa>
   )
 }

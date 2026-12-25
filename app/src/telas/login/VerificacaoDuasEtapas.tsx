@@ -57,6 +57,7 @@ export function QrSimulado({ semente, className }: { semente: string; className?
     const canto = (x: number, y: number) => (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8)
     const l: string[] = []
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!canto(x, y) && r() < 0.47) l.push(`M${x} ${y}h1v1h-1z`)
+    // plural: desenho do QR
     for (const [cx, cy] of [[0, 0], [n - 7, 0], [0, n - 7]]) l.push(`M${cx} ${cy}h7v7h-7zM${cx + 1} ${cy + 1}v5h5v-5zM${cx + 2} ${cy + 2}h3v3h-3z`)
     return l.join('')
   }, [semente])
@@ -74,8 +75,8 @@ export function CodigosRecuperacao({ codigos }: { codigos: string[] }) {
   return (
     <div className="bg-sunken/60 flex min-w-0 flex-col gap-2 rounded-lg p-3">
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-1" data-codigos-recuperacao>
-        {codigos.map((c) => (
-          <li key={c} className="font-mono text-sm tabular-nums">
+        {codigos.map((c, i) => (
+          <li key={`${i}-${c}`} className="font-mono text-sm tabular-nums">
             {c}
           </li>
         ))}

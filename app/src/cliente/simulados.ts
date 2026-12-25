@@ -1,6 +1,7 @@
 import { servicos } from '@/servicos'
 import { simular } from '@/servicos/simular'
 import type { Resultado } from '@/servicos'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 /**
  * Chamadas externas do app do cliente que não têm serviço próprio em
@@ -49,7 +50,7 @@ export const consultarProcuracao = (orgao: string) => simular('Integra Contador 
 
 /** Pacote do mês: zip com manifesto (lista e hashes) (06, 3.3). */
 export const gerarPacoteMes = (arquivos: { nome: string; hash: string }[], competencia: string) =>
-  simular('Armazenamento (pacote do mês)', () => ({ nome: `documentos-${competencia.replace('/', '-')}.zip`, manifesto: arquivos, tamanho: `${(arquivos.length * 0.4 + 0.2).toFixed(1).replace('.', ',')} MB` }), { latencia: [900, 1600] })
+  simular('Armazenamento (pacote do mês)', () => ({ nome: `documentos-${competencia.replace('/', '-')}.zip`, manifesto: arquivos, tamanho: tamanhoLegivel((arquivos.length * 0.4 + 0.2) * 1024 ** 2) }), { latencia: [900, 1600] })
 
 /** Exportação do que é do cliente (modo leitura após a saída do escritório, 06, 12.6). */
 export const exportarTudo = (total: number) => simular('Armazenamento (exportação)', () => ({ nome: 'exportacao-completa.zip', arquivos: total, formato: 'ZIP com índice CSV e manifesto de hashes' }), { latencia: [1400, 2400] })

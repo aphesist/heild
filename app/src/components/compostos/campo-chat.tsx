@@ -9,6 +9,7 @@ import { useSuposicoes } from '@/hooks/useSuposicoes'
 import type { CampoSuposicao, Suposicao } from '@/lib/suposicoes'
 import type { PadroesSuposicao } from '@/lib/suposicoes-ia'
 import { cn } from '@/lib/utils'
+import { tamanhoLegivel } from '@/lib/tamanho'
 
 interface Props {
   onEnviar?: (texto: string, anexos: Anexo[], suposicoes?: Suposicao[]) => void
@@ -22,12 +23,6 @@ interface Props {
   /** Algo a mais à direita, antes do microfone (ex.: limite de uso em tela estreita). */
   acessorio?: ReactNode
   className?: string
-}
-
-function tamanhoLegivel(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 /**

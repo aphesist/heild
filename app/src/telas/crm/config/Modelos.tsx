@@ -163,9 +163,9 @@ function EditorModelo({
           <div className="flex flex-col gap-2">
             <CampoArea id={id} valor={m.texto} onMudar={(v) => set('texto', v)} placeholder="Olá, {nome}! …" />
             <div className="flex flex-wrap gap-1">
-              {variaveisModelo.map((v) => (
+              {variaveisModelo.map((v, i) => (
                 <button
-                  key={v.nome}
+                  key={`${i}-${v.nome}`}
                   type="button"
                   title={v.descricao}
                   onClick={() => set('texto', `${m.texto}{${v.nome}}`)}
@@ -227,8 +227,8 @@ function EditorModelo({
           </div>
           {m.botoes.filter(Boolean).length > 0 && (
             <div className="flex max-w-[90%] flex-wrap gap-1.5">
-              {m.botoes.filter(Boolean).map((b) => (
-                <span key={b} className="bg-raised shadow-contorno rounded-full px-3 py-1 text-xs">
+              {m.botoes.filter(Boolean).map((b, i) => (
+                <span key={`${i}-${b}`} className="bg-raised shadow-contorno rounded-full px-3 py-1 text-xs">
                   {b}
                 </span>
               ))}

@@ -1,6 +1,7 @@
 import { CheckIcon, ClockIcon, UserIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
-import { useAcao } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { ListaComTeto, useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,9 @@ import { AtribuirArtefato, Corrigir } from './acoes'
 import { Caixa, CabecalhoTs, TimesheetVazio } from './comum'
 import { pendentesDe, useTimesheet, type PapelTs } from './dados'
 import { Pergunta } from './graficos'
+import { plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
+import { SemQuebra } from '@/lib/siglas'
 
 const primeiroNome = (n: string) => n.split(' ').slice(0, 2).join(' ').replace(/ (Ltda|ME|S\.A\.|Eireli)$/, '')
 
@@ -45,21 +49,21 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const doMeuSetor = (s?: string | null) => !setores || (!!s && setores.includes(s))
   const semPessoa = ts.itens.filter((i) => i.tipo === 'foi_voce' && doMeuSetor(i.setor_id) && (i.usuario_id == null || i.atribuido_a))
   const pessoas = ts.pessoasDoSetor(setores ?? ts.permissoes.gere)
-  const pendPorPessoa = pessoas.map((p) => ({ nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
+  const pendPorPessoa = pessoas.map((p) => ({ id: p.id, nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
   // A equipe confirma em dia? (30 dias): pelos itens resolvidos.
   const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao))
   const quando = (i: ItemConfirmacao) => String(i.extras?.resolvido_em ?? i.atualizado_em)
   const noDia = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= i.dia).length
   const em2 = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= somarDias(i.dia, 2)).length
   const expirados = resolvidos.filter((i) => i.situacao === 'expirado')
-  const pct = (n: number) => (resolvidos.length ? `${Math.round((n / resolvidos.length) * 100)}%` : '—')
+  const pct = (n: number) => (resolvidos.length ? porcento(Math.round((n / resolvidos.length) * 100)) : '—')
 
   if (ts.vazio) return <TimesheetVazio />
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
-        <CabecalhoTs titulo="Confirmações" sub={`${pendentes.length} pendentes · leva uns 2 min · o que não for confirmado em 7 dias fica como sem classificação, sem cobrança`} papel={papel} />
+        <CabecalhoTs titulo="Confirmações" sub={`${plural(pendentes.length, 'pendente', 'pendentes')} · leva uns 2 min · o que não for confirmado em 7 dias fica como sem classificação, sem cobrança`} papel={papel} />
         <div className={cn('grid items-start gap-4', gestor && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
           <div data-pilha className="flex min-w-0 flex-col gap-4">
             {dias.map((dia) => {
@@ -80,8 +84,8 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                               <CheckIcon className={cn('mt-1 size-4 shrink-0', i.situacao === 'confirmado' ? 'text-success-text' : 'text-muted-foreground')} />
                             )}
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-x-2 text-sm">
-                                <span className="tabular-nums">
+                              <div className="text-sm [&>*+*]:ml-2">
+                                <span className="whitespace-nowrap tabular-nums">
                                   {hm(i.inicio)}
                                   {i.fim && `–${hm(i.fim)}`}
                                 </span>
@@ -116,7 +120,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                       )
                     })}
                   </ul>
-                  {fora.length > 0 && <p className="text-muted-foreground text-xs">Mais {fora.length} {fora.length === 1 ? 'intervalo ficou' : 'intervalos ficaram'} como sem classificação (limite de {ts.cfg.itens_dia} por dia). Não é falta sua: é lacuna da captura.</p>}
+                  {fora.length > 0 && <p className="text-muted-foreground text-xs">Mais {plural(fora.length, 'intervalo ficou', 'intervalos ficaram')} como sem classificação (limite de {ts.cfg.itens_dia} por dia). Não é falta sua: é lacuna da captura.</p>}
                 </Caixa>
               )
             })}
@@ -127,8 +131,8 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
             )}
             {marcados.length > 0 && (
               <div className="bg-surface shadow-painel sticky bottom-3 flex items-center gap-3 rounded-full py-2 pr-2 pl-4 text-sm">
-                <span className="flex-1">{marcados.length} marcados com a sugestão</span>
-                <Button size="sm" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso: `${marcados.length} confirmados` })}>
+                <span className="flex-1">{plural(marcados.length, 'marcado', 'marcados')} com a sugestão</span>
+                <Button size="sm" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso: `${plural(marcados.length, 'confirmado', 'confirmados')}` })}>
                   <CheckIcon /> Confirmar tudo marcado
                 </Button>
               </div>
@@ -140,12 +144,23 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
               <Caixa>
                 <Pergunta>Arquivos sem pessoa</Pergunta>
                 <p className="text-muted-foreground -mt-1 text-xs">A nuvem não disse quem salvou. Atribua e a pessoa confirma (“foi você?”).</p>
-                <ul className="flex flex-col gap-2.5" data-testid="ts-sem-pessoa">
-                  {semPessoa.map((a) => (
-                    <li key={a.id} className="flex flex-col gap-1.5 text-sm">
-                      <span>{a.texto.replace(/^Foi você\? /, '')}</span>
+                <div data-testid="ts-sem-pessoa">
+                  <ListaComTeto
+                    itens={semPessoa}
+                    chave={(a) => a.id}
+                    teto={5}
+                    titulo="Arquivos sem pessoa"
+                    classeLista="flex flex-col gap-2.5"
+                    vazio={<p className="text-muted-foreground text-sm">Nenhum arquivo sem pessoa.</p>}
+                    render={(a) => (
+                    <div className="flex flex-col gap-1.5 text-sm">
+                      <span className="wrap-anywhere">{a.texto.replace(/^Foi você\? /, '')}</span>
                       <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        <ClockIcon className="size-3.5" /> {rotuloDia(a.dia)} {hm(a.inicio)} · {a.sugestao?.atividade_id}
+                        <ClockIcon className="size-3.5" />
+                        <SemQuebra>
+                          {rotuloDia(a.dia)} {hm(a.inicio)}
+                          {a.sugestao?.atividade_id && ` · ${a.sugestao.atividade_id}`}
+                        </SemQuebra>
                       </span>
                       {a.atribuido_a ? (
                         <Badge variant={a.situacao === 'confirmado' ? 'sucesso' : 'outline'}>
@@ -156,22 +171,30 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                           Atribuir
                         </Button>
                       )}
-                    </li>
-                  ))}
-                  {!semPessoa.length && <li className="text-muted-foreground text-sm">Nenhum arquivo sem pessoa.</li>}
-                </ul>
+                    </div>
+                    )}
+                  />
+                </div>
               </Caixa>
               <Caixa>
                 <Pergunta>Pendências por pessoa</Pergunta>
                 <p className="text-muted-foreground -mt-1 text-xs">Só a contagem. O conteúdo é de cada um.</p>
-                <ul className="flex flex-col gap-1.5 text-sm">
-                  {pendPorPessoa.map((p) => (
-                    <li key={p.nome} className="flex justify-between">
-                      <span>{p.nome}</span>
-                      <span className="tabular-nums">{p.n}</span>
-                    </li>
-                  ))}
-                </ul>
+                <ListaComTeto
+                  itens={pendPorPessoa}
+                  chave={(p) => p.id}
+                  teto={8}
+                  titulo="Pendências por pessoa"
+                  classeLista="flex flex-col gap-1.5 text-sm"
+                  vazio={<p className="text-muted-foreground text-sm">Ninguém neste setor.</p>}
+                  render={(p) => (
+                    <div className="flex justify-between gap-3">
+                      <TextoLinha title={p.nome}>
+                        {p.nome}
+                      </TextoLinha>
+                      <span className="shrink-0 tabular-nums">{p.n}</span>
+                    </div>
+                  )}
+                />
               </Caixa>
               <Caixa>
                 <Pergunta>A equipe confirma em dia? (30 dias)</Pergunta>
@@ -180,10 +203,10 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                     { rotulo: 'confirmados no mesmo dia', valor: pct(noDia) },
                     { rotulo: 'em até 2 dias', valor: pct(em2) },
                     { rotulo: 'expiraram em 7 dias (sem cobrança)', valor: `${expirados.length} · ${fmtH(expirados.reduce((t, i) => t + duracaoMin(i), 0))}` },
-                  ].map((x) => (
-                    <div key={x.rotulo} className="flex justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
+                  ].map((x, i) => (
+                    <div key={`${i}-${x.rotulo}`} className="flex justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
                       <dt className="text-muted-foreground">{x.rotulo}</dt>
-                      <dd className="tabular-nums">{x.valor}</dd>
+                      <dd className="shrink-0 tabular-nums">{x.valor}</dd>
                     </div>
                   ))}
                 </dl>

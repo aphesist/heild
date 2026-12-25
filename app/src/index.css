@@ -129,6 +129,21 @@
   --largura-pagina: 72rem;
   /* Alvo de toque mínimo (PADRAO_DE_INTERFACE.md, 8). */
   --alvo-toque: 2.75rem;
+  /*
+   * Pilha de camadas, de baixo para cima (a única lista; use z-(--camada-*) no que cobre a página inteira):
+   * tela cheia < gaveta e diálogo < espera < documento aberto < ação sobre o documento < confirmação por cima de tudo
+   * < aviso (o "Desfazer" fica ao alcance com qualquer gaveta aberta) < faixa "ver como" < seletor, menu e dica,
+   * que são de quem os abriu e nunca ficam debaixo de um aviso.
+   */
+  --camada-tela-cheia: 45;
+  --camada-gaveta: 50;
+  --camada-espera: 55;
+  --camada-documento: 60;
+  --camada-acao-documento: 65;
+  --camada-confirmacao: 70;
+  --camada-aviso: 75;
+  --camada-faixa: 78;
+  --camada-flutuante: 80;
 }
 @media (min-width: 1800px) {
   :root {
@@ -141,6 +156,24 @@
   margin-inline: auto;
   width: 100%;
   max-width: var(--largura-pagina);
+}
+/*
+ * O pé de tudo que rola até o canto dos avisos (lib/desvio-campo.ts): enquanto há aviso, o fim do conteúdo sempre rola
+ * para cima dele. A conta é a do lugar do aviso (`Toasts`): a altura da pilha, mais o que ele salta (o botão Chat ou a
+ * janela flutuante; no celular, o menu inferior). `pe-pagina` é a página, com a folga do botão Chat; `pe-aviso` é o
+ * corpo de uma gaveta, com a folga dele em `--pe` (1rem).
+ */
+@utility pe-pagina {
+  padding-bottom: max(2.5rem, calc(var(--altura-avisos, 0px) + 1.5rem));
+  @media (min-width: 768px) {
+    padding-bottom: max(6rem, calc(var(--altura-avisos, 0px) + var(--ha-aviso, 0) * max(var(--espaco-chat, 0px), var(--desvio-janela, 0px)) + 1.5rem));
+  }
+}
+@utility pe-aviso {
+  padding-bottom: max(var(--pe, 1rem), calc(var(--altura-avisos, 0px) + var(--ha-aviso, 0) * 5.5rem));
+  @media (min-width: 768px) {
+    padding-bottom: max(var(--pe, 1rem), calc(var(--altura-avisos, 0px) + var(--ha-aviso, 0) * (max(var(--espaco-chat, 0px), var(--desvio-janela, 0px)) + 1.5rem)));
+  }
 }
 @media (max-height: 760px) {
   :root {
@@ -277,11 +310,25 @@
 .lista-colunas {
   container: lista-colunas / inline-size;
 }
-.linha-colunas {
+/* Uma grade só para a lista inteira: o cabeçalho e as linhas são subgrades dela. */
+.grade-colunas {
   display: grid;
   grid-template-columns: var(--colunas-estreito);
-  align-items: center;
   column-gap: calc(var(--spacing) * 3);
+}
+.grade-colunas > *,
+.grupo-colunas > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.linha-colunas,
+.grupo-colunas {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.linha-colunas {
+  align-items: center;
   row-gap: calc(var(--spacing) * 1);
 }
 .linha-colunas > .celula-largo {
@@ -298,7 +345,7 @@
   display: none;
 }
 @container lista-colunas (min-width: 40rem) {
-  [data-quebra='media'] .linha-colunas {
+  [data-quebra='media'] > .grade-colunas {
     grid-template-columns: var(--colunas-largo);
   }
   [data-quebra='media'] .linha-colunas > .celula-largo {
@@ -310,7 +357,7 @@
   }
 }
 @container lista-colunas (min-width: 56rem) {
-  [data-quebra='larga'] .linha-colunas {
+  [data-quebra='larga'] > .grade-colunas {
     grid-template-columns: var(--colunas-largo);
   }
   [data-quebra='larga'] .linha-colunas > .celula-largo {
@@ -322,7 +369,7 @@
   }
 }
 @container lista-colunas (min-width: 72rem) {
-  [data-quebra='extra'] .linha-colunas {
+  [data-quebra='extra'] > .grade-colunas {
     grid-template-columns: var(--colunas-largo);
   }
   [data-quebra='extra'] .linha-colunas > .celula-largo {
@@ -618,6 +665,13 @@
     min-width: 44px;
     height: 44px;
     transform: translateY(-50%);
+  }
+  /* O que está à vista vence a área estendida do vizinho: em linhas próximas, tocar num valor não abre o da linha de baixo. */
+  .valor-editavel::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -11,7 +11,7 @@
 // Condesp e Requinte. Termina restaurando a demonstração.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s08b-operacao.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -88,11 +88,11 @@ const { chromium } = require('playwright')
   // 1. Fila da carteira: resumo, documentos chegando, atalho "bola parada", ordem por risco, busca (A13)
   await ir('fila')
   ok(await visivel(p.getByRole('list', { name: 'Documentos chegando' })), 'a Fila abre com os documentos chegando (captura de documentos)')
-  ok(await p.getByRole('button', { name: /bola parada/ }).count(), 'resumo da fila com "bola parada", "vencem hoje" e "sem completude"')
-  await p.getByRole('button', { name: /bola parada/ }).first().click()
+  ok(await p.getByRole('button', { name: /bolas? paradas?/ }).count(), 'resumo da fila com "bola parada", "vencem hoje" e "sem completude"')
+  await p.getByRole('button', { name: /bolas? paradas?/ }).first().click()
   await espera(400)
   ok(await visivel(item('Estorno da tarifa')), 'atalho "bola parada" mostra o item com o terceiro (banco) parado há dias')
-  await p.getByRole('button', { name: /bola parada/ }).first().click()
+  await p.getByRole('button', { name: /bolas? paradas?/ }).first().click()
   await p.getByLabel('Ordem da fila').selectOption('risco')
   await espera(400)
   ok(await p.getByText(/risco: /).count(), 'ordem por risco mostra o motivo do risco de cada item')

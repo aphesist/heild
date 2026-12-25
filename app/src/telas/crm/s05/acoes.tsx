@@ -99,8 +99,8 @@ export function DialogoAgendar({ c, aberto, onFechar, onAtualizar }: { c: Conver
       }
     >
       <ul className="flex flex-col gap-1.5">
-        {horarios.map((h) => (
-          <li key={h} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
+        {horarios.map((h, i) => (
+          <li key={`${i}-${h}`} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
             {h} · livre na agenda de {quem.split(' ')[0]}
           </li>
         ))}

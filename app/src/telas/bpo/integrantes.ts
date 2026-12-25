@@ -8,6 +8,7 @@ import { agora, comoAtor, repos } from '@/nucleo/repositorios'
 import type { ContaLidaDoErp } from '@/servicos'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { agoraBpo, brl } from './dados'
+import { plural } from '@/lib/plural'
 
 /**
  * S08 · Os integrantes do BPO trabalhando de verdade na demonstração: a tela
@@ -95,7 +96,7 @@ export function useEfeitosBpo() {
       }
       delete resto[id]
     }
-    repos.telas.lembrar(CHAVE, resto)
+    repos.telas.lembrar(CHAVE, resto, {})
   }, [loja.estado.trabalhos, tTela])
 }
 
@@ -104,11 +105,11 @@ export function usePedirBpo() {
   const loja = useLoja()
   return (p: { integrante: IntegranteBpo; titulo: string; cliente?: string; inicio: string; etapas: string[]; fim: FimFluxo; efeito: EfeitoBpo }) => {
     const id = `s08-${p.efeito.tipo}-${Date.now().toString(36)}`
-    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } })
+    repos.telas.lembrar(CHAVE, { ...pendentes(), [id]: { integrante: p.integrante, efeito: p.efeito } }, {})
     loja.iniciarTrabalho({ id, integrante: p.integrante, setor: setorDe[p.integrante], titulo: p.titulo, cliente: p.cliente, inicio: p.inicio, etapas: p.etapas, seg: 1.6, fim: p.fim })
     loja.toast(`${nomeDe[p.integrante].replace(' (integrante)', '')} começou: ${p.titulo}`, { modulo: 'inicio', aba: 'time', integrante: p.integrante }, 'Acompanhar', { tipo: 'integrante', setor: setorDe[p.integrante], estado: 'trabalhando' })
   }
 }
 
 export const textoCaptura = (novas: ContaLidaDoErp[], provedor: string) =>
-  novas.length ? `Li o ${provedor} e capturei ${novas.length} conta${novas.length > 1 ? 's' : ''} nova${novas.length > 1 ? 's' : ''} (${brl(novas.reduce((s, n) => s + n.valor, 0))}). Ficaram em “para conferir”: quem digitou não confere, e eu não confiro.` : `Li o ${provedor}: nenhuma conta nova desde a última sincronização.`
+  novas.length ? `Li o ${provedor} e capturei ${plural(novas.length, 'conta nova', 'contas novas')} (${brl(novas.reduce((s, n) => s + n.valor, 0))}). Ficaram em “para conferir”: quem digitou não confere, e eu não confiro.` : `Li o ${provedor}: nenhuma conta nova desde a última sincronização.`

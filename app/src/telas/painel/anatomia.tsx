@@ -4,6 +4,7 @@ import { useEfeitosCartao } from '@/ambiente/efeitos'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useLoja } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoTexto, GavetaFormulario } from '@/components/ui/formulario'
@@ -12,9 +13,13 @@ import { ddmm, diasEntre, HOJE_DEMO } from '@/dados/obrigacoes-setor'
 import { cn } from '@/lib/utils'
 import type { Cliente, EstadoCiclo, Evento } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes/setores'
+import { agoraDemo, diaDe, HOJE_TS } from '@/dados/timesheet-tempo'
 import { useRegistro, useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
+import { correcoesDe } from './societario/dados'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { comMilhar, type Legenda, semPlural } from '@/lib/plural'
+import { SemQuebra } from '@/lib/siglas'
 
 /**
  * Peças da anatomia comum das abas do Painel (03, 5; S02-T01) que leem o banco:
@@ -36,6 +41,8 @@ export const rotuloEstado: Record<EstadoCiclo, string> = {
   arquivado: 'arquivado',
   eliminado: 'eliminado',
 }
+/** O estado como legenda de uma contagem de clientes: "2 ativos", "3 em implantação". */
+export const legendaEstado = (e: EstadoCiclo): Legenda => (rotuloEstado[e].startsWith('em ') ? semPlural(rotuloEstado[e]) : [rotuloEstado[e], `${rotuloEstado[e]}s`])
 
 /** Estados que deixam a aba só leitura (03, 8.1). */
 export const soLeitura = (e?: EstadoCiclo) => !!e && ['inativo', 'encerrado', 'arquivado', 'eliminado'].includes(e)
@@ -84,13 +91,15 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
     [tarefas, setor, clienteId, usuario.id, usuario.nome],
   )
   if (!t) return null
-  const min = Math.max(5, Math.round((Date.now() - Date.parse(t.status_desde)) / 60000) % 600)
-  const tempo = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`
+  // A tarefa da semente conta pelo dia da demonstração; a que a pessoa acabou de iniciar, pelo relógio.
+  const agora = diaDe(t.status_desde) > HOJE_TS ? Date.now() : Date.parse(agoraDemo())
+  const min = Math.max(5, Math.round((agora - Date.parse(t.status_desde)) / 60000) % 600)
+  const tempo = min >= 60 ? `${comMilhar(Math.floor(min / 60))}h${String(min % 60).padStart(2, '0')}` : `${comMilhar(min)} min`
   return (
-    <div className="bg-surface shadow-contorno flex w-fit max-w-full items-center gap-2 rounded-full py-1 pr-1 pl-3 text-xs">
+    <div className="bg-surface shadow-contorno rounded-campo flex w-fit max-w-full items-center gap-2 py-1 pr-1 pl-3 text-xs">
       <TimerIcon className="size-3.5 shrink-0" />
-      <button type="button" className="min-w-0 cursor-pointer truncate text-left hover:underline" onClick={() => fluxos.abrirTarefa(t.id)}>
-        trabalhando em: <strong className="font-medium">{t.atividade_id}</strong> · {t.titulo} · {tempo}
+      <button type="button" className="min-w-0 cursor-pointer text-left text-pretty hover:underline" onClick={() => fluxos.abrirTarefa(t.id)}>
+        trabalhando em: <strong className="font-medium"><SemQuebra>{t.atividade_id}</SemQuebra></strong> · <SemQuebra>{t.titulo}</SemQuebra> · {tempo}
       </button>
       <Button
         size="sm"
@@ -98,9 +107,7 @@ export function TrabalhandoEm({ setor, clienteId }: { setor: SetorIntegrante; cl
         className="h-6 rounded-full px-2 text-xs"
         onClick={() => {
           try {
-            const antes = repos.tarefas.obter(t.id)!
-            repos.tarefas.mudarStatus(t.id, 'concluida')
-            loja.toastDesfazer(`${t.atividade_id} concluída.`, () => repos.tarefas.reverter(antes))
+            loja.fazerComDesfazer('tarefa/concluir', `${t.atividade_id} concluída.`, () => repos.tarefas.mudarStatus(t.id, 'concluida'))
           } catch (e) {
             loja.toastErro(e instanceof Error ? e.message : String(e))
           }
@@ -154,7 +161,7 @@ export function HistoricoPerfil({ clienteId, titulo, onFechar }: { clienteId?: s
               v{lista.length - i} · {v.vigente_ate ? `de ${ddmm(v.vigente_de)}/${v.vigente_de.slice(0, 4)} a ${ddmm(v.vigente_ate)}/${v.vigente_ate.slice(0, 4)}` : `desde ${ddmm(v.vigente_de)}/${v.vigente_de.slice(0, 4)} · vigente`} · fonte {v.fonte.replace('_', ' ')}
             </span>
             {v.motivo_versao}
-            {v.extras?.corrigido_por ? <span className="text-muted-foreground block text-xs">corrigido por {String(v.extras.corrigido_por)} em {String(v.extras.corrigido_em)}</span> : null}
+            {correcoesDe(v).slice(-1).map((c) => <span key={c.id} className="text-muted-foreground block text-xs">corrigido por {c.por} em {c.em}</span>)}
           </li>
         ))}
       </ol>
@@ -177,7 +184,7 @@ export function CartoesPendentes({ setor, clienteId }: { setor: SetorIntegrante;
         <li key={c.id} className="bg-sunken flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
           <RobotIcon className="text-muted-foreground size-4 shrink-0" />
           <span className="min-w-0 grow basis-40">
-            <span className="block truncate">{c.resumo_humano}</span>
+            <TextoLinha>{c.resumo_humano}</TextoLinha>
             <span className="text-muted-foreground block text-xs">preparado pelo {rotuloSetorCurto[setor]} · aguardando aprovação</span>
           </span>
           {decide(c) && (
@@ -205,15 +212,15 @@ export function FeitoPor({ refId, quem, className }: { refId: string; /** Nome d
   if (!ev && !quem) return null
   if (!ev)
     return (
-      <span className={cn('text-muted-foreground inline-flex items-center gap-1 text-xs', className)}>
-        <RobotIcon className="size-3" /> feito por {quem}
+      <span className={cn('text-muted-foreground inline-flex items-center gap-1 text-xs whitespace-nowrap', className)}>
+        <RobotIcon className="size-3 shrink-0" /> feito por {quem}
       </span>
     )
   return (
     <>
       <Tooltip conteudo="Ver o evento: quem fez, quando e com qual ferramenta">
-        <button type="button" onClick={() => setAberto(ev)} className={cn('text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs underline-offset-2 hover:underline', className)}>
-          <RobotIcon className="size-3" /> feito por {quem ?? ev.ator_nome ?? 'integrante'}
+        <button type="button" onClick={() => setAberto(ev)} className={cn('text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs underline-offset-2 whitespace-nowrap hover:underline', className)}>
+          <RobotIcon className="size-3 shrink-0" /> feito por {quem ?? ev.ator_nome ?? 'integrante'}
         </button>
       </Tooltip>
       {aberto && <GavetaEvento evento={aberto} onFechar={() => setAberto(null)} />}

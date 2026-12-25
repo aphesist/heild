@@ -9,8 +9,10 @@ import { carteiraAgregada } from '@/nucleo/semente/s07'
 import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { margemDe } from './ContratosTela'
 import { projecaoCaixa, useFin, useTitularEscritorio } from './dados'
+import { numerosDoLote } from './cartoes'
 import { COMPETENCIA_ATUAL, diasDeAtraso, rotuloCompetencia, servicos } from './dominio'
 import { FluxoMensal, SeloTitular } from './pecas'
+import { porcento } from '@/lib/numeros'
 
 function Decisao({ icone, titulo, detalhe, destino, rotulo }: { icone: ReactNode; titulo: string; detalhe: string; destino: Destino; rotulo: string }) {
   const nav = useNavegacao()
@@ -69,13 +71,14 @@ export function VisaoFinTela() {
   const aConciliar = fin.lancamentos.filter((l) => l.situacao === 'sugerido' || l.situacao === 'nao_conciliado')
   const caixaHoje = fin.contasBancarias.filter((b) => b.saldo > 0).reduce((s, b) => s + b.saldo, 0)
   const lote = fin.lotes.find((l) => l.situacao === 'preparado')
+  const doLote = lote && numerosDoLote(lote)
   const loteSemDecisao = lote && (!lote.cartao_id || !loja.estado.decisoes[lote.cartao_id]) && !fin.pendentes.some((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
   const comunicados = fin.aditivos.filter((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')
   const estouradas = fin.contratos.filter((c) => c.faixa_estourada)
   const emitido = fin.cobrancas.filter((c) => c.competencia === COMPETENCIA_ATUAL && c.situacao !== 'cancelada' && c.situacao !== 'substituida').reduce((s, c) => s + c.valor, 0)
   const inadimplencia = emitido ? (vencidas.reduce((s, c) => s + c.valor, 0) / (emitido + agregado.receita)) * 100 : 0
   const encerrados = fin.contratos.filter((c) => c.situacao === 'encerrado').length + (completo ? 1 : 0)
-  const churn = ((encerrados / Math.max(1, fin.contratos.length + agregado.clientes)) * 100).toFixed(1).replace('.', ',')
+  const churn = porcento((encerrados / Math.max(1, fin.contratos.length + agregado.clientes)) * 100, 1, 1)
   const fechado = [...fin.fechamentos].filter((f) => f.situacao === 'fechado').sort((a, b) => b.competencia.localeCompare(a.competencia))[0]
   const idades = [
     { faixa: 'até 15 dias', valor: vencidas.filter((c) => diasDeAtraso(c) <= 15).reduce((s, c) => s + c.valor, 0) },
@@ -100,7 +103,7 @@ export function VisaoFinTela() {
     return [...m.entries()].map(([nome, h]) => ({ nome, h })).sort((a, b) => b.h - a.h)
   })()
   const atencao = [
-    ...fin.contratos.filter((c) => (margemDe(c.cliente) ?? 99) < 5).map((c) => ({ id: `d-${c.id}`, cliente: c.cliente, motivo: `deficitário: margem de ${margemDe(c.cliente)}% no Timesheet`, destino: { modulo: 'financeiro' as const, aba: 'contratos', contrato: c.id } })),
+    ...fin.contratos.filter((c) => (margemDe(c.cliente) ?? 99) < 5).map((c) => ({ id: `d-${c.id}`, cliente: c.cliente, motivo: `deficitário: margem ${porcento(margemDe(c.cliente)!)} no Timesheet`, destino: { modulo: 'financeiro' as const, aba: 'contratos', contrato: c.id } })),
     ...estouradas.map((c) => ({ id: `f-${c.id}`, cliente: c.cliente, motivo: `fora da faixa: ${c.faixa_estourada}`, destino: { modulo: 'financeiro' as const, aba: 'contratos', contrato: c.id } })),
     ...fin.cobrancas.filter((c) => c.pausa_parcial_em).map((c) => ({ id: `p-${c.id}`, cliente: fin.nomeCliente(c.cliente_id), motivo: 'em pausa parcial (D+45)', destino: { modulo: 'financeiro' as const, aba: 'cobranca', fatura: c.id } })),
   ]
@@ -113,10 +116,10 @@ export function VisaoFinTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(mrr)} rotulo="receita recorrente (MRR)" detalhe={plural(fin.contratos.length + agregado.clientes, 'contrato', 'contratos')} />
-          <Numero valor={`${churn}%`} rotulo="churn no mês" detalhe={plural(encerrados, 'saída', 'saídas')} />
-          <Numero valor={`${inadimplencia.toFixed(1).replace('.', ',')}%`} rotulo="inadimplência" detalhe={plural(vencidas.length, 'fatura vencida', 'faturas vencidas')} />
-          <Numero valor={brl(caixaHoje)} rotulo="caixa hoje" detalhe={fin.contasBancarias.map((b) => b.banco).filter((v, i, a) => a.indexOf(v) === i).join(' e ')} />
+          <Numero valor={brl(mrr, false)} rotulo="receita recorrente (MRR)" detalhe={plural(fin.contratos.length + agregado.clientes, 'contrato', 'contratos')} />
+          <Numero valor={churn} rotulo="churn no mês" detalhe={plural(encerrados, 'saída', 'saídas')} />
+          <Numero valor={porcento(inadimplencia, 1, 1)} rotulo="inadimplência" detalhe={plural(vencidas.length, 'fatura vencida', 'faturas vencidas')} />
+          <Numero valor={brl(caixaHoje, false)} rotulo="caixa hoje" detalhe={fin.contasBancarias.map((b) => b.banco).filter((v, i, a) => a.indexOf(v) === i).join(' e ')} />
           <Numero valor={brl(fechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora" detalhe={fechado ? `fechamento de ${rotuloCompetencia(fechado.competencia)}` : 'proposto'} />
         </div>
       </Caixa>
@@ -130,7 +133,7 @@ export function VisaoFinTela() {
             <Caixa>
               <Pergunta descricao="Gestão por exceção: só aparece o que pede uma decisão sua.">Precisa de você</Pergunta>
               <ul className="divide-border/70 flex flex-col divide-y">
-                {lote && loteSemDecisao && <Decisao icone={<CalendarCheckIcon className="size-5" />} titulo={`Lote de ${rotuloCompetencia(lote.competencia)}: ${lote.quantidade} clientes, ${brl(lote.total)}`} detalhe={`${lote.decimos} com 13º · ${lote.excecoes.length} exceções · cartão do Financeiro`} destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Decidir" />}
+                {lote && doLote && loteSemDecisao && <Decisao icone={<CalendarCheckIcon className="size-5" />} titulo={`Lote de ${rotuloCompetencia(lote.competencia)}: ${plural(doLote.quantidade, 'cliente', 'clientes')}, ${brl(doLote.total)}`} detalhe={`${doLote.decimos} com 13º · ${plural(lote.excecoes.length, 'exceção', 'exceções')} · cartão do Financeiro`} destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Decidir" />}
                 {comunicados.length > 0 && <Decisao icone={<TrendUpIcon className="size-5" />} titulo={`${plural(comunicados.length, 'reajuste comunicado', 'reajustes comunicados')} para aplicar na data-base`} detalhe="as cartas saíram; aplicar é cartão do Administrador" destino={{ modulo: 'financeiro', aba: 'contratos' }} rotulo="Contratos" />}
                 {aAprovar.length > 0 && <Decisao icone={<ReceiptIcon className="size-5" />} titulo={`${plural(aAprovar.length, 'conta', 'contas')} a pagar esperando aprovação`} detalhe={`${brl(aAprovar.reduce((s, c) => s + c.valor, 0), true)} · ${aAprovar.filter((c) => c.alerta).length} com alerta de duplicidade ou fornecedor novo`} destino={{ modulo: 'financeiro', aba: 'pagar' }} rotulo="Contas a pagar" />}
                 {vencidasTopo.map((c) => (

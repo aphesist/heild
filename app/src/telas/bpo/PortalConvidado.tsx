@@ -1,6 +1,7 @@
 import { CheckIcon, EnvelopeOpenIcon, FileTextIcon, PaperPlaneTiltIcon, PaperclipIcon, ScalesIcon, XIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useAcao } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,11 +10,15 @@ import type { Contexto } from '@/nucleo/permissoes'
 import { comoAtor, repos } from '@/nucleo/repositorios'
 import { ConversaContratante, estadoRevisao, rotuloDepto } from './Contratantes'
 import { agoraBpo, hojeBpo, quando, useContratantes } from './dados'
-import { GavetaContestacao, qtdUnidade } from './GestaoBpo'
+import { GavetaContestacao, nomeUnidade, qtdUnidade } from './GestaoBpo'
 import { useVariaveisContratante } from './ModuloBpo'
 import { rotuloBola, slaDe } from './OperacaoBpo'
 import { COMPETENCIA_FECHAR, RelatorioContratante, rotuloCompetencia, siglaDe } from './RelatorioBpo'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { NumeroInteiro } from '@/components/compostos/blocos'
+import { comMilhar, faltam, legendaDe, plural, semPlural } from '@/lib/plural'
+import { opcoesDeCliente } from '@/lib/opcoes-cliente'
+import { porcento } from '@/lib/numeros'
 
 type Aba = 'inicio' | 'fila' | 'aprovacoes' | 'relatorios' | 'volume' | 'conversa'
 const rotuloPapel = (p: string) => (p === 'responsavel_tecnico' ? 'responsável técnico' : p === 'socio' ? 'sócio' : 'equipe')
@@ -39,7 +44,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
   const ativos = c?.convidados.filter((g) => g.situacao !== 'desativado') ?? []
   const [quem, setQuem] = useState(ativos.find((g) => g.situacao === 'ativo')?.id ?? ativos[0]?.id ?? '')
   const [aba, setAba] = useState<Aba>('inicio')
-  const [pedido, setPedido] = useState({ empresa: c?.clientes_finais[0]?.nome ?? '', texto: '', prazo: '', anexos: false })
+  const [pedido, setPedido] = useState({ empresa: c?.clientes_finais[0]?.id ?? '', texto: '', prazo: '', anexos: false })
   const [ajuste, setAjuste] = useState<Record<string, string>>({})
   const [contestar, setContestar] = useState(false)
   const [relatorio, setRelatorio] = useState<string | null>(null)
@@ -69,14 +74,14 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Portal do convidado de ${c.nome}`} className="bg-background text-foreground fixed inset-0 z-50 flex flex-col overflow-hidden" style={estilo}>
+    <div role="dialog" aria-modal="true" aria-label={`Portal do convidado de ${c.nome}`} className="bg-background text-foreground fixed inset-0 z-(--camada-gaveta) flex flex-col overflow-hidden" style={estilo}>
       <header className="border-border/70 flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
         <span className="bg-primary text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-medium" aria-hidden>
           {siglaDe(c.nome)}
         </span>
         <span className="min-w-0 grow basis-40">
           <span className="block truncate text-sm font-medium">{c.nome}</span>
-          <span className="text-muted-foreground block truncate text-xs">Portal de acompanhamento · {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</span>
+          <TextoLinha className="text-muted-foreground text-xs">Portal de acompanhamento · {c.escopo_mae.map((d) => rotuloDepto[d] ?? d).join(', ')}</TextoLinha>
         </span>
         <Button size="sm" variant="ghost" className="rounded-full sm:order-last" onClick={onFechar} aria-label="Sair do portal">
           <XIcon /> <span className="hidden sm:inline">Sair</span>
@@ -125,28 +130,28 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
               ]}
             />
           </AreaRolagem>
-          <AreaRolagem as="main" className="flex-1 px-4 pt-4 pb-10 sm:px-6">
+          <AreaRolagem as="main" className="pe-pagina flex-1 px-4 pt-4 sm:px-6">
             <div className="mx-auto flex max-w-4xl flex-col gap-4">
               {aba === 'inicio' && (
                 <>
                   <h1 className="text-2xl font-light">Olá, {g.nome.split(' ')[0]}</h1>
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                     {[
-                      { v: `${c.sla_mes}%`, r: 'no prazo este mês' },
-                      { v: compartilhada.filter((f) => f.bola === 'bpo').length, r: 'com a equipe' },
-                      { v: compartilhada.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final').length, r: 'esperando vocês ou o cliente' },
-                      { v: pendentesRt.length, r: 'revisões para aprovar' },
-                    ].map((x) => (
-                      <div key={x.r} className="bg-surface shadow-cartao flex flex-col rounded-cartao p-3">
-                        <span className="text-2xl font-light tabular-nums">{x.v}</span>
-                        <span className="text-muted-foreground text-xs">{x.r}</span>
+                      { v: porcento(c.sla_mes), legenda: 'no prazo este mês' },
+                      { v: compartilhada.filter((f) => f.bola === 'bpo').length, legenda: semPlural('com a equipe') },
+                      { v: compartilhada.filter((f) => f.bola === 'contratante' || f.bola === 'cliente_final').length, legenda: semPlural('esperando vocês ou o cliente') },
+                      { v: pendentesRt.length, legenda: ['revisão para aprovar', 'revisões para aprovar'] as const },
+                    ].map((x, i) => (
+                      <div key={i} className="bg-surface shadow-cartao flex flex-col rounded-cartao p-3">
+                        <NumeroInteiro valor={x.v} className="text-2xl" />
+                        <span className="text-muted-foreground text-xs">{legendaDe<string>(x.v, x.legenda)}</span>
                       </div>
                     ))}
                   </div>
                   {rt && pendentesRt.length > 0 && (
                     <button type="button" className="bg-surface shadow-cartao flex cursor-pointer items-center gap-3 rounded-cartao p-4 text-left text-sm" onClick={() => setAba('aprovacoes')}>
                       <span className="flex-1">
-                        {pendentesRt.length} revisão(ões) esperando o seu “pode transmitir”
+                        {plural(pendentesRt.length, 'revisão', 'revisões')} esperando o seu “pode transmitir”
                         <span className="text-muted-foreground block text-xs">{pendentesRt.map((f) => `${f.texto} até ${quando(f.prazo_legal ?? f.prazo)}`).join(' · ')}</span>
                       </span>
                       <Badge variant="destaque">revisar</Badge>
@@ -159,7 +164,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                     ) : (
                       <>
                         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_10rem]">
-                          <CampoEscolha rotulo="Empresa do pedido" valor={pedido.empresa} onMudar={(v) => setPedido((x) => ({ ...x, empresa: v }))} opcoes={c.clientes_finais.map((f) => ({ valor: f.nome, rotulo: f.nome }))} />
+                          <CampoEscolha rotulo="Empresa do pedido" valor={pedido.empresa} onMudar={(v) => setPedido((x) => ({ ...x, empresa: v }))} opcoes={opcoesDeCliente(c.clientes_finais)} />
                           <CampoTexto aria-label="Pedido" valor={pedido.texto} onMudar={(v) => setPedido((x) => ({ ...x, texto: v }))} placeholder="Ex.: Admissão de fulano em 01/12" />
                           <CampoTexto aria-label="Prazo do pedido" tipo="date" valor={pedido.prazo} onMudar={(v) => setPedido((x) => ({ ...x, prazo: v }))} />
                         </div>
@@ -172,7 +177,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                             className="rounded-full"
                             disabled={!pedido.texto.trim()}
                             onClick={() => {
-                              const ok = como(() => executar(() => repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: pedido.empresa, departamento: c.escopo_mae[0], tipo: 'pedido', texto: pedido.texto.trim(), codigo: 'BPO-009', canal: 'portal', prazo: pedido.prazo || hojeBpo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando: pedido.anexos ? [] : ['documentos do cliente final'], sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada' }), { sucesso: pedido.anexos ? 'Pedido completo: o prazo começou a contar.' : 'Pedido enviado. Falta o documento: o prazo começa quando estiver completo.' }))
+                              const ok = como(() => executar(() => repos.bpo.fila.criarPedido({ subinquilino_id: c.id, cliente_final: c.clientes_finais.find((f) => f.id === pedido.empresa)?.nome ?? '', departamento: c.escopo_mae[0], tipo: 'pedido', texto: pedido.texto.trim(), codigo: 'BPO-009', canal: 'portal', prazo: pedido.prazo || hojeBpo, bola: 'bpo', responsavel_nome: 'Lucas Prado', faltando: pedido.anexos ? [] : ['os documentos do cliente final'], sla_meta_h: c.contrato.sla_h, visibilidade: 'compartilhada', extras: { cliente_final_id: pedido.empresa } }), { sucesso: pedido.anexos ? 'Pedido completo: o prazo começou a contar.' : `Pedido enviado. ${faltam('os documentos do cliente final', ['Falta', 'Faltam'])}: o prazo começa quando estiver completo.` }))
                               if (ok) {
                                 avisarBpo(`${g.nome} enviou um pedido pelo portal`, 'fila')
                                 setPedido((x) => ({ ...x, texto: '', prazo: '', anexos: false }))
@@ -201,14 +206,14 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                             <span className="block">{f.texto}</span>
                             <span className="text-muted-foreground block text-xs">
                               {f.cliente_final} · prazo {quando(f.prazo)}
-                              {f.faltando.length > 0 && ` · falta ${f.faltando.join(', ')}`}
+                              {f.faltando.length > 0 && ` · ${faltam(f.faltando)}`}
                             </span>
                             <span className="text-muted-foreground block text-xs">{slaDe(f).texto}</span>
                           </span>
                           <Badge variant={f.bola === 'bpo' ? 'outline' : 'destaque'}>{f.bola === 'bpo' ? 'com a equipe' : rotuloBola[f.bola].replace('com o contratante', 'com vocês')}</Badge>
                           {f.faltando.length > 0 &&
-                            f.faltando.map((x) => (
-                              <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => (como(() => executar(() => repos.bpo.fila.atualizar(f.id, { faltando: f.faltando.filter((y) => y !== x), ...(f.faltando.length === 1 ? { sla_inicio: agoraBpo(), bola: 'bpo' as const } : {}) }, { ferramenta: 'fila.responder', texto: `${g.nome} mandou pelo portal: ${x}` }), { sucesso: `Enviado: ${x}` })), avisarBpo(`${g.nome} mandou ${x} pelo portal`, 'fila'))}>
+                            f.faltando.map((x, i) => (
+                              <Button key={`${i}-${x}`} size="sm" variant="outline" className="rounded-full" onClick={() => (como(() => executar(() => repos.bpo.fila.atualizar(f.id, { faltando: f.faltando.filter((y) => y !== x), ...(f.faltando.length === 1 ? { sla_inicio: agoraBpo(), bola: 'bpo' as const } : {}) }, { ferramenta: 'fila.responder', texto: `${g.nome} mandou pelo portal: ${x}` }), { sucesso: `Enviado: ${x}` })), avisarBpo(`${g.nome} mandou ${x} pelo portal`, 'fila'))}>
                                 <PaperclipIcon /> Enviar {x}
                               </Button>
                             ))}
@@ -265,7 +270,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                 <section className="bg-surface shadow-cartao flex flex-col gap-2 rounded-cartao p-4 text-sm">
                   <h2 className="text-sm font-medium">Relatório e SLA</h2>
                   <span>
-                    SLA do mês: <strong className="font-medium">{c.sla_mes}%</strong> no prazo (contrato: {c.contrato.sla_h} h por pedido completo)
+                    SLA do mês: <strong className="font-medium">{porcento(c.sla_mes)}</strong> no prazo (contrato: {comMilhar(c.contrato.sla_h)} h por pedido completo)
                   </span>
                   <ul className="flex flex-col gap-1.5" aria-label="Relatórios do mês">
                     {c.entregas.length === 0 && <li className="text-muted-foreground">O relatório do mês chega aqui até o dia 5.</li>}
@@ -294,8 +299,8 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
                     <ul className="flex flex-col gap-1" aria-label="Extrato de volume">
                       {c.volume.itens.map((i) => (
                         <li key={i.unidade} className="flex gap-2">
-                          <span className="flex-1">{i.unidade}</span>
-                          <span className="tabular-nums">{i.quantidade.toLocaleString('pt-BR')}</span>
+                          <span className="flex-1">{nomeUnidade(i.quantidade, i.unidade)}</span>
+                          <span className="tabular-nums">{comMilhar(i.quantidade)}</span>
                         </li>
                       ))}
                     </ul>
@@ -336,7 +341,7 @@ export function PortalConvidado({ contratanteId, onFechar }: { contratanteId: st
           onFechar={() => setContestar(false)}
           aoRegistrar={(x) => {
             const v = c.volume!
-            const ok = como(() => executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'contestado', contestacoes: [...v.contestacoes, { id: `ct${Date.now().toString(36)}`, ...x, por: g?.nome ?? 'convidado', situacao: 'aberta' }] }, { ferramenta: 'bpo.volume.contestar', texto: `${g?.nome} contestou o volume de ${c.nome}: ${x.quantidade} ${x.unidade} (${x.motivo})` }), { sucesso: 'Contestação enviada; a fatura espera a resposta' }))
+            const ok = como(() => executar(() => repos.bpo.volumes.atualizar(v.id, { situacao: 'contestado', contestacoes: [...v.contestacoes, { id: `ct${Date.now().toString(36)}`, ...x, por: g?.nome ?? 'convidado', situacao: 'aberta' }] }, { ferramenta: 'bpo.volume.contestar', texto: `${g?.nome} contestou o volume de ${c.nome}: ${qtdUnidade(x.quantidade, x.unidade)} (${x.motivo})` }), { sucesso: 'Contestação enviada; a fatura espera a resposta' }))
             if (ok) avisarBpo(`${c.nome} contestou o extrato de volume`, 'volume')
             return !!ok
           }}

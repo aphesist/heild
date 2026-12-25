@@ -9,15 +9,17 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ItemMenu, Menu, RotuloMenu } from '@/components/ui/menu'
 import { feriados as feriadosIniciais, horarios as horariosIniciais, rotuloSetor } from '@/dados/crm'
-import { registrar } from '@/nucleo/repositorios'
+import { igual } from '@/nucleo/banco/diario'
+import { registrar, repos } from '@/nucleo/repositorios'
 import { triagemEfetiva, useNumeros } from './canais'
 import { ConstrutorFluxo, ProblemasDoFluxo } from './ConstrutorFluxo'
 import { conferirFluxo, emEdicao, fluxoGuardadoInicial, numerosDoFluxo, publicada, type ExecucaoFluxo, type FluxoAtendimento, type FluxoGuardado } from './fluxo'
 import { estaAberto, janelaDoSetor, textoForaDoHorario, useHorarioEscritorio } from './horario'
-import { CHAVE_FLUXOS } from './motor'
+import { CHAVE_FLUXOS, lerFluxos } from './motor'
 import { SimuladorFluxo } from './SimuladorFluxo'
 import { useTemIntegrante } from './useTemIntegrante'
 import { agoraCrm, dataDoMomento, useMomento } from './relogio'
+import { plural } from '@/lib/plural'
 
 const data = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
 
@@ -28,7 +30,7 @@ const data = (iso: string) => new Date(iso).toLocaleDateString('pt-BR')
  */
 export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: (id: string) => void }) {
   const [numeros] = useNumeros()
-  const [fluxos, setFluxos] = usePersistente<Record<string, FluxoGuardado>>(CHAVE_FLUXOS, {})
+  const [fluxos] = usePersistente<Record<string, FluxoGuardado>>(CHAVE_FLUXOS, {})
   const [horario] = useHorarioEscritorio()
   const [momento] = useMomento()
   const [porSetor] = usePersistente('crm.cfg.atend.horarios', horariosIniciais)
@@ -50,7 +52,15 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
   if (!numero)
     return <EstadoVazio icone={FlowArrowIcon} titulo="Nenhum número compartilhado" descricao="O fluxo atende o número que vários setores dividem. Num número de um setor só, a conversa já cai no lugar certo." />
 
-  const guardar = (novo: FluxoGuardado | ((x: FluxoGuardado) => FluxoGuardado)) => setFluxos((x) => ({ ...x, [numero.id]: typeof novo === 'function' ? novo(x[numero.id] ?? fluxoGuardadoInicial) : novo }))
+  // O rascunho nasce do que está no ar: é isso que a tela mostrava antes da primeira edição, e é a isso que o "Desfazer" volta.
+  const guardar = (novo: FluxoGuardado | ((x: FluxoGuardado) => FluxoGuardado)) => {
+    const todos = lerFluxos()
+    const era = todos[numero.id] ?? fluxoGuardadoInicial
+    const fica = typeof novo === 'function' ? novo(era) : novo
+    // Rascunho igual ao que está no ar não é rascunho: quem volta o texto à mão também sai dele.
+    const rascunho = fica.rascunho && !igual(fica.rascunho, publicada(fica)?.fluxo) ? fica.rascunho : null
+    repos.telas.lembrar(CHAVE_FLUXOS, { ...todos, [numero.id]: { ...fica, rascunho } }, { [numero.id]: { ...era, rascunho: emEdicao(era) } })
+  }
   const mudar = (fluxo: FluxoAtendimento) => guardar((x) => ({ ...x, rascunho: fluxo }))
   const publicar = () => {
     const versao = (noAr?.versao ?? 0) + 1
@@ -102,9 +112,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
               variant="ghost"
               className="rounded-full"
               onClick={() => {
-                const antes = g.rascunho
-                guardar({ ...g, rascunho: null })
-                loja.toastDesfazer('Rascunho descartado.', () => guardar((x) => ({ ...x, rascunho: antes })))
+                loja.fazerComDesfazer('crm/fluxo/descartar', 'Rascunho descartado.', () => guardar({ ...g, rascunho: null }))
               }}
             >
               <ArrowCounterClockwiseIcon /> Descartar
@@ -130,7 +138,7 @@ export function AbaFluxo({ numeroId, onNumero }: { numeroId?: string; onNumero: 
 
       {m.entraram > 0 && (
         <p className="text-muted-foreground text-sm">
-          {m.entraram} {m.entraram === 1 ? 'conversa passou' : 'conversas passaram'} pelo fluxo: {m.roteadas} {m.roteadas === 1 ? 'chegou' : 'chegaram'} ao setor pelo menu, {m.pediramPessoa} {m.pediramPessoa === 1 ? 'pediu' : 'pediram'} uma pessoa e {m.expiraram + m.foraDoMenu} {m.expiraram + m.foraDoMenu === 1 ? 'saiu' : 'saíram'} sem escolher{m.maisEscolhida ? `. Mais escolhida: ${m.maisEscolhida}` : ''}.
+          {plural(m.entraram, 'conversa passou', 'conversas passaram')} pelo fluxo: {plural(m.roteadas, 'chegou', 'chegaram')} ao setor pelo menu, {plural(m.pediramPessoa, 'pediu', 'pediram')} uma pessoa e {plural(m.expiraram + m.foraDoMenu, 'saiu', 'saíram')} sem escolher{m.maisEscolhida ? `. Mais escolhida: ${m.maisEscolhida}` : ''}.
         </p>
       )}
 

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/plural'
 import { BellRingingIcon, HourglassMediumIcon, PlugsIcon, SealCheckIcon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { useLoja, usePersistente } from './loja'
@@ -39,7 +40,7 @@ export function DemonstracaoS01({ onFechar }: { onFechar: () => void }) {
     const nao = loja.estado.avisos.filter((a) => !a.lidoPor.includes(usuario.id) && (a.para.length === 0 || a.para.includes(usuario.id)))
     const porSetor = new Map<string, number>()
     nao.forEach((a) => porSetor.set(a.setor ?? 'escritório', (porSetor.get(a.setor ?? 'escritório') ?? 0) + 1))
-    loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: `Resumo do dia: ${nao.length} ${nao.length === 1 ? 'aviso' : 'avisos'} que não foram urgentes`, detalhe: [...porSetor.entries()].map(([s, n]) => `${s}: ${n}`).join(' · ') || 'nada pendente', destino: { modulo: 'inicio', aba: 'visao' } })
+    loja.avisar({ para: [usuario.id], tipo: 'sistema', titulo: `Resumo do dia: ${plural(nao.length, 'aviso que não foi urgente', 'avisos que não foram urgentes')}`, detalhe: [...porSetor.entries()].map(([s, n]) => `${s}: ${n}`).join(' · ') || 'nada pendente', destino: { modulo: 'inicio', aba: 'visao' } })
     loja.toast('Resumo diário entregue no sino (e por e-mail, se ligado em Minha conta).')
     onFechar()
   }

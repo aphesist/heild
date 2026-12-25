@@ -1,3 +1,6 @@
+import type { Cliente } from '@/dados/tipos'
+import { SemQuebra } from '@/lib/siglas'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { useLoja, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
 import { CalendarBlankIcon, CheckIcon, EnvelopeSimpleIcon, EyeIcon, PaperPlaneTiltIcon, PlusIcon, TrashIcon, ShieldCheckIcon, SparkleIcon, UsersIcon, WhatsappLogoIcon, XIcon } from '@phosphor-icons/react'
@@ -6,19 +9,22 @@ import { useState, type ReactNode } from 'react'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Interruptor } from '@/components/ui/formulario'
 import { comunicados as iniciais, reguas as reguasIniciais, segmentoExemplo as seg, type Comunicado, type Regua } from '@/dados/crm'
 import { ValorEditavel } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { BoletimMensal, ComunicadosDeData, OpcaoPdfPendencias, ReguasPorCliente, ResultadoComunicado, SegmentoPorTexto } from './s05/comunicados'
 import { FilePdfIcon } from '@phosphor-icons/react'
+import { Contagem } from '@/components/compostos/blocos'
+import { comArtigo, plural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 /**
  * CRM › Comunicados (04, 7): comunicados segmentados pelo perfil, com opt-in,
  * limite do número e envio com aprovação; e as réguas de cobrança que o
  * integrante de Atendimento executa.
  */
-export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: string; regime: string }[] }) {
+export function ComunicadosTela({ clientes }: { clientes: Pick<Cliente, 'id' | 'nome' | 'regime' | 'situacao'>[] }) {
   const [lista, setLista] = usePersistente('crm.lista', iniciais)
   const [novo, setNovo] = useState(false)
   const [reguas, setReguas] = usePersistente('crm.reguas', reguasIniciais)
@@ -38,7 +44,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
   }
 
   return (
-    <AreaRolagem className="h-full px-4 pb-8 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-6 pt-1">
         <section className="flex flex-col gap-3">
           <header className="flex flex-wrap items-end gap-2">
@@ -102,7 +108,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                       {r.id === 'r6' ? (
                         r.nome
                       ) : (
-                        <Button variant="link" className="text-foreground h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
+                        <Button variant="link" className="text-foreground relative z-[1] h-auto p-0 text-left text-sm font-medium whitespace-normal" aria-label={`${r.nome}: alterar as etapas`} onClick={() => setEditando(r)}>
                           {r.nome}
                         </Button>
                       )}
@@ -127,7 +133,7 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
                 </div>
                 <ol className="flex flex-wrap items-center gap-1 text-xs">
                   {r.etapas.map((e, i) => (
-                    <li key={e} className="flex items-center gap-1">
+                    <li key={`${i}-${e}`} className="flex items-center gap-1">
                       <span className="bg-sunken rounded-full px-2 py-0.5">{e}</span>
                       {i < r.etapas.length - 1 && <span className="text-muted-foreground">→</span>}
                     </li>
@@ -163,13 +169,13 @@ export function ComunicadosTela({ clientes }: { clientes: { id: string; nome: st
 
 const gatilhosRegua = ['dia 1 e tarefa aguardando cliente', 'guia registrada', 'vence em 30 dias', 'tarefa com prazo legal', 'último contato', 'documento pedido pelo integrante']
 
-type EtapaEd = { dia: number; descricao: string; modelo: string; para: string }
+type EtapaEd = { dia: number | null; descricao: string; modelo: string; para: string }
 
 const lerEtapa = (e: string): EtapaEd => {
   const m = e.match(/^D([+-]?\d+)\s*(.*)$/)
   return { dia: m ? Number(m[1]) : 0, descricao: m ? m[2] : e, modelo: 'documento_faltando', para: /sócio/.test(e) ? 'sócio' : /Gestor/.test(e) ? 'Gestor do setor' : 'pessoa com o assunto' }
 }
-const escreverEtapa = (e: EtapaEd) => `D${e.dia > 0 ? '+' : ''}${e.dia === 0 ? '0' : e.dia} ${e.descricao}`.trim()
+const escreverEtapa = ({ dia: d, descricao }: EtapaEd) => `D${(d ?? 0) > 0 ? '+' : ''}${/* plural: "D+3" é o código da etapa */ d ?? 0} ${descricao}`.trim()
 
 /** Editor de régua (04, 7.2): gatilho, etapas com dia relativo, modelo e destinatário, parada e escalonamento. */
 function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar: () => void; onSalvar: (r: Regua) => void }) {
@@ -180,7 +186,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
   const [horario, setHorario] = useState('09:00')
   const [escalar, setEscalar] = useState(true)
   const set = (i: number, p: Partial<EtapaEd>) => setEtapas((xs) => xs.map((x, k) => (k === i ? { ...x, ...p } : x)))
-  const ordenadas = [...etapas].sort((a, b) => a.dia - b.dia)
+  const ordenadas = [...etapas].sort((a, b) => (a.dia ?? 0) - (b.dia ?? 0))
   return (
     <GavetaFormulario
       aberta
@@ -189,7 +195,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
       titulo={inicial.id ? inicial.nome : 'Nova régua'}
       descricao="Cada envio é uma mensagem na conversa da pessoa, pelo canal dela; fora da janela de 24 h, pelo modelo aprovado."
       acao="Salvar"
-      acaoDesabilitada={!nome.trim() || !etapas.length || etapas.some((e) => !e.descricao.trim())}
+      acaoDesabilitada={!nome.trim() || !etapas.length || etapas.some((e) => e.dia === null || !e.descricao.trim())}
       onAcao={() => onSalvar({ ...inicial, nome: nome.trim(), dispara, paraQuando, etapas: ordenadas.map(escreverEtapa) })}
     >
       <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} placeholder="ex.: Ponto do mês" />}</Campo>
@@ -199,7 +205,7 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
         <p className="text-muted-foreground -mt-1 text-xs">Dia relativo ao gatilho (negativo = antes do vencimento).</p>
         {etapas.map((e, i) => (
           <div key={i} className="bg-sunken/60 grid grid-cols-[4.5rem_1fr_auto] items-start gap-2 rounded-md p-2.5 sm:grid-cols-[4.5rem_1fr_1fr_auto]">
-            <CampoTexto tipo="number" valor={String(e.dia)} onMudar={(v) => set(i, { dia: Number(v) || 0 })} className="tabular-nums" />
+            <CampoNumero solto aria-label={`Dia da etapa ${i + 1}`} tipo="dias" min={-365} max={365} valor={e.dia} onMudar={(v) => set(i, { dia: v })} />
             <CampoTexto valor={e.descricao} onMudar={(v) => set(i, { descricao: v })} placeholder="o que diz" />
             <span className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-1 sm:col-start-3">
               <CampoEscolha valor={e.para} onMudar={(v) => set(i, { para: v })} opcoes={['pessoa com o assunto', 'sócio', 'Gestor do setor', 'responsável do cliente'].map((p) => ({ valor: p, rotulo: p }))} />
@@ -239,12 +245,14 @@ function EditorRegua({ inicial, onFechar, onSalvar }: { inicial: Regua; onFechar
 const corStatus: Record<Comunicado['status'], 'sucesso' | 'outline' | 'destaque' | 'secondary'> = { enviado: 'sucesso', agendado: 'outline', 'em aprovação': 'destaque', rascunho: 'secondary' }
 
 function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () => void }) {
-  const pct = (n?: number) => (n != null ? Math.round((n / c.destinatarios) * 100) : 0)
+  const pct = (n?: number) => (n != null && c.destinatarios ? Math.round((n / c.destinatarios) * 100) : 0)
   return (
     <article className="bg-surface shadow-cartao flex flex-col gap-3 rounded-campo p-4">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-medium">{c.titulo}</h3>
+          <h3 className="min-w-0 text-sm font-medium">
+            <TextoLinha>{c.titulo}</TextoLinha>
+          </h3>
           <p className="text-muted-foreground truncate text-xs">
             {c.segmento} · {c.canal}
           </p>
@@ -253,24 +261,14 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
       </div>
       {c.status === 'enviado' ? (
         <div className="grid grid-cols-4 gap-2">
-          {[
-            ['entregues', c.entregues],
-            ['lidas', c.lidas],
-            ['respostas', c.respostas],
-            ['falharam', c.falhas],
-          ].map(([r, v]) => (
-            <div key={r as string} className="flex flex-col">
-              <span className={cn('font-heading text-2xl font-light tabular-nums', r === 'falharam' && (v as number) > 0 && 'text-destructive-text')}>{v as number}</span>
-              <span className="text-muted-foreground text-xs">
-                {r as string}
-                {r !== 'falharam' && ` · ${pct(v as number)}%`}
-              </span>
-            </div>
-          ))}
+          <Contagem valor={c.entregues ?? 0} legenda={['entregue', 'entregues']} detalhe={porcento(pct(c.entregues))} />
+          <Contagem valor={c.lidas ?? 0} legenda={['lida', 'lidas']} detalhe={porcento(pct(c.lidas))} />
+          <Contagem valor={c.respostas ?? 0} legenda={['resposta', 'respostas']} detalhe={porcento(pct(c.respostas))} />
+          <Contagem valor={c.falhas ?? 0} legenda={['falhou', 'falharam']} className={c.falhas ? 'text-destructive-text' : undefined} />
         </div>
       ) : (
         <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
-          <UsersIcon className="size-4" /> {c.destinatarios} destinatários · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
+          <UsersIcon className="size-4" /> {plural(c.destinatarios, 'destinatário', 'destinatários')} · {c.status === 'agendado' ? `sai ${c.quando}` : 'modelo aguardando a Meta'}
         </p>
       )}
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
@@ -282,8 +280,8 @@ function CartaoComunicado({ c, onResultado }: { c: Comunicado; onResultado: () =
           </Button>
         )}
         {c.status === 'enviado' && (c.falhas ?? 0) > 0 && (
-          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail aos ${c.falhas} contatos em que o WhatsApp falhou.`}>
-            Reenviar por e-mail aos {c.falhas}
+          <BotaoFeito size="sm" variant="ghost" className="h-6 rounded-full px-2 text-xs" texto={`Reenviado por e-mail ${comArtigo(c.falhas ?? 0, ['ao', 'aos'], ['contato', 'contatos'])} em que o WhatsApp falhou.`}>
+            {c.falhas === 1 ? <SemQuebra>{'Reenviar por e-mail'}</SemQuebra> : <SemQuebra>{`Reenviar por e-mail aos ${c.falhas}`}</SemQuebra>}
           </BotaoFeito>
         )}
       </div>
@@ -296,13 +294,13 @@ const pessoasPorCliente: Record<string, [number, number]> = { c1: [4, 3], c2: [2
 
 type Alcance = 'todos' | 'segmento' | 'clientes'
 
-function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: string; nome: string; regime: string }[]; onFechar: () => void; onEnviar: (c: Comunicado) => void }) {
+function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: Pick<Cliente, 'id' | 'nome' | 'regime' | 'situacao'>[]; onFechar: () => void; onEnviar: (c: Comunicado) => void }) {
   const { usuario } = useSessao()
   const loja = useLoja()
   // 04, 10.1: o Colaborador rascunha; quem envia é o Gestor (ou o Administrador).
   const precisaAprovacao = usuario.papel === 'colaborador'
   const [alcance, setAlcance] = useState<Alcance>('segmento')
-  const [escolhidos, setEscolhidos] = useState<string[]>(['c1', 'c5'])
+  const [escolhidos, setEscolhidos] = useState<string[]>([])
   const [emailSemOptIn, setEmailSemOptIn] = useState(true)
   const [quando, setQuando] = useState<'agora' | 'agendar'>('agendar')
   const [exemplos, setExemplos] = useState(false)
@@ -350,8 +348,8 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
         </div>
         {alcance === 'segmento' && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {seg.filtros.map((f) => (
-              <Badge key={f} variant="outline">
+            {seg.filtros.map((f, i) => (
+              <Badge key={`${i}-${f}`} variant="outline">
                 {f}
               </Badge>
             ))}
@@ -371,7 +369,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
         {alcance === 'segmento' && segTexto && <p className="text-xs">Segmento escolhido: <span className="font-medium">{segTexto.descricao}</span></p>}
         {alcance === 'clientes' && (
           <ul className="grid max-w-2xl gap-1 sm:grid-cols-2">
-            {clientes.map((c) => (
+            {clientes.filter((c) => c.situacao !== 'encerrado').map((c) => (
               <li key={c.id}>
                 <label className="hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
                   <input type="checkbox" className="accent-foreground size-4" checked={escolhidos.includes(c.id)} onChange={(e) => setEscolhidos((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))} />
@@ -383,7 +381,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </ul>
         )}
         <p className="text-muted-foreground text-xs">
-          → {nClientes} {nClientes === 1 ? 'cliente' : 'clientes'} · {pessoas} pessoas com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
+          → {plural(nClientes, 'cliente', 'clientes')} · {plural(pessoas, 'pessoa', 'pessoas')} com o assunto "comunicados" · {optIn} com opt-in no WhatsApp
         </p>
       </Linha>
       <Linha rotulo="Modelo">
@@ -403,7 +401,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
           </span>
           <label className="flex cursor-pointer items-center gap-2">
             <input type="checkbox" checked={emailSemOptIn} onChange={(e) => setEmailSemOptIn(e.target.checked)} className="accent-foreground size-4" />
-            <EnvelopeSimpleIcon className="size-4" /> e-mail para {pessoas - optIn === 1 ? 'quem está' : `os ${pessoas - optIn}`} sem opt-in
+            <EnvelopeSimpleIcon className="size-4" /> <SemQuebra>e-mail para {pessoas - optIn === 1 ? 'quem está' : `os ${pessoas - optIn}`} sem opt-in</SemQuebra>
           </label>
           <OpcaoPdfPendencias ligado={pdf} onMudar={setPdf} />
         </div>
@@ -428,8 +426,8 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
 
       {exemplos && (
         <div className="grid gap-2 sm:grid-cols-3">
-          {seg.exemplos.map((e) => (
-            <div key={e.nome} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
+          {seg.exemplos.map((e, i) => (
+            <div key={`${i}-${e.nome}`} className="bg-raised shadow-contorno rounded-md px-3 py-2 text-sm">
               <div className="text-muted-foreground text-xs">para {e.nome}</div>
               {preencher(e)}
               {pdf && (
@@ -445,7 +443,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
       {aprovando ? (
         <div className="bg-sunken flex flex-col gap-2 rounded-lg p-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
-            <ShieldCheckIcon className="size-4" /> Enviar para {total} {total === 1 ? 'pessoa' : 'pessoas'}? Não dá para desfazer.
+            <ShieldCheckIcon className="size-4" /> Enviar para {plural(total, 'pessoa', 'pessoas')}? Não dá para desfazer.
           </p>
           <p className="text-muted-foreground text-xs">Respostas abrem conversa no Fiscal, etiquetadas com o comunicado. Quem responder "PARAR" sai da lista.</p>
           <div className="flex gap-2">
@@ -459,7 +457,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: { id: stri
                     tipo: 'cartao',
                     setor: 'gestao_atendimento',
                     titulo: `${usuario.nome} pediu aprovação de um comunicado`,
-                    detalhe: `PGDAS-D de dezembro · ${total} destinatários`,
+                    detalhe: `PGDAS-D de dezembro · ${plural(total, 'destinatário', 'destinatários')}`,
                     destino: { modulo: 'crm', aba: 'comunicados' },
                   })
                   loja.toast('Comunicado enviado para aprovação da Fernanda Lima. Você é avisado quando sair.')

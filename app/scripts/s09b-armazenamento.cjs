@@ -5,7 +5,7 @@
 // escritório Horizonte (piloto com servidor local) e celular.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s09b-armazenamento.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'

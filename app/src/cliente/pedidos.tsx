@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { CaretRightIcon, ChatCircleDotsIcon, CheckCircleIcon, FileTextIcon, ListChecksIcon, PlusIcon, SparkleIcon, XCircleIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useTabela } from '@/nucleo/react'
@@ -105,14 +106,17 @@ export function Pedidos({ ctx }: { ctx: Ctx }) {
         const st = statusPedido(t, extras[t.id])
         return (
           <button key={t.id} type="button" onClick={() => ctx.ir('pedidos', t.id)} className="bg-surface shadow-cartao flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-3 text-left">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{t.titulo}</span>
-              <span className="text-muted-foreground block text-xs">
-                nº {t.id.toUpperCase()} · {nomeSetor[t.setor] ?? t.setor}
-                {extras[t.id]?.previsao && t.status !== 'concluida' && t.status !== 'cancelada' ? ` · previsão ${extras[t.id].previsao}` : ''}
+            {/* Sem largura para o nome, o selo desce: o nome do pedido nunca fica espremido. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="min-w-0 flex-1 basis-44">
+                <span className="block truncate text-sm font-medium" title={t.titulo}><SemQuebra>{t.titulo}</SemQuebra></span>
+                <span className="text-muted-foreground block text-xs">
+                  nº {t.id.toUpperCase()} · {nomeSetor[t.setor] ?? t.setor}
+                  {extras[t.id]?.previsao && t.status !== 'concluida' && t.status !== 'cancelada' ? ` · previsão ${extras[t.id].previsao}` : ''}
+                </span>
               </span>
+              <Selo tom={st.tom}>{st.rotulo}</Selo>
             </span>
-            <Selo tom={st.tom}>{st.rotulo}</Selo>
             <CaretRightIcon className="text-muted-foreground size-4 shrink-0" />
           </button>
         )
@@ -271,8 +275,8 @@ function DetalhePedido({ t, ctx }: { t: Tarefa; ctx: Ctx }) {
 
       {extra?.avulso && (
         <Bloco titulo={`Serviço avulso: ${brl(extra.avulso.valor)}`} acao={extra.avulso.autorizado ? <Selo tom="ok">autorizado</Selo> : extra.avulso.recusado ? <Selo>recusado</Selo> : <Selo tom="atencao">precisa de você</Selo>}>
-          <p className="text-xs">Este pedido está fora do que o contrato cobre (tabela de avulsos do escritório). Autorizado, entra na próxima fatura em linha separada, com a NFS-e do serviço.</p>
-          {extra.avulso.autorizado && <p className="text-muted-foreground text-xs">Autorizado por {extra.avulso.autorizado.por} em {extra.avulso.autorizado.em} (registro de autorização, GES-036).</p>}
+          <p className="text-xs"><SemQuebra>Este pedido está fora do que o contrato cobre (tabela de avulsos do escritório). Autorizado, entra na próxima fatura em linha separada, com a NFS-e do serviço.</SemQuebra></p>
+          {extra.avulso.autorizado && <p className="text-muted-foreground text-xs">Autorizado por {extra.avulso.autorizado.por} em {extra.avulso.autorizado.em} <SemQuebra>(registro de autorização, GES-036).</SemQuebra></p>}
           {!extra.avulso.autorizado && !extra.avulso.recusado && !ctx.leitura && (ctx.ehSocio ? (
             <div className="flex gap-2">
               <Button size="sm" className="rounded-full" onClick={() => decidirAvulso(true)}>
@@ -293,8 +297,8 @@ function DetalhePedido({ t, ctx }: { t: Tarefa; ctx: Ctx }) {
           <p className="text-muted-foreground text-xs">{sim.resumo} · conferido pelo DP antes de chegar aqui</p>
           <table className="w-full text-xs">
             <tbody>
-              {sim.linhas.map(([r, v]) => (
-                <tr key={r}>
+              {sim.linhas.map(([r, v], i) => (
+                <tr key={`${i}-${r}`}>
                   <td className="py-0.5">{r}</td>
                   <td className={cn('py-0.5 text-right tabular-nums', v < 0 && 'text-destructive-text')}>{brl(v)}</td>
                 </tr>

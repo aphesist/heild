@@ -1,10 +1,13 @@
 import { ArrowSquareOutIcon, BankIcon, BuildingsIcon, CheckIcon, WarningIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { NumeroInteiro } from '@/components/compostos/blocos'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CampoEscolha, Segmentado } from '@/components/ui/formulario'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { ContaPagar, Titular } from '@/dados/financeiro'
+import { semQuebrarCodigo } from '@/lib/siglas'
 import { cn } from '@/lib/utils'
 import { brl, ListaRolavel } from './comum'
 
@@ -41,8 +44,8 @@ export function SaldosContas({ bancos, aPagar30, acao }: { bancos: ContaBancaria
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-end gap-2">
-        <span className="flex flex-1 flex-col">
-          <span className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{brl(disponivel)}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <NumeroInteiro valor={brl(disponivel, false)} className="text-2xl sm:text-3xl" />
           <span className="text-muted-foreground text-xs">disponível nas contas · {brl(aPagar30)} a pagar nos próximos 30 dias</span>
         </span>
         {acao}
@@ -93,7 +96,7 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
           const proj = i >= d.inicio
           const marco = d.marcos.find((x) => x.mes === i)
           return (
-            <Tooltip key={m} conteudo={`${m}${proj ? ' (projetado)' : ''}: entram R$ ${entradas[i]} mil, saem R$ ${d.saidas[i]} mil, sobra R$ ${entradas[i] - d.saidas[i]} mil${marco ? ` · ${marco.texto}` : ''}`}>
+            <Tooltip key={`${i}-${m}`} conteudo={`${m}${proj ? ' (projetado)' : ''}: entram R$ ${entradas[i]} mil, saem R$ ${d.saidas[i]} mil, sobra R$ ${entradas[i] - d.saidas[i]} mil${marco ? ` · ${marco.texto}` : ''}`}>
               <span className="relative flex h-full flex-1 items-end justify-center gap-[2px]">
                 {marco && <span className="bg-warning absolute -top-1 size-2 rounded-full ring-2 ring-[var(--surface)]" />}
                 <span className="w-full max-w-4 rounded-t-xs" style={{ height: `${(entradas[i] / max) * 100}%`, background: proj ? listras(corE) : corE, boxShadow: proj ? `inset 0 0 0 1px ${corE}` : undefined }} />
@@ -105,7 +108,7 @@ export function FluxoMensal({ d, altura = 'h-44', ajuste = 0 }: { d: DadosFluxo;
       </div>
       <div className="text-muted-foreground flex gap-1.5 text-xs sm:gap-3">
         {d.meses.map((m, i) => (
-          <span key={m} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', i === d.inicio && 'text-foreground font-medium')}>
+          <span key={`${i}-${m}`} className={cn('min-w-0 flex-1 text-center whitespace-nowrap', i === d.inicio && 'text-foreground font-medium')}>
             {/* Doze meses não cabem no celular: mostra mês sim, mês não (o atual sempre) e o nome inteiro fica no toque da barra. */}
             <span className={cn(d.meses.length > 9 && (i - d.inicio) % 2 !== 0 && 'hidden sm:inline')}>{m}</span>
           </span>
@@ -188,7 +191,7 @@ export function FilaContasPagar({
         ) : (
           aprovaveis.length > 0 && (
             <Button size="sm" variant="outline" className="rounded-full" onClick={() => setMarcadas(aprovaveis.map((c) => c.id))}>
-              Marcar as {aprovaveis.length} dentro da sua alçada
+              {aprovaveis.length === 1 ? 'Marcar a única' : `Marcar as ${aprovaveis.length}`} dentro da sua alçada
             </Button>
           )
         )}
@@ -210,10 +213,10 @@ export function FilaContasPagar({
                 />
                 <span className="min-w-0 flex-1 basis-56">
                   <span className="block truncate" title={c.fornecedor}>{c.fornecedor}</span>
-                  <span className="text-muted-foreground block truncate text-xs">
-                    {c.categoria} · vence {c.vencimento} · via {c.origem}
+                  <TextoLinha className="text-muted-foreground text-xs">
+                    {c.categoria} · vence {c.vencimento} · via {semQuebrarCodigo(c.origem)}
                     {c.alcada && c.situacao === 'a_aprovar' && ` · ${c.alcada}`}
-                  </span>
+                  </TextoLinha>
                   {c.alerta && (
                     <span className="text-warning-text flex items-center gap-1 text-xs">
                       <WarningIcon className="text-warning size-3.5" weight="fill" /> {c.alerta}

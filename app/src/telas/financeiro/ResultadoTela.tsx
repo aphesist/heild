@@ -1,3 +1,5 @@
+import { centavos, porcento, repartir, variacao } from '@/lib/numeros'
+import { comMilhar, concorda } from '@/lib/plural'
 import { CalculatorIcon, ChartBarIcon, LockSimpleIcon, LockSimpleOpenIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
@@ -15,7 +17,8 @@ import { projecaoCaixa, useFin, useIntegranteFin, usePodeFin, type Fin } from '.
 import { COMPETENCIA_ATUAL, rotuloCompetencia } from './dominio'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 
-const sinal = (v: number) => (v < 0 ? `−${brl(-v)}` : brl(v))
+// resumo: só a margem do mês, a tabela de resultado e a projeção usam, todas marcadas
+const sinal = (v: number) => (v < 0 ? `−${brl(-v, false)}` : brl(v, false))
 
 /**
  * S07-T07 · Financeiro › Resultado (FIN-006, 007, 008, 012; GES-010, 011):
@@ -40,7 +43,7 @@ export function ResultadoTela() {
   const fechamentos = [...fin.fechamentos].sort((a, b) => b.competencia.localeCompare(a.competencia))
   const ultimoFechado = fechamentos.find((f) => f.situacao === 'fechado')
   const atual = fechamentos.find((f) => f.competencia === COMPETENCIA_ATUAL)
-  const custoProposto = Math.round(custoHora.gastos.reduce((s, g) => s + g.valor, 0) / custoHora.horasProdutivas)
+  const custoProposto = centavos(custoHora.gastos.reduce((s, g) => s + g.valor, 0) / custoHora.horasProdutivas)
 
   // Escritório com o mês fechado e nenhum contrato: o que vem dos dados é zero; contas, sócios e custo-hora são estrutura e ficam.
   const semContratos = !fin.contratos.length
@@ -61,7 +64,7 @@ export function ResultadoTela() {
       acao: { tipo: 'fechar_mes', competencia: COMPETENCIA_ATUAL, custo_hora: custoProposto },
       resumo: `Fechar o financeiro de ${rotuloCompetencia(COMPETENCIA_ATUAL)}`,
       argumentos: [
-        { rotulo: 'Pendências', valor: pendencias ? `${pendencias} (ficam para o mês seguinte)` : 'nenhuma' },
+        { rotulo: 'Pendências', valor: pendencias ? `${pendencias} (${concorda(pendencias, 'fica', 'ficam')} para o mês seguinte)` : 'nenhuma' },
         { rotulo: 'Custo-hora', valor: brl(custoProposto) },
         { rotulo: 'Depois', valor: 'sem lançamento retroativo' },
       ],
@@ -92,11 +95,11 @@ export function ResultadoTela() {
 
       <Caixa>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
-          <Numero valor={brl(semContratos ? 0 : indicadores.mrr)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `+${indicadores.mrrVar.toLocaleString('pt-BR')}% no mês`} />
-          <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo="clientes" detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
-          <Numero valor={semContratos ? '—' : brl(indicadores.ticket)} rotulo="ticket médio" />
+          <Numero valor={brl(semContratos ? 0 : indicadores.mrr, false)} rotulo="receita recorrente" detalhe={semContratos ? 'nenhum contrato ainda' : `${variacao(indicadores.mrrVar)} no mês`} />
+          <Numero valor={semContratos ? 0 : indicadores.clientes} rotulo={['cliente', 'clientes']} detalhe={semContratos ? 'com contrato' : `${plural(indicadores.entradas, 'entrou', 'entraram')} · ${plural(indicadores.saidas, 'saiu', 'saíram')}`} />
+          <Numero valor={semContratos ? '—' : brl(indicadores.ticket, false)} rotulo="ticket médio" />
           <Numero valor={brl(ultimoFechado?.custo_hora ?? custoHora.valor)} rotulo="custo-hora vigente" detalhe={`proposta de ${rotuloCompetencia(COMPETENCIA_ATUAL)}: ${brl(custoProposto)}`} />
-          <Numero valor={tot.receita ? `${(Math.round((resultadoMes / tot.receita) * 1000) / 10).toLocaleString('pt-BR')}%` : '—'} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
+          <Numero valor={tot.receita ? porcento(Math.round((resultadoMes / tot.receita) * 1000) / 10) : '—'} rotulo="margem do mês" detalhe={sinal(resultadoMes)} />
         </div>
       </Caixa>
 
@@ -105,41 +108,41 @@ export function ResultadoTela() {
           Que setor dá resultado?
         </Pergunta>
         <AreaRolagem eixo="x" className="-mx-1 px-1">
-          <table className="w-full text-sm sm:min-w-[640px]">
+          <table data-resumo className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="text-muted-foreground text-left text-xs">
                 <th className="py-2 font-normal">Centro de custo</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Receita</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Pessoal</th>
-                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Operação</th>
-                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Rateio</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Operação</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Rateio</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Resultado</th>
                 <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Margem</th>
-                <th className="hidden py-2 pl-3 text-right whitespace-nowrap font-normal sm:table-cell">Horas</th>
+                <th className="py-2 pl-3 text-right whitespace-nowrap font-normal">Horas</th>
               </tr>
             </thead>
             <tbody className="divide-border/70 divide-y border-t">
-              {linhas.map((l) => (
-                <tr key={l.centro}>
+              {linhas.map((l, i) => (
+                <tr key={`${i}-${l.centro}`}>
                   <td className="py-2">{l.centro}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita)}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal)}</td>
-                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(l.operacao)}</td>
-                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(l.rateio))}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.receita, false)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.pessoal, false)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(l.operacao, false)}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(l.rateio), false)}</td>
                   <td className={cn('py-2 pl-3 text-right whitespace-nowrap tabular-nums', l.resultado < 0 && 'text-destructive-text')}>{sinal(Math.round(l.resultado))}</td>
-                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{l.receita ? `${Math.round((l.resultado / l.receita) * 100)}%` : '—'}</td>
-                  <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{l.horas.toLocaleString('pt-BR')} h</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{l.receita ? porcento(Math.round((l.resultado / l.receita) * 100)) : '—'}</td>
+                  <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{comMilhar(l.horas)} h</td>
                 </tr>
               ))}
               <tr className="font-medium">
                 <td className="py-2">Total</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.receita)}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.pessoal)}</td>
-                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(tot.operacao)}</td>
-                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{brl(Math.round(tot.rateio))}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.receita, false)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.pessoal, false)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(tot.operacao, false)}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{brl(Math.round(tot.rateio), false)}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{sinal(Math.round(tot.resultado))}</td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{tot.receita ? `${Math.round((tot.resultado / tot.receita) * 100)}%` : '—'}</td>
-                <td className="hidden py-2 pl-3 text-right whitespace-nowrap tabular-nums sm:table-cell">{tot.horas.toLocaleString('pt-BR')} h</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{tot.receita ? porcento(Math.round((tot.resultado / tot.receita) * 100)) : '—'}</td>
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums">{comMilhar(tot.horas)} h</td>
               </tr>
             </tbody>
           </table>
@@ -155,10 +158,10 @@ export function ResultadoTela() {
               <Pergunta descricao="Consultas pagas, mensagens e certidões por cliente (GES-010). Repassar vira extra na próxima fatura, pela cláusula do contrato.">Absorver ou repassar os custos variáveis?</Pergunta>
               {!custosDoMes.length && <p className="text-muted-foreground text-sm">Nenhum custo variável no mês. Aparece aqui quando houver consulta, mensagem ou certidão paga para um cliente.</p>}
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                {custosDoMes.map((c) => {
+                {custosDoMes.map((c, i) => {
                   const cli = fin.clientes.find((x) => x.nome === c.cliente)
                   return (
-                    <li key={c.cliente} className="flex flex-wrap items-center gap-2 py-2">
+                    <li key={`${i}-${c.cliente}`} className="flex flex-wrap items-center gap-2 py-2">
                       <span className="min-w-0 grow basis-40">
                         <span className="block">{c.cliente}</span>
                         <span className="text-muted-foreground block text-xs">{c.itens}</span>
@@ -195,15 +198,15 @@ export function ResultadoTela() {
                 <Interruptor ligado={verOrcamento} onMudar={setVerOrcamento} rotulo="Mostrar como vai ficar" detalhe="Prévia com os números de outubro; não entra em nenhuma conta." />
               )}
               {verOrcamento && !semContratos && (
-                <ul className="flex flex-col gap-2 text-sm">
-                  {orcamento.map((o) => {
+                <ul data-resumo className="flex flex-col gap-2 text-sm">
+                  {orcamento.map((o, i) => {
                     const pct = Math.round(((o.realizado - o.orcado) / o.orcado) * 1000) / 10
                     return (
-                      <li key={o.nome} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_4rem]">
+                      <li key={`${i}-${o.nome}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_4rem]">
                         <span>{o.nome}</span>
-                        <span className="text-muted-foreground order-last col-span-3 text-xs tabular-nums sm:order-none sm:col-span-1 sm:text-right sm:text-sm">{brl(o.orcado)}<span className="sm:hidden"> orçado</span></span>
-                        <span className="text-right tabular-nums">{brl(o.realizado)}</span>
-                        <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive-text')}>{pct > 0 ? '+' : ''}{pct.toLocaleString('pt-BR')}%</span>
+                        <span className="text-muted-foreground order-last col-span-3 text-xs tabular-nums sm:order-none sm:col-span-1 sm:text-right sm:text-sm">{brl(o.orcado, false)}<span className="sm:hidden"> orçado</span></span>
+                        <span className="text-right tabular-nums">{brl(o.realizado, false)}</span>
+                        <span className={cn('text-right text-xs tabular-nums', o.nome !== 'Receita' && pct > 0 && 'text-destructive-text')}>{variacao(pct)}</span>
                       </li>
                     )
                   })}
@@ -215,10 +218,10 @@ export function ResultadoTela() {
         direita={
           <>
             <Caixa>
-              <Pergunta descricao={`Gastos do mês ÷ ${custoHora.horasProdutivas} horas produtivas; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
+              <Pergunta descricao={`Gastos do mês ÷ ${plural(custoHora.horasProdutivas, 'hora produtiva', 'horas produtivas')}; centros marcados "entra no custo-hora".`}>Custo-hora de {rotuloCompetencia(COMPETENCIA_ATUAL)}</Pergunta>
               <ul className="flex flex-col gap-1 text-sm">
-                {custoHora.gastos.map((g) => (
-                  <li key={g.nome} className="flex justify-between gap-3">
+                {custoHora.gastos.map((g, i) => (
+                  <li key={`${i}-${g.nome}`} className="flex justify-between gap-3">
                     <span>{g.nome}</span>
                     <span className="tabular-nums">{brl(g.valor)}</span>
                   </li>
@@ -251,15 +254,15 @@ export function ResultadoTela() {
                   <CalculatorIcon /> {atual?.custo_hora ? 'Propor de novo' : 'Propor custo-hora'}
                 </Button>
               )}
-              {atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
+              {!!atual?.custo_hora && <Nota>Proposta registrada: {brl(atual.custo_hora)}. O Timesheet lê do fechamento de {rotuloCompetencia(COMPETENCIA_ATUAL)}.</Nota>}
             </Caixa>
             <Caixa>
               <Pergunta descricao="Só o Administrador. Cada um com memória de cálculo; o pagamento sai em contas a pagar, com aprovação.">Sócios, comissões e PLR</Pergunta>
               <ul className="flex flex-col gap-1.5 text-sm">
-                {socios.map((s) => (
-                  <li key={s.nome} className="flex flex-wrap justify-between gap-x-3">
+                {socios.map((s, i) => (
+                  <li key={`${i}-${s.nome}`} className="flex flex-wrap justify-between gap-x-3">
                     <span>
-                      {s.nome} <span className="text-muted-foreground">· {s.participacao}%</span>
+                      {s.nome} <span className="text-muted-foreground">· {porcento(s.participacao)}</span>
                     </span>
                     <span className="text-muted-foreground tabular-nums">pró-labore {brl(s.proLabore)}</span>
                   </li>
@@ -267,8 +270,8 @@ export function ResultadoTela() {
               </ul>
               {!comissoesDoMes.length && <p className="text-muted-foreground text-sm">Nenhuma comissão nem PLR no mês: são calculadas sobre o que foi recebido.</p>}
               <ul className="divide-border/70 flex flex-col divide-y text-sm">
-                {comissoesDoMes.map((c) => (
-                  <li key={c.pessoa} className="flex items-start gap-3 py-1.5">
+                {comissoesDoMes.map((c, i) => (
+                  <li key={`${i}-${c.pessoa}`} className="flex items-start gap-3 py-1.5">
                     <span className="min-w-0 flex-1">
                       <span className="block">{c.pessoa}</span>
                       <span className="text-muted-foreground block text-xs">
@@ -281,12 +284,13 @@ export function ResultadoTela() {
               </ul>
               {admin && (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" className="rounded-full" disabled={resultadoMes <= 0} title={resultadoMes <= 0 ? 'Sem resultado no mês para antecipar' : undefined} onClick={() => setModal('distribuir')}>
+                  <Button size="sm" variant="outline" className="rounded-full" disabled={resultadoMes <= 0} onClick={() => setModal('distribuir')}>
                     <UsersThreeIcon /> Antecipar lucros
                   </Button>
                   <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal('regras')}>
                     Regras de comissão e PLR
                   </Button>
+                  {resultadoMes <= 0 && <span className="text-muted-foreground w-full text-xs">Nada a antecipar: o mês não tem lucro até agora.</span>}
                 </span>
               )}
             </Caixa>
@@ -303,7 +307,7 @@ export function ResultadoTela() {
                       return (
                         <li key={c.id} className="flex justify-between gap-3">
                           <span className="min-w-0 truncate" title={c.nome}>{c.nome}</span>
-                          <span className={cn('shrink-0 whitespace-nowrap tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
+                          <span data-resumo className={cn('shrink-0 whitespace-nowrap tabular-nums', s < 0 && 'text-destructive-text')}>{sinal(s * 1000)}</span>
                         </li>
                       )
                     })}
@@ -372,8 +376,11 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
   const executar = useAcao()
   const [reserva, setReserva] = useState(20)
   const [regra, setRegra] = useState<'participacao' | 'carteira'>('participacao')
-  const distribuivel = Math.max(0, resultado * (1 - reserva / 100))
+  const distribuivel = centavos(Math.max(0, resultado * (1 - reserva / 100)))
   const parte = (s: (typeof socios)[number]) => (regra === 'participacao' ? s.participacao / 100 : s.nome.startsWith('Fernanda') ? 0.55 : 0.45)
+  // A conta de cada sócio é o que a tela mostra, ao centavo; quem tem a maior parte leva a sobra do arredondamento, e a soma fecha.
+  const contas = repartir(distribuivel, socios.map(parte))
+  const nadaASobrar = distribuivel <= 0
   return (
     <GavetaFormulario
       aberta
@@ -381,14 +388,15 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
       titulo="Antecipar lucros aos sócios"
       descricao="Gera a memória de cálculo e uma conta a pagar por sócio, que segue a alçada como qualquer conta. Fase 4: montado na v1."
       acao="Gerar antecipação"
+      acaoDesabilitada={nadaASobrar}
       onAcao={() => {
-        for (const s of socios) executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: Math.round(distribuivel * parte(s)), vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${reserva}% × ${Math.round(parte(s) * 100)}%` } }))
-        executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel)} gerada: as contas estão em Contas a pagar, para aprovar.` })
+        const foi = socios.every((s, i) => !contas[i] || executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: contas[i], vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${porcento(reserva)} × ${porcento(Math.round(parte(s) * 100))}` } })))
+        if (foi) executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel)} gerada: as contas estão em Contas a pagar, para aprovar.` })
         onFechar()
       }}
     >
       <div className="flex flex-col gap-1">
-        <Deslizante rotulo="Reserva" valor={reserva} onMudar={setReserva} max={50} passo={5} formatar={(v) => `${v}%`} />
+        <Deslizante rotulo="Reserva" valor={reserva} onMudar={setReserva} max={50} passo={5} formatar={(v) => porcento(v)} />
         <p className="text-muted-foreground text-xs">Fica no caixa para 13º, férias e imprevistos.</p>
       </div>
       <Campo rotulo="Regra">
@@ -406,18 +414,19 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
       </Campo>
       <ul className="bg-sunken/60 flex flex-col gap-1.5 rounded-lg p-3 text-sm">
         <li className="text-muted-foreground flex justify-between gap-3 text-xs">
-          <span>Memória: resultado {brl(resultado)} − reserva {reserva}%</span>
+          <span>Memória: resultado {brl(resultado)} − reserva {porcento(reserva)}</span>
           <span className="tabular-nums">{brl(distribuivel)}</span>
         </li>
-        {socios.map((s) => (
-          <li key={s.nome} className="flex justify-between gap-3">
+        {socios.map((s, i) => (
+          <li key={`${i}-${s.nome}`} className="flex justify-between gap-3">
             <span>
-              {s.nome} ({Math.round(parte(s) * 100)}%)
+              {s.nome} ({porcento(Math.round(parte(s) * 100))})
             </span>
-            <span className="tabular-nums">{brl(distribuivel * parte(s))}</span>
+            <span className="tabular-nums">{brl(contas[i])}</span>
           </li>
         ))}
       </ul>
+      {nadaASobrar && <Nota tom="alerta">Nada a antecipar: com este resultado e esta reserva, não sobra lucro.</Nota>}
       <p className="text-muted-foreground text-xs">Regra por carteira só vale se estiver no contrato social; a apuração anual acerta a diferença.</p>
     </GavetaFormulario>
   )

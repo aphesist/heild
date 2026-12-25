@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { gravarPreferencia, lerPreferencia, ouvirPreferencia } from '@/lib/preferencias'
 
 /**
  * Preferência do usuário guardada no navegador (ex.: barra lateral aberta).
@@ -6,25 +7,22 @@ import { useCallback, useState } from 'react'
  * Em produção vira `usuario.preferencias` (subplano 03).
  */
 export function usePreferencia<T>(chave: string, padrao: T) {
-  const [valor, setValor] = useState<T>(() => {
-    try {
-      const bruto = window.localStorage.getItem(chave)
-      return bruto == null ? padrao : (JSON.parse(bruto) as T)
-    } catch {
-      return padrao
-    }
-  })
+  const [valor, setValor] = useState<T>(() => lerPreferencia(chave, padrao))
+  const atual = useRef(valor)
+  useEffect(
+    () =>
+      ouvirPreferencia(chave, (v) => {
+        atual.current = v as T
+        setValor(v as T)
+      }),
+    [chave],
+  )
   const definir = useCallback(
     (novo: T | ((v: T) => T)) => {
-      setValor((atual) => {
-        const proximo = typeof novo === 'function' ? (novo as (v: T) => T)(atual) : novo
-        try {
-          window.localStorage.setItem(chave, JSON.stringify(proximo))
-        } catch {
-          /* sem armazenamento: só não lembra */
-        }
-        return proximo
-      })
+      const proximo = typeof novo === 'function' ? (novo as (v: T) => T)(lerPreferencia(chave, atual.current)) : novo
+      atual.current = proximo
+      setValor(proximo)
+      gravarPreferencia(chave, proximo)
     },
     [chave],
   )

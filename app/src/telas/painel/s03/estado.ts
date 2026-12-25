@@ -1,6 +1,7 @@
 // S03: o que muda com o uso nas abas Fiscal, Contábil e Consultoria, por cliente.
 import { useMemo } from 'react'
 import { useLoja, usePersistente } from '@/ambiente/loja'
+import { retoques } from '@/nucleo/repositorios'
 import type { Cliente } from '@/dados/tipos'
 import { consultoriaS03, contabilS03, fiscalS03, perfilS03, type EtapaFechamento, type GuiaS03, type MensagemCaixa, type PerguntaS03, type SaidaSocio } from '@/dados/painel-s03'
 
@@ -30,6 +31,8 @@ export interface EstadoFiscal {
   situacaoEm?: string
   intimacoes: Record<string, 'rascunho' | 'aguardando' | 'enviada'>
   resumo?: 'aguardando' | 'enviado'
+  /** O resumo do mês como a pessoa deixou; sem ele, vale o que o integrante escreveu. */
+  resumoTexto?: string
   /** Cartão pendente por chave de ação ("transmitir:<decl>", "guia:<id>"). */
   pendentes: Record<string, string>
   irpf: { etapa?: number; coletados?: number; transmitido?: string }
@@ -101,9 +104,9 @@ export interface ParagrafoParecer {
   fonte?: string
 }
 
-export const fiscalVazio = (): EstadoFiscal => ({ abertas: {}, transmitidas: {}, falhas: {}, guias: {}, guiasNovas: [], certidoes: {}, intimacoes: {}, pendentes: {}, irpf: {}, regularizacao: {}, caixasExtras: [] })
-export const contabilVazio = (): EstadoContabil => ({ chegou: {}, cobrancas: {}, triagem: {}, extratos: [], linhas: {}, diferencas: {}, saidas: {}, alertas50k: {}, exportados: [], relatorios: {}, justificativas: {}, declaracoes: {}, regras: [], depara: [], pendentes: {} })
-export const consultoriaVazio = (): EstadoConsultoria => ({ perguntas: {}, novas: [], pareceres: [], vigilancia: {}, estudos: {}, pendentes: {} })
+export const fiscalVazio = (): EstadoFiscal => ({ abertas: {}, transmitidas: {}, falhas: {}, guias: retoques(), guiasNovas: [], certidoes: {}, intimacoes: {}, pendentes: {}, irpf: {}, regularizacao: {}, caixasExtras: [] })
+export const contabilVazio = (): EstadoContabil => ({ chegou: {}, cobrancas: {}, triagem: {}, extratos: [], linhas: {}, diferencas: {}, saidas: {}, alertas50k: {}, exportados: [], relatorios: retoques(), justificativas: {}, declaracoes: retoques(), regras: [], depara: [], pendentes: {} })
+export const consultoriaVazio = (): EstadoConsultoria => ({ perguntas: retoques(), novas: [], pareceres: [], vigilancia: {}, estudos: {}, pendentes: {} })
 
 export const chaveFiscal = (id: string) => `s03:fiscal:${id}`
 export const chaveContabil = (id: string) => `s03:contabil:${id}`

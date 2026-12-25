@@ -63,8 +63,8 @@ export function PedirAoIntegrante({ setor, cliente, sugestoes, compacto }: { set
         <div className="flex h-full flex-col gap-2">
           <p className="text-muted-foreground text-xs">{trabalhando ? `${nome} está fazendo: ${trabalhando.titulo}.` : `${nome} está livre. Peça o que precisa; ele faz e devolve no chat.`}</p>
           <div className="flex flex-wrap gap-1.5">
-            {sugestoes.slice(0, 4).map((s) => (
-              <Button key={s.rotulo} size="sm" variant="outline" className="h-auto rounded-full py-1 text-left text-xs whitespace-normal" onClick={() => pedir(s)}>
+            {sugestoes.slice(0, 4).map((s, i) => (
+              <Button key={`${i}-${s.rotulo}`} size="sm" variant="outline" className="h-auto rounded-full py-1 text-left text-xs whitespace-normal" onClick={() => pedir(s)}>
                 {s.rotulo}
               </Button>
             ))}
@@ -95,8 +95,8 @@ export function PedirAoIntegrante({ setor, cliente, sugestoes, compacto }: { set
           </Campo>
           <div className="flex flex-col gap-1.5">
             <span className="text-muted-foreground text-xs">Sugestões</span>
-            {sugestoes.map((s) => (
-              <button key={s.rotulo} type="button" onClick={() => pedir(s)} className="hover:bg-sunken cursor-pointer rounded-sm px-2 py-1.5 text-left text-sm">
+            {sugestoes.map((s, i) => (
+              <button key={`${i}-${s.rotulo}`} type="button" onClick={() => pedir(s)} className="hover:bg-sunken cursor-pointer rounded-sm px-2 py-1.5 text-left text-sm">
                 {s.rotulo}
               </button>
             ))}

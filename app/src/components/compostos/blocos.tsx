@@ -1,4 +1,7 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import { semQuebrarCodigo } from '@/lib/siglas'
+import { useNumeroInteiro } from '@/hooks/useNumeroInteiro'
+import { comMilhar, type Legenda, legendaDe, type Unidade, unidadeDe, type ValorComLegenda } from '@/lib/plural'
 import { cn } from '@/lib/utils'
 
 /** Caixa padrão de bloco de tela (mesma camada dos widgets: superfície sobre o fundo). */
@@ -10,14 +13,40 @@ export function Caixa({ children, className, ...props }: { children: ReactNode; 
   )
 }
 
-/** Número com rótulo, para faixas de resumo. */
-export function Numero({ valor, rotulo, detalhe }: { valor: ReactNode; rotulo: string; detalhe?: ReactNode }) {
+/** O número grande sozinho, numa linha só: a letra diminui quando não cabe (`useNumeroInteiro`). */
+export function NumeroInteiro({ valor, className }: { valor: ReactNode; className?: string }) {
+  const numero = useNumeroInteiro<HTMLSpanElement>(valor)
   return (
-    <div className="flex min-w-0 flex-col">
-      <span className="font-heading text-2xl font-light tabular-nums sm:text-3xl">{valor}</span>
-      <span className="text-muted-foreground text-xs">{rotulo}</span>
-      {detalhe && <span className="text-muted-foreground text-xs">{detalhe}</span>}
+    <span ref={numero} data-resumo className={cn('font-heading block min-w-0 font-light tabular-nums', className)}>
+      {comMilhar(valor)}
+    </span>
+  )
+}
+
+type ComRotulo<T> = T extends { valor: infer V; legenda: infer L } ? { valor: V; rotulo: L } : never
+export type PropsNumero = ComRotulo<ValorComLegenda<string | ReactElement>> & { detalhe?: ReactNode }
+
+/** Número com rótulo, para faixas de resumo. Contagem pede o par: `rotulo={['divergência', 'divergências']}`. */
+export function Numero({ valor, rotulo, detalhe }: PropsNumero) {
+  return (
+    <div data-resumo className="flex min-w-0 flex-col">
+      <NumeroInteiro valor={valor} className="text-2xl sm:text-3xl" />
+      <span className="text-muted-foreground text-xs">{semQuebrarCodigo(legendaDe<string>(valor, rotulo))}</span>
+      {detalhe && <span className="text-muted-foreground text-xs">{semQuebrarCodigo(detalhe)}</span>}
     </div>
+  )
+}
+
+/** Contagem de uma faixa de contagens (enviadas, lidas, pagas): o número e, embaixo, a legenda que concorda com ele. */
+export function Contagem({ valor, legenda, detalhe, className }: { valor: number; legenda: Legenda; detalhe?: string; className?: string }) {
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className={cn('font-heading text-2xl font-light tabular-nums', className)}>{comMilhar(valor)}</span>
+      <span className="text-muted-foreground text-xs [overflow-wrap:normal]">
+        {semQuebrarCodigo(legendaDe(valor, legenda))}
+        {detalhe && ` · ${detalhe}`}
+      </span>
+    </span>
   )
 }
 
@@ -26,8 +55,8 @@ export function TituloBloco({ children, acao, descricao }: { children: ReactNode
   return (
     <header className="flex flex-wrap items-start gap-2">
       <div className="min-w-0 grow basis-40">
-        <h3 className="text-sm font-medium text-balance">{children}</h3>
-        {descricao && <p className="text-muted-foreground text-xs">{descricao}</p>}
+        <h3 className="text-sm font-medium text-balance">{semQuebrarCodigo(children)}</h3>
+        {descricao && <p className="text-muted-foreground text-xs">{semQuebrarCodigo(descricao)}</p>}
       </div>
       {acao}
     </header>
@@ -38,25 +67,25 @@ export function TituloBloco({ children, acao, descricao }: { children: ReactNode
 export function Propriedade({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 py-2 text-sm first:pt-0 last:pb-0">
-      <dt className="text-muted-foreground">{rotulo}</dt>
-      <dd className="min-w-0">{children}</dd>
+      <dt className="text-muted-foreground">{semQuebrarCodigo(rotulo)}</dt>
+      <dd className="min-w-0">{semQuebrarCodigo(children)}</dd>
     </div>
   )
 }
 
 /** Barra de uso com rótulo (cota, limites). Âmbar a partir de 90%. */
-export function BarraUso({ rotulo, usado, total, unidade = '' }: { rotulo: string; usado: number; total: number; unidade?: string }) {
+export function BarraUso({ rotulo, usado, total, unidade }: { rotulo: string; usado: number; total: number; unidade?: Unidade }) {
   const pct = Math.min(100, Math.round((usado / total) * 100))
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex justify-between gap-3 text-sm">
-        <span>{rotulo}</span>
-        <span className="tabular-nums">
-          {usado.toLocaleString('pt-BR')}
-          {unidade}{' '}
+      <div className="flex flex-wrap justify-between gap-x-3 text-sm">
+        <span className="min-w-0">{semQuebrarCodigo(rotulo)}</span>
+        <span className="whitespace-nowrap tabular-nums">
+          {comMilhar(usado)}
+          {unidadeDe(usado, unidade)}{' '}
           <span className="text-muted-foreground">
-            de {total.toLocaleString('pt-BR')}
-            {unidade}
+            de {comMilhar(total)}
+            {unidadeDe(total, unidade)}
           </span>
         </span>
       </div>

@@ -5,6 +5,7 @@ import { ErroRegra } from '@/nucleo/permissoes/autorizar'
 import { contextoAtual, comoAtor, repos } from '@/nucleo/repositorios'
 import { idDoAtor, nomeDoAtor, type Contexto } from '@/nucleo/permissoes/perfil'
 import { useTabela } from '@/nucleo/react'
+import { dinheiro } from '@/lib/numeros'
 import type { SetorIntegrante } from '@/theme/tipos'
 
 /**
@@ -55,7 +56,7 @@ export const diaMes = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}/${iso
 export const atrasadaE = (t: TarefaE) => !['concluida', 'cancelada'].includes(t.status) && (!!t.extras?.atrasada || (!!prazoE(t) && prazoE(t)! < HOJE_ISO))
 export const diasEntre = (de: string, ate: string) => Math.round((new Date(`${ate.slice(0, 10)}T12:00:00`).getTime() - new Date(`${de.slice(0, 10)}T12:00:00`).getTime()) / 86400000)
 /** Dias no status atual (a semente começa no "hoje" da demonstração). */
-export const diasNoStatus = (t: TarefaE) => Math.max(0, Number(t.extras?.dias_aguardando ?? 0) || diasEntre(t.status_desde ?? HOJE_ISO, new Date().toISOString()))
+export const diasNoStatus = (t: TarefaE) => Math.max(0, Number(t.extras?.dias_aguardando ?? 0) || diasEntre(t.status_desde ?? HOJE_ISO, HOJE_ISO))
 export const cartaoPendenteE = (t: TarefaE) => !!t.extras?.cartao_pendente || repos.cartoes.listar((c) => c.status === 'pendente' && c.extras?.tarefa_id === t.id).length > 0
 
 export const rotuloOrigem: Record<TarefaE['origem'], string> = {
@@ -195,7 +196,7 @@ export const acoesTarefa = {
   naoEraEsta(id: Id, correta: { tarefaId?: Id; clienteNome?: string }) {
     const t = exigir(id)
     const lista = (repos.telas.obter('s04:timesheet:nao-era-esta')?.valor as unknown[]) ?? []
-    repos.telas.lembrar('s04:timesheet:nao-era-esta', [...lista, { de: t.id, para: correta, quando: new Date().toISOString(), por: quem() }])
+    repos.telas.lembrar('s04:timesheet:nao-era-esta', [...lista, { de: t.id, para: correta, quando: new Date().toISOString(), por: quem() }], [])
     return repos.tarefas.atualizar(id, { extras: extras(t, { aberta_por: null }) }, { ferramenta: 'tarefa.atualizar', texto: `${quem()} corrigiu a sessão: não era ${rot(t)}${correta.clienteNome ? ` (era ${correta.clienteNome})` : ''}; vai para confirmação no Timesheet` })
   },
   marcarItem(id: Id, indice: number, feito: boolean) {
@@ -222,9 +223,9 @@ export const acoesTarefa = {
     return repos.tarefas.atualizar(id, { extras: { ...repos.tarefas.obter(id)!.extras, responsavel_tipo_tela: r.tipo, responsavel_setor: r.setor ?? null } }, { ferramenta: 'tarefa.atualizar', texto: '' })
   },
   /** Comanda digital de serviço extra (C2-25): horas como extra no Timesheet e item a faturar no Financeiro. */
-  marcarExtra(id: Id, extra: boolean, valor?: string) {
+  marcarExtra(id: Id, extra: boolean, valor?: number | null) {
     const t = exigir(id)
-    return repos.tarefas.atualizar(id, { extras: extras(t, { servico_extra: extra, extra_valor: valor ?? null }) }, { ferramenta: 'tarefa.atualizar', texto: extra ? `${quem()} marcou ${rot(t)} como serviço extra${valor ? ` (${valor})` : ''}: vai ao Financeiro para faturar` : `${quem()} tirou a marca de serviço extra de ${rot(t)}` })
+    return repos.tarefas.atualizar(id, { extras: extras(t, { servico_extra: extra, extra_valor: valor ?? null }) }, { ferramenta: 'tarefa.atualizar', texto: extra ? `${quem()} marcou ${rot(t)} como serviço extra${valor ? ` (${dinheiro(valor)})` : ''}: vai ao Financeiro para faturar` : `${quem()} tirou a marca de serviço extra de ${rot(t)}` })
   },
   /** Ocorrência crítica (C2-27): entra na lista da Gestão. */
   marcarCritica(id: Id, critica: boolean, motivo?: string) {

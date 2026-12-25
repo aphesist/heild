@@ -12,7 +12,7 @@
 //   toque     no celular, lista que cabe inteira não rola à toa; e a resposta do contato no WhatsApp não vira erro.
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/qa-financeiro-bpo.cjs [pasta-das-capturas]
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 const { entrar, espera } = require('./lib/entrar.cjs')
 
 const base = process.env.URL_APP || 'http://localhost:6100/'
@@ -194,7 +194,7 @@ async function formularios(p) {
     const alvo = gaveta.getByLabel(campo)
     await alvo.waitFor()
     ok((await gaveta.getByText(erro).count()) === 0, `formulário "${abrir}": abre sem acusar erro`)
-    const aviso = gaveta.getByText(/^(Falta .+\.|Obrigatóri[oa] para .+\.)$/).first()
+    const aviso = gaveta.getByText(/^(Faltam? .+\.|Obrigatóri[oa] para .+\.)$/).first()
     const rodape = await gaveta.locator('footer').last().boundingBox()
     const onde = await aviso.boundingBox().catch(() => null)
     ok(onde && rodape && onde.y + onde.height <= rodape.y && (await gaveta.locator('button[type=submit]').isDisabled()), `formulário "${abrir}": com o botão apagado, o que falta está à vista`, JSON.stringify({ onde, rodape }))
@@ -223,22 +223,23 @@ const lista = (modo) => async (p) => {
   const rolar = (y) => p.locator('[data-area-rolagem=y]:has(li)').last().evaluate((el, y) => el.scrollTo(0, y < 0 ? el.scrollHeight : y), y)
   for (const n of [0, 1, 8, 9, 200]) {
     await ir(p, `#/lab/ui/lista-rolavel?variante=${n}${modo === 'escuro' ? '&modo=escuro' : ''}&isolado=1`, 700)
+    // O código do Lab só é baixado na primeira visita, e isso não conta no tempo da conferência: espera a ficha montar.
+    await p.getByText(new RegExp(`^Lista com ${n} ite`)).waitFor({ timeout: 60000 })
     if (n === 0) {
-      ok((await p.getByText('Nada por aqui').count()) === 1, `lista ${modo}: sem itens, explica o vazio`)
+      ok(await ate(async () => (await p.getByText('Nada por aqui').count()) === 1), `lista ${modo}: sem itens, explica o vazio`)
       continue
     }
-    const m = await medir()
+    let m
     const cabe = n <= 8
-    ok(cabe ? m.rola === 0 && !m.topo && !m.fim && !m.conta : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara && m.cortada && m.conta === `8 de ${n}`, `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo, a 8ª linha aparece cortada e esmaecida, com o total'}`, JSON.stringify(m))
+    ok(await ate(async () => ((m = await medir()), cabe ? m.rola === 0 && !m.topo && !m.fim && !m.conta : m.rola > 0 && !m.topo && m.fim > 0 && m.mascara && m.cortada && m.conta === `8 de ${n}`)), `lista ${modo}: ${n} item(ns), ${cabe ? 'cabe e não esmaece' : 'no topo, a 8ª linha aparece cortada e esmaecida, com o total'}`, JSON.stringify(m))
     if (cabe) continue
     await rolar(n === 9 ? 24 : 2000)
-    await espera(p, 200)
-    const meio = await medir()
-    ok(meio.topo > 0 && meio.fim > 0, `lista ${modo}: ${n} itens, no meio as duas bordas esmaecem`, JSON.stringify(meio))
-    await rolar(-1)
-    await espera(p, 200)
-    const fim = await medir()
-    ok(fim.topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`, `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
+    // A tela responde quando pode: espera o estado certo, e não um tempo fixo. O que não chega em 8 s é falha.
+    let meio
+    ok(await ate(async () => (meio = await medir()).topo > 0 && meio.fim > 0), `lista ${modo}: ${n} itens, no meio as duas bordas esmaecem`, JSON.stringify(meio))
+    // A lista cresce ao chegar perto do fim: rola de novo até não haver mais o que mostrar.
+    let fim
+    ok(await ate(async () => (await rolar(-1), (fim = await medir()).topo > 0 && fim.fim < 1 && fim.conta === `${n} de ${n}`)), `lista ${modo}: ${n} itens, no fim só o topo esmaece`, JSON.stringify(fim))
   }
 }
 

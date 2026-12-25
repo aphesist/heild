@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArchiveIcon, CheckCircleIcon, ChatCircleTextIcon, CloudSlashIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, FileTextIcon, LinkIcon, MagnifyingGlassIcon, SealCheckIcon, ShareNetworkIcon, XIcon } from '@phosphor-icons/react'
 import { useMemo, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
@@ -33,6 +34,7 @@ const meses = ['', 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', '
 const rotuloCompetencia = (c?: string) => {
   if (!c) return 'Sem competência'
   const [m, a] = c.split('/')
+  // numero: o mês de uma competência
   return a ? `${meses[Number(m)]?.replace(/^./, (x) => x.toUpperCase()) ?? m} de ${a}` : c
 }
 
@@ -124,7 +126,7 @@ export function Documentos({ ctx }: { ctx: Ctx }) {
       {docs.length === 0 && <EstadoVazio compacto icone={FileTextIcon} titulo="Nada nesta área para o seu papel" descricao="O escritório publica aqui guias, holerites, relatórios e documentos da empresa." />}
       {docs.length > 0 && lista.length === 0 && <EstadoVazio compacto icone={MagnifyingGlassIcon} titulo="Nada encontrado" descricao={q ? `Nenhum documento com “${busca}”.` : 'Nenhum documento neste filtro.'} />}
       {ordenadas.map(([comp, ds]) => (
-        <Bloco key={comp} titulo={rotuloCompetencia(comp)} acao={<span className="text-muted-foreground text-xs">{ds.length} {ds.length === 1 ? 'arquivo' : 'arquivos'}</span>}>
+        <Bloco key={comp} titulo={rotuloCompetencia(comp)} acao={<span className="text-muted-foreground text-xs">{plural(ds.length, 'arquivo', 'arquivos')}</span>}>
           {ds.map((d) => (
             <LinhaDoc key={d.id} d={d} ctx={ctx} onAbrir={() => abrir(d)} />
           ))}
@@ -179,7 +181,7 @@ function LinksAtivos({ links, ativos, onRevogar }: { links: LinkCompartilhado[];
               </span>
               <span className="text-muted-foreground block text-xs">
                 {l.revogado ? `revogado em ${l.revogado}` : vencido ? 'vencido' : `vale até ${l.expiraEm}`}
-                {l.senha ? ' · com senha' : ''} · {l.acessos.length} {l.acessos.length === 1 ? 'acesso' : 'acessos'}
+                {l.senha ? ' · com senha' : ''} · {plural(l.acessos.length, 'acesso', 'acessos')}
                 {l.acessos[0] ? ` (último ${l.acessos[0].quando}, IP ${l.acessos[0].ip})` : ''}
               </span>
             </span>
@@ -277,7 +279,7 @@ function DetalheDocumento({ d, ctx }: { d: Documento; ctx: Ctx }) {
         )}
         {ctx.contato.email && (
           <Button size="sm" variant="ghost" className="rounded-full" disabled={!!enviando} onClick={() => mandar('email')}>
-            <EnvelopeSimpleIcon /> {enviando === 'email' ? 'Enviando…' : 'Mandar por e-mail'}
+            <EnvelopeSimpleIcon /> {enviando === 'email' ? 'Enviando…' : <SemQuebra>{'Mandar por e-mail'}</SemQuebra>}
           </Button>
         )}
         {selo && <SeloDemonstracao fonte={selo} />}
@@ -344,6 +346,7 @@ function FolhaCompartilhar({ d, ctx, onFechar }: { d: Documento; ctx: Ctx; onFec
     servicos.armazenamento
       .link(d.id)
       .then((r) => {
+        // numero: opção de uma lista fechada
         const dias = Number(validade)
         const expira = new Date(2026, 10, 18 + dias).toLocaleDateString('pt-BR').slice(0, 5)
         const id = `lk-${Date.now().toString(36)}`
@@ -383,6 +386,7 @@ function FolhaCompartilhar({ d, ctx, onFechar }: { d: Documento; ctx: Ctx; onFec
       ) : (
         <>
           <p className="flex items-center gap-2 text-sm">
+            {/* numero: opção de uma lista fechada */}
             <CheckCircleIcon className="text-success size-4" weight="fill" /> Link pronto, vale {plural(Number(validade), 'dia', 'dias')}.
           </p>
           <code className="bg-sunken rounded-md px-3 py-2 text-xs break-all">{gerado.url}</code>
@@ -441,8 +445,8 @@ function FolhaPacote({ ctx, docs, onFechar }: { ctx: Ctx; docs: Documento[]; onF
           </p>
           <div className="bg-sunken rounded-md p-2.5">
             <p className="text-muted-foreground mb-1 text-xs">manifesto.txt (protocolo {protocolo()})</p>
-            {res.manifesto.map((m) => (
-              <p key={m.nome} className={cn('flex gap-2 text-xs')}>
+            {res.manifesto.map((m, i) => (
+              <p key={`${i}-${m.nome}`} className={cn('flex gap-2 text-xs')}>
                 <span className="min-w-0 flex-1 truncate">{m.nome}</span>
                 <span className="font-mono">{m.hash.slice(0, 12)}</span>
               </p>

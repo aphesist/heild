@@ -1,7 +1,9 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellSimpleSlashIcon, BellIcon, ChatCircleTextIcon, ChecksIcon, GearSixIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLoja } from '@/ambiente/loja'
 import { EstadoVazio } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Button } from '@/components/ui/button'
 import { lerMomento } from '@/telas/crm/numero-unico/relogio'
 import { useTema } from '@/theme/ThemeProvider'
@@ -11,6 +13,7 @@ import { nomeSetor, quemFala, useNomeEscritorio, type Ctx, type Tela } from './c
 import { textosDoApp } from './dados'
 import { avisosBase, rotuloCategoria, useAcesso, useAvisosApp, useLidos, usePreferencias, type AvisoApp, type CategoriaAviso } from './estado'
 import { Chip, Chips, Selo, TituloTela } from './pecas'
+import { plural } from '@/lib/plural'
 
 /**
  * S10-T11 · Central de avisos do app (sino) e push agrupado (06, 10). Os
@@ -117,8 +120,8 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
         <span className="text-muted-foreground flex items-center gap-1 text-xs">
           {mostrando.canal === 'push' ? produto : 'WhatsApp'} · agora{mostrando.prioridade === 'urgente' && ' · urgente'}
         </span>
-        <span className="block text-sm font-medium">{mostrando.canal === 'push' ? mostrando.titulo : `${produto}: você tem novidades no app`}</span>
-        {mostrando.canal === 'push' && mostrando.corpo && <span data-corte-livre className="text-muted-foreground block truncate text-xs">{mostrando.corpo}</span>}
+        <span className="block text-sm font-medium">{mostrando.canal === 'push' ? <SemQuebra>{mostrando.titulo}</SemQuebra> : `${produto}: você tem novidades no app`}</span>
+        {mostrando.canal === 'push' && mostrando.corpo && <TextoLinha className="text-muted-foreground text-xs">{mostrando.corpo}</TextoLinha>}
         {mostrando.canal === 'whatsapp' && <span className="text-muted-foreground block text-xs">O conteúdo fica no app (nunca no texto do WhatsApp).</span>}
       </span>
     </button>
@@ -148,7 +151,7 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
       </TituloTela>
       {pref.resumoDiario.ligado && hoje.length > 0 && (
         <p className="bg-sunken rounded-lg px-3 py-2 text-xs">
-          Resumo de hoje (às {pref.resumoDiario.hora}): {hoje.length} {hoje.length === 1 ? 'novidade' : 'novidades'}, {hoje.filter((a) => a.categoria === 'conversa').length} na conversa. Urgente chega na hora, mesmo no silêncio.
+          Resumo de hoje (às {pref.resumoDiario.hora}): {plural(hoje.length, 'novidade', 'novidades')}, {hoje.filter((a) => a.categoria === 'conversa').length} na conversa. Urgente chega na hora, mesmo no silêncio.
         </p>
       )}
       <Chips rotulo="Filtrar avisos">
@@ -183,12 +186,12 @@ export function Avisos({ ctx }: { ctx: Ctx }) {
             >
               <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', a.lido ? 'bg-transparent' : a.prioridade === 'urgente' ? 'bg-destructive' : 'bg-primary')} aria-label={a.lido ? 'lido' : 'não lido'} />
               <span className="min-w-0 flex-1">
-                <span className={cn('block text-sm', !a.lido && 'font-medium')}>{a.titulo}</span>
+                <span className={cn('block text-sm', !a.lido && 'font-medium')}><SemQuebra>{a.titulo}</SemQuebra></span>
                 {a.corpo && <span className="text-muted-foreground block text-xs">{a.corpo}</span>}
                 <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {a.quando} · {rotuloCategoria[a.categoria]}
                   {a.prioridade === 'urgente' && <Selo tom="erro">urgente</Selo>}
-                  {(a.quantidade ?? 0) > 1 && <Selo>{a.quantidade} itens</Selo>}
+                  {(a.quantidade ?? 0) > 1 && <Selo>{plural(a.quantidade ?? 0, 'item', 'itens')}</Selo>}
                   {a.silenciado && <Selo>silenciado</Selo>}
                 </span>
               </span>

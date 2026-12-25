@@ -28,6 +28,7 @@ import { SecaoDemonstracaoBpo } from '@/telas/bpo/DemonstracaoBpo'
 import { SecaoDemonstracaoOperacaoBpo } from '@/telas/bpo/operacao/demonstracao'
 import { SecaoLabS09 } from '@/telas/config/lab-s09'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { comMilhar } from '@/lib/plural'
 
 export type Visao = 'escritorio' | 'cliente'
 
@@ -246,7 +247,7 @@ export function PainelLab({
                 }}
                 className="text-muted-foreground hover:bg-sunken/70 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
               >
-                <PauseCircleIcon className="size-4 shrink-0" /> Simular {escritorio.inatividadeMin} min parado (só no Painel com cliente e no CRM)
+                <PauseCircleIcon className="size-4 shrink-0" /> Simular {comMilhar(escritorio.inatividadeMin)} min parado (só no Painel com cliente e no CRM)
               </button>
             )}
             {sessao?.usuario && <SecaoS03 onFeito={() => setAberto(false)} />}
@@ -261,9 +262,9 @@ export function PainelLab({
         {visao === 'cliente' && (
           <div className="flex flex-col gap-1">
             <span className="text-muted-foreground text-xs">Entrar no app como (pessoas dos clientes com acesso)</span>
-            {pessoasDoApp(loja.fichaDe).map((p) => (
+            {pessoasDoApp(loja.fichaDe).map((p, i) => (
               <button
-                key={p.nome}
+                key={`${i}-${p.nome}`}
                 type="button"
                 onClick={() => {
                   onPessoaApp(p.nome)

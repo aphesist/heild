@@ -7,10 +7,11 @@ import { Button } from '@/components/ui/button'
 import { CampoEscolha, Interruptor } from '@/components/ui/formulario'
 import { competenciaDe, HOJE_TS, mesesPt, rotuloCompetencia, somarMeses } from '@/dados/timesheet-tempo'
 import { ProporReajuste } from './acoes'
-import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
+import { Caixa, CabecalhoTs, CaixasDeValor, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
 import { CustoHora } from './configuracao'
 import { brl, pctTxt, rentabilidadeDe, serieMargem, useTimesheet } from './dados'
 import { Barras, Divergente, Linha12, Pergunta } from './graficos'
+import { comMilhar } from '@/lib/plural'
 
 /**
  * Timesheet › Rentabilidade (05, 8.4; Administrador e Gestor com Gestão ou
@@ -41,6 +42,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
   const linhas = useMemo(() => (custoHora ? rentabilidadeDe(ts, competencia, pacote, soMedidas, custoHora, custoBpo) : []), [ts, competencia, pacote, soMedidas, custoHora, custoBpo])
   const filtradas = linhas.filter((l) => (grupo === 'todos' || ts.clientes.find((c) => c.id === l.cliente_id)?.extras?.grupo === grupo) && (setor === 'todos' || l.porSetor.some((p) => p.nome === setor)))
   const comContrato = filtradas.filter((l) => l.margem != null)
+  const semContrato = filtradas.filter((l) => l.margem == null)
   const honorarios = comContrato.reduce((s, l) => s + l.honorario!, 0)
   const custoTotal = comContrato.reduce((s, l) => s + l.custo, 0)
   const deficit = comContrato.filter((l) => l.deficitario)
@@ -53,7 +55,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
   if (ts.vazio) return <TimesheetVazio />
 
   return (
-    <AreaRolagem className="h-full px-4 pb-10 sm:px-5 md:pb-24">
+    <AreaRolagem className="h-full px-4 pe-pagina sm:px-5">
       <div className="pagina flex flex-col gap-4 pt-1">
         <CabecalhoTs
           titulo="Rentabilidade"
@@ -90,10 +92,10 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
           <>
             <Caixa>
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <Numero valor={brl(honorarios)} rotulo="honorários da carteira" />
-                <Numero valor={brl(custoTotal)} rotulo="custo medido" />
+                <Numero valor={brl(honorarios, false)} rotulo="honorários da carteira" />
+                <Numero valor={brl(custoTotal, false)} rotulo="custo medido" />
                 <Numero valor={honorarios ? pctTxt(((honorarios - custoTotal) / honorarios) * 100) : '—'} rotulo="margem" />
-                <Numero valor={deficit.length} rotulo={deficit.length === 1 ? 'cliente deficitário' : 'clientes deficitários'} detalhe="margem negativa em 2 dos últimos 3 meses" />
+                <Numero valor={deficit.length} rotulo={['cliente deficitário', 'clientes deficitários']} detalhe="margem negativa em 2 dos últimos 3 meses" />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Interruptor ligado={soMedidas} onMudar={setSoMedidas} rotulo="Só horas medidas e confirmadas" detalhe="Tira as estimadas. A diferença mostra o quanto a captura ainda falha." />
@@ -117,18 +119,19 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                 <Caixa>
                   <Pergunta acao={<span className="text-muted-foreground text-xs">clique num cliente para ver o detalhe</span>}>Quais clientes dão prejuízo?</Pergunta>
                   <Divergente
-                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: Math.round(l.pct!), detalhe: `${String(l.horas).replace('.', ',')} h · hon. ${brl(l.honorario!)}${l.deficitario ? ' · deficitário' : ''}` }))}
+                    // resumo: vai no detalhe da barra, que é marcada com data-resumo
+                    dados={[...comContrato].sort((a, b) => a.margem! - b.margem!).map((l) => ({ nome: l.nome, valor: Math.round(l.margem!), pct: l.pct == null ? undefined : Math.round(l.pct), detalhe: `${comMilhar(l.horas)} h · hon. ${brl(l.honorario!, false)}${l.deficitario ? ' · deficitário' : ''}` }))}
                     selecionado={escolhido?.nome}
                     onSelecionar={(n) => setSel(filtradas.find((l) => l.nome === n)?.cliente_id ?? null)}
                   />
-                  {filtradas.some((l) => l.margem == null) && (
+                  {semContrato.length > 0 && (
                     <p className="text-muted-foreground text-xs" data-testid="ts-sem-contrato">
                       Sem contrato estruturado (honorário não informado, margem em branco):{' '}
-                      {filtradas
-                        .filter((l) => l.margem == null)
-                        .map((l) => `${l.nome}, ${String(l.horas).replace('.', ',')} h`)
+                      {semContrato
+                        .slice(0, 5)
+                        .map((l) => `${l.nome}, ${comMilhar(l.horas)} h`)
                         .join('; ')}
-                      .
+                      {semContrato.length > 5 && ` e mais ${semContrato.length - 5}`}.
                     </p>
                   )}
                 </Caixa>
@@ -159,12 +162,12 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         <div className="grid grid-cols-3 gap-3 border-t pt-3">
                           <Numero valor={pctTxt(pontos.reduce((s, p) => s + p.pct!, 0) / pontos.length)} rotulo="margem média em 12 meses" />
                           <Numero valor={pctTxt(Math.min(...pontos.map((p) => p.pct!)))} rotulo={`pior mês (${mesesPt[Number(pontos.find((p) => p.pct === Math.min(...pontos.map((x) => x.pct!)))!.competencia.slice(5)) - 1].slice(0, 3)})`} />
-                          <Numero valor={`${String(escolhido.horas).replace('.', ',')} h`} rotulo={`horas em ${mesesPt[Number(competencia.slice(5)) - 1]}`} />
+                          <Numero valor={`${comMilhar(escolhido.horas)} h`} rotulo={`horas em ${mesesPt[Number(competencia.slice(5)) - 1]}`} />
                         </div>
                       )}
                     </Caixa>
-                    {/* T-3: de lg a xl, custo e setores lado a lado sob a margem; no xl, em pilha ao lado dela. */}
-                    <div className="grid gap-4 lg:grid-cols-2 lg:items-start xl:flex xl:flex-col">
+                    {/* T-3: custo e setores em pilha, sob a margem ou, no xl, ao lado dela. Um tem três vezes a altura do outro: lado a lado sobrava um vão. */}
+                    <div className="flex flex-col gap-4">
                       <Caixa>
                         <Pergunta
                           acao={
@@ -175,21 +178,17 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         >
                           De onde vem o custo?
                         </Pergunta>
-                        <dl className="grid grid-cols-2 gap-2 text-sm">
-                          {[
-                            ['Horas × custo-hora', admin ? `${String(escolhido.horas).replace('.', ',')} h × ${brl(custoHora)}` : `${String(escolhido.horas).replace('.', ',')} h`],
+                        <CaixasDeValor
+                          quatro
+                          itens={[
+                            ['Horas × custo-hora', admin && escolhido.custoHora ? [`${comMilhar(escolhido.horas)} h ×`, brl(escolhido.custoHora)] : `${comMilhar(escolhido.horas)} h`],
                             ['Variáveis (agentes, serviços)', brl(escolhido.variaveis)],
                             ['Custo do período', brl(escolhido.custo)],
                             ['Honorário', escolhido.honorario != null ? brl(escolhido.honorario) : 'não informado'],
-                          ].map(([k, v]) => (
-                            <div key={k} className="bg-sunken rounded-md px-3 py-2">
-                              <dt className="text-muted-foreground text-xs">{k}</dt>
-                              <dd className="font-medium tabular-nums">{v}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                        {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{String(escolhido.horasExtra).replace('.', ',')} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
-                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {String(escolhido.horasEstimadas).replace('.', ',')} h estimadas {soMedidas ? '(tiradas pelo filtro)' : ''}.</p>}
+                          ]}
+                        />
+                        {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{comMilhar(escolhido.horasExtra)} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
+                        {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {comMilhar(escolhido.horasEstimadas)} h estimadas{soMedidas ? ' (tiradas pelo filtro)' : ''}.</p>}
                       </Caixa>
                       <Caixa>
                         <Pergunta>Em que setores foram as horas?</Pergunta>
@@ -215,7 +214,7 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
       </div>
 
       {editandoCusto && <CustoHora onFechar={() => setEditandoCusto(false)} />}
-      {reajuste && escolhido && <ProporReajuste r={escolhido} custoHora={custoHora} onFechar={() => setReajuste(false)} />}
+      {reajuste && escolhido && <ProporReajuste r={escolhido} onFechar={() => setReajuste(false)} />}
     </AreaRolagem>
   )
 }

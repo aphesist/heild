@@ -1,3 +1,4 @@
+import { encerrou } from '@/lib/carteira'
 import { useMemo } from 'react'
 import type { FichaCliente } from '@/ambiente/clientes'
 import { fichas } from '@/ambiente/clientes'
@@ -6,6 +7,8 @@ import { banco } from '@/nucleo/banco'
 import type { BpoAlcada, BpoConexaoErp, BpoConfiguracao, BpoConta, BpoContaBancaria, BpoConvidado, BpoEntrega, BpoFornecedor, BpoItemFila, BpoLote, BpoPerfil, BpoRotina, BpoTransacao, BpoVolume, SituacaoErp, Subinquilino } from '@/nucleo/modelo/entidades'
 import { useTabela } from '@/nucleo/react'
 import { HOJE_BPO, pesosPadrao } from '@/nucleo/semente/s08'
+import { plural } from '@/lib/plural'
+import { dinheiro, porcento } from '@/lib/numeros'
 
 /**
  * S08 · Leitura do BPO para as telas: cada empresa montada a partir das
@@ -127,8 +130,10 @@ export const dataHora = (isoData?: string | null) => (isoData ? `${quando(format
 export function agoraBpo() {
   return `${HOJE_BPO}T${formatoHora.format(new Date())}:00-03:00`
 }
-const formatoReal = [0, 2].map((casas) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas, maximumFractionDigits: casas }))
-export const brl = (v: number, centavos = false) => formatoReal[centavos ? 1 : 0].format(v)
+/** O item da fila é desta empresa: pelo id gravado no pedido; o pedido antigo só tem o nome. */
+export const daEmpresaFinal = (item: BpoItemFila, empresa: { id: string; nome: string }) => (item.extras?.cliente_final_id ? item.extras.cliente_final_id === empresa.id : item.cliente_final === empresa.nome)
+/** Com os centavos; `false` só em resumo (indicador, gráfico, análise), dentro de `data-resumo`. */
+export const brl = (v: number, centavos = true) => dinheiro(v, centavos ? 2 : 0)
 
 const abertas = new Set<BpoConta['etapa']>(['capturada', 'conferida', 'em_lote', 'aguardando_cliente'])
 export const contaAberta = (c: BpoConta) => c.tipo === 'pagar' && abertas.has(c.etapa)
@@ -156,8 +161,8 @@ export function calcularAudit(e: Omit<EmpresaVista, 'audit'>, cfg?: BpoConfigura
   if (e.bancos.length && e.caixa < e.perfil.caixa_minimo) add('caixa_abaixo_minimo', `caixa abaixo do mínimo (${brl(e.caixa)} de ${brl(e.perfil.caixa_minimo)})`)
   // Atraso: extrato com mais de dois dias sem conciliar (o do dia e o de ontem são a rotina).
   const velhas = e.transacoes.filter((t) => diasAte(t.data) < -2)
-  if (velhas.length) add('conciliacao_atrasada', `${velhas.length} lançamento${velhas.length > 1 ? 's' : ''} do extrato sem conciliar desde ${dataCurta(velhas[0].data)}`)
-  if (e.perfil.sla.mes < e.perfil.sla.meta) add('sla_abaixo_meta', `SLA do mês em ${e.perfil.sla.mes}% (meta ${e.perfil.sla.meta}%)`)
+  if (velhas.length) add('conciliacao_atrasada', `${plural(velhas.length, 'lançamento', 'lançamentos')} do extrato sem conciliar desde ${dataCurta(velhas[0].data)}`)
+  if (e.perfil.sla.mes < e.perfil.sla.meta) add('sla_abaixo_meta', `SLA do mês em ${porcento(e.perfil.sla.mes)} (meta ${porcento(e.perfil.sla.meta)})`)
   for (const l of e.lotes.filter((x) => x.situacao === 'recusado')) add('lote_recusado', `o cliente recusou “${l.titulo}”: ${l.motivo ?? ''}`)
   for (const l of e.lotesAbertos.filter((x) => diasAte(x.expira_em) <= 0)) add('lote_vence_hoje', `cartão de ${brl(l.total)} vence hoje às ${hora(l.expira_em)}`)
   for (const f of e.fornecedores.filter((x) => x.risco !== 'recorrente' && e.contas.some((c) => c.contraparte === x.nome && contaAberta(c)))) add('fornecedor_novo', `${f.risco === 'novo' ? 'fornecedor novo' : 'dados bancários alterados'}: ${f.nome}`)
@@ -242,8 +247,12 @@ function montarBpo(tPerfil: Tabela<'bpo_perfil'>, tErp: Tabela<'bpo_conexao_erp'
     }
     empresas.push({ ...base, audit: calcularAudit(base, cfg) })
   }
-  const ativas = empresas.filter((e) => e.perfil.situacao !== 'encerrado')
-  return { empresas: ativas, encerradas: empresas.filter((e) => e.perfil.situacao === 'encerrado'), config: cfg }
+  // Quem encerrou com o escritório saiu do BPO junto: não entra em fila, lote nem sincronização.
+  const saiu = (e: EmpresaVista) => {
+    const c = clientes.get(e.clienteId)
+    return e.perfil.situacao === 'encerrado' || (!!c && encerrou(c))
+  }
+  return { empresas: empresas.filter((e) => !saiu(e)), encerradas: empresas.filter(saiu), config: cfg }
 }
 
 /** A última montagem, dividida entre os componentes: as tabelas são imutáveis, então as mesmas entradas dão a mesma carteira. */

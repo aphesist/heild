@@ -70,7 +70,7 @@ const tarefa = useRegistro('tarefa', id)                  // uma linha
 | Reordenar | `repos.obrigacoes.reordenar(ids)` | Grava `ordem` 1..n; sem evento na linha do tempo |
 | Arquivar / desarquivar | `repos.clientes.arquivar(id, { motivo })` | Some das listas, continua existindo (R7) |
 | Excluir | `repos.convites.excluir(id)` | Só onde a regra deixa (`exclusao: 'definitiva'`); devolve a linha para desfazer |
-| Desfazer | `repos.x.reverter(linhaAnterior)` · `repos.x.desfazerCriacao(id)` | O evento registra o desfazer |
+| Desfazer | `loja.fazerComDesfazer(texto, () => ação)` ou `executar(ação, { sucesso, desfazer: true })` | Sai do diário da ação (`repositorios/desfazer.ts`): devolve só o que ela levou, e recusa se a mesma coisa mudou depois. O evento registra o desfazer |
 | Perguntar | `repos.x.pode('excluir', linha)` | Sem efeito; para esconder botão |
 
 Os repositórios específicos têm as transições do plano: `repos.tarefas.mudarStatus(id, status)` (cada transição é uma ferramenta, 4.8), `repos.tarefas.cancelar(id, motivo)`, `repos.tarefas.reatribuir(...)`, `repos.obrigacoes.cancelar(id, motivo)`, `repos.mensagensInternas.enviar/editar`, `repos.cartoes.decidir(id, status)`, `repos.notificacoes.ler/lerTodas`, `repos.telas.lembrar(chave, valor)`.

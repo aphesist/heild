@@ -1,7 +1,8 @@
+import { SemQuebra } from '@/lib/siglas'
 import { BellIcon, CalendarCheckIcon, ChatCircleDotsIcon, CheckIcon, DeviceMobileIcon, EnvelopeSimpleIcon, FileTextIcon, GearSixIcon, InfoIcon, ListChecksIcon, ShieldCheckIcon, SparkleIcon, TrayIcon, UserCircleIcon, WarningCircleIcon, WhatsappLogoIcon, XIcon, type Icon } from '@phosphor-icons/react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { Avatar } from '@/components/ui/avatar'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Badge, Contador } from '@/components/ui/badge'
 import { Tooltip } from '@/components/ui/tooltip'
 import { BotoesDecisao } from '@/components/compostos/botoes-decisao'
@@ -22,10 +23,14 @@ import { useLoja, useNavegacao, usePersistente, type Destino, type Toast } from 
 import { useSessao } from './sessao'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { useMedia } from '@/hooks/useMedia'
+import { refAlturaAvisos } from '@/lib/desvio-campo'
+import { plural, type Par } from '@/lib/plural'
 
 /**
- * Notificações no canto inferior direito, como no WhatsApp Web ou no Discord: a
- * mais nova entra por baixo e empurra as outras para cima. Três desenhos:
+ * Notificações no canto inferior direito, como no WhatsApp Web ou no Discord.
+ * Em repouso a pilha ocupa a altura de um aviso: o mais novo à frente e até dois
+ * recolhidos atrás, só com a borda à vista e sem receber clique. Abre com o
+ * mouse em cima ou com o foco do teclado, e fecha ao sair. Três desenhos:
  * - mensagem de cliente: a foto, o nome, a empresa e o começo do texto, com o canal;
  * - integrante: o orb no estado dele, o nome e o que fez (ou que precisa de você);
  * - confirmação do sistema: o ícone e o texto.
@@ -34,29 +39,64 @@ export function Toasts() {
   const loja = useLoja()
   const celular = useMedia('(max-width: 639px)')
   const nav = useNavegacao()
+  const pilha = useRef<HTMLDivElement>(null)
+  // Estável: a medida da pilha não recomeça a cada render.
+  const refPilha = useCallback((el: HTMLDivElement | null) => {
+    pilha.current = el
+    return refAlturaAvisos(el)
+  }, [])
+  const [aberta, setAberta] = useState(false)
+  const avisos = celular ? loja.estado.toasts.slice(-1) : loja.estado.toasts
+  // O aviso que tinha o foco ou o mouse pode sair sozinho (o tempo dele acabou): aí não há "sair" para fechar a pilha.
+  useEffect(() => {
+    if (!pilha.current?.matches(':hover, :focus-within')) setAberta(false)
+  }, [avisos.length])
   const abrir = (t: Toast) => {
     if (t.destino) nav.irPara(t.destino)
     loja.fecharToast(t.id)
   }
   return (
-    // Acima do campo de escrever da tela (--desvio-campo) e, no celular, do menu inferior; no celular, só o aviso mais novo.
-    <div className="pointer-events-none fixed right-4 bottom-[calc(var(--desvio-campo,0px)+1rem)] left-4 z-[60] flex flex-col items-end gap-2 max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
-      <AnimatePresence initial={false}>
-        {(celular ? loja.estado.toasts.slice(-1) : loja.estado.toasts).map((t) => (
-          <motion.div
-            key={t.id}
-            layout
-            initial={{ opacity: 0, x: 32, scale: 0.96 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 40, transition: { duration: 0.18 } }}
-            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className="pointer-events-auto w-full"
-          >
-            <Notificacao t={t} onAbrir={() => abrir(t)} onFechar={() => loja.fecharToast(t.id)} />
-          </motion.div>
-        ))}
-      </AnimatePresence>
+    // Acima do campo de escrever (--desvio-campo), do botão Chat (--espaco-chat) e da janela flutuante (--desvio-janela); no celular, acima do menu inferior e só o mais novo.
+    <div className="pointer-events-none fixed right-4 bottom-[calc(max(var(--desvio-campo,0px)+var(--espaco-chat,0px),var(--desvio-janela,0px))+1rem)] left-4 z-(--camada-aviso) max-md:bottom-[calc(var(--desvio-campo,0px)+5rem)] sm:left-auto sm:w-[22.5rem]" aria-live="polite" aria-label="Notificações">
+      <div
+        ref={refPilha}
+        data-pilha-avisos={aberta ? 'aberta' : 'repouso'}
+        className={cn('relative flex flex-col gap-2', avisos.length > 0 && 'pointer-events-auto')}
+        onMouseEnter={() => setAberta(true)}
+        onMouseLeave={() => setAberta(!!pilha.current?.matches(':focus-within'))}
+        onFocus={() => setAberta(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover') && setAberta(false)}
+      >
+        <AnimatePresence initial={false} mode="popLayout">
+          {avisos.map((t, i) => (
+            <AvisoNaPilha key={t.id} atras={aberta ? 0 : avisos.length - 1 - i}>
+              <Notificacao t={t} onAbrir={() => abrir(t)} onFechar={() => loja.fecharToast(t.id)} />
+            </AvisoNaPilha>
+          ))}
+        </AnimatePresence>
+      </div>
     </div>
+  )
+}
+
+/** Um aviso na pilha: `atras` é quantos há na frente dele (0 = inteiro). O que está saindo não segura lugar nem recebe clique. */
+function AvisoNaPilha({ atras, ref, children }: { atras: number; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
+  const presente = useIsPresent()
+  return (
+    <motion.div
+      ref={ref}
+      layout="position"
+      data-aviso={!presente ? 'saindo' : atras ? 'recolhido' : 'inteiro'}
+      inert={!presente || atras > 0}
+      initial={{ opacity: 0, x: 32, scale: 0.96 }}
+      animate={{ opacity: 1, x: 0, y: atras * -8, scale: 1 - atras * 0.05 }}
+      exit={{ opacity: 0, x: 40, transition: { duration: 0.18 } }}
+      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+      style={{ zIndex: 3 - atras, transformOrigin: 'top' }}
+      className={cn('w-full', !presente && 'pointer-events-none', presente && atras > 0 && 'pointer-events-none absolute inset-x-0 bottom-0 h-full *:h-full *:*:opacity-0')}
+    >
+      {children}
+    </motion.div>
   )
 }
 
@@ -171,7 +211,7 @@ const iconeCategoria: Record<Notificacao['categoria'], Icon> = {
   cliente: UserCircleIcon,
 }
 const rotuloCategoria: Record<Notificacao['categoria'], string> = { aprovacao: 'Aprovação', tarefa: 'Tarefa', pendencia: 'Pendência', conversa: 'Conversa', documento: 'Documento', prazo: 'Prazo', agente: 'Time', sistema: 'Sistema', cliente: 'Cliente' }
-const plural: Partial<Record<Notificacao['categoria'], [string, string]>> = { documento: ['documento', 'documentos'], conversa: ['conversa', 'conversas'], tarefa: ['tarefa', 'tarefas'], pendencia: ['pendência', 'pendências'], prazo: ['prazo', 'prazos'] }
+const nomesDoGrupo: Partial<Record<Notificacao['categoria'], Par>> = { documento: ['documento', 'documentos'], conversa: ['conversa', 'conversas'], tarefa: ['tarefa', 'tarefas'], pendencia: ['pendência', 'pendências'], prazo: ['prazo', 'prazos'] }
 
 /** Avisos visíveis para a conta atual. */
 export function useAvisosDaConta() {
@@ -216,7 +256,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
   const lista = meus.filter((n) => (filtro === 'todos' || !lido(n)) && (categoria === 'todas' || n.categoria === categoria))
   const linhas = useMemo<Linha[]>(() => {
     const porChave = new Map<string, Notificacao[]>()
-    for (const n of lista) if (n.cliente_id && plural[n.categoria]) porChave.set(`${n.categoria}:${n.cliente_id}`, [...(porChave.get(`${n.categoria}:${n.cliente_id}`) ?? []), n])
+    for (const n of lista) if (n.cliente_id && nomesDoGrupo[n.categoria]) porChave.set(`${n.categoria}:${n.cliente_id}`, [...(porChave.get(`${n.categoria}:${n.cliente_id}`) ?? []), n])
     const feitos = new Set<string>()
     const out: Linha[] = []
     for (const n of lista) {
@@ -237,9 +277,10 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
     if (n.acao) nav.irPara(n.acao as unknown as Destino)
   }
   const descartar = (ids: string[]) => {
-    ids.forEach((id) => repos.notificacoes.ler(id, usuario.id))
-    setDescartados((xs) => [...xs, ...ids.filter((id) => !xs.includes(id))])
-    loja.toastDesfazer(ids.length === 1 ? 'Aviso descartado.' : `${ids.length} avisos descartados.`, () => setDescartados((xs) => xs.filter((x) => !ids.includes(x))))
+    loja.fazerComDesfazer(ids.length === 1 ? 'avisos/descartar' : 'avisos/descartar-grupo', ids.length === 1 ? 'Aviso descartado.' : `${ids.length} avisos descartados.`, () => {
+      ids.forEach((id) => repos.notificacoes.ler(id, usuario.id))
+      setDescartados((xs) => [...xs, ...ids.filter((id) => !xs.includes(id))])
+    })
   }
   /** Cartão pendente no chat do integrante que publicou o aviso (o mesmo registro: decidir aqui vale lá). */
   const cartaoDe = (n: Notificacao) => {
@@ -265,7 +306,7 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
               <span className="flex flex-wrap items-center gap-1.5">
                 {n.prioridade === 'urgente' && <Badge variant="erro">urgente</Badge>}
                 {n.prioridade === 'alta' && n.categoria !== 'aprovacao' && <Badge variant="destaque">alta</Badge>}
-                <span className={cn('text-sm', !lido(n) && 'font-medium')}>{n.titulo}</span>
+                <span className={cn('text-sm', !lido(n) && 'font-medium')}><SemQuebra>{n.titulo}</SemQuebra></span>
               </span>
               {n.corpo && <span className="text-muted-foreground block text-xs">{n.corpo}</span>}
               <span className="text-muted-foreground block text-xs">
@@ -304,9 +345,9 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
   return (
     <Popover open={aberto} onOpenChange={setAberto}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Notificações (${naoLidos})`}>
+        <Button variant="ghost" size="icon" className={cn('relative shrink-0 rounded-full', naoLidos > 99 && 'mr-4')} aria-label={`Notificações (${naoLidos})`}>
           <BellIcon weight="duotone" className="size-5" />
-          <Contador valor={naoLidos} className="absolute top-1 right-1" />
+          <Contador valor={naoLidos} className="absolute top-0 left-[58%]" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(28rem,calc(100vw-1.5rem))] p-0">
@@ -344,12 +385,12 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
                     <Icone className="text-muted-foreground mt-0.5 size-5 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className={cn('block text-sm', novos > 0 && 'font-medium')}>
-                        {l.itens.length} {plural[cat]![1]} de {nomeCliente(l.itens[0].cliente_id) ?? 'um cliente'}
+                        {plural(l.itens.length, ...nomesDoGrupo[cat]!)} de {nomeCliente(l.itens[0].cliente_id) ?? 'um cliente'}
                       </span>
                       <span className="text-muted-foreground block text-xs">{aberta ? 'toque para recolher' : l.itens.slice(0, 2).map((n) => n.titulo).join(' · ')}</span>
                     </span>
                   </button>
-                  {novos > 0 && <span className="bg-destructive mt-1.5 size-2 shrink-0 rounded-full" aria-label={`${novos} não lidos`} />}
+                  {novos > 0 && <span className="bg-destructive mt-1.5 size-2 shrink-0 rounded-full" aria-label={plural(novos, 'não lido', 'não lidos')} />}
                   <Tooltip conteudo="Descartar o grupo">
                     <button type="button" aria-label="Descartar o grupo" onClick={() => descartar(l.itens.map((n) => n.id))} className="text-muted-foreground hover:text-foreground hover:bg-sunken flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full">
                       <XIcon className="size-3.5" />

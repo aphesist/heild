@@ -2,10 +2,11 @@ import { ArrowCounterClockwiseIcon, ArrowRightIcon, BellRingingIcon, CaretDownIc
 import { useMemo, useState } from 'react'
 import { usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { BotaoAcoes, EstadoVazio, Quadro, SePode, useAcao, useConfirmar, usePode, type AcaoMenu } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoArea, CampoEscolha, CampoNumero, CampoTexto, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import type { BolaBpo, BpoItemFila, Evento } from '@/nucleo/modelo/entidades'
@@ -21,6 +22,8 @@ import { bolaDesde, bolaParada, horasDesde, noDiaDaDemo, motivoRisco, riscoDe, r
 import { CaixaDocumentos } from './documentos'
 import { usePedirOperacao, useTrabalhandoEm } from './integrantes'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { comMilhar, faltam, legendaDe, type Par, semPlural } from '@/lib/plural'
+import { porcento } from '@/lib/numeros'
 
 type FiltroBola = 'todas' | 'bpo' | 'cliente' | 'terceiro'
 type FiltroTipo = 'todos' | BpoItemFila['tipo']
@@ -73,10 +76,10 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
   const resolvidosHoje = useMemo(() => tFila.filter((f) => f.cliente_id && ids.has(f.cliente_id) && f.situacao === 'resolvido' && f.atualizado_em.slice(0, 10) >= hojeBpo.slice(0, 8) + '01').sort((a, b) => b.atualizado_em.localeCompare(a.atualizado_em)), [tFila, lista]) // eslint-disable-line react-hooks/exhaustive-deps
   const conta = (p: (x: Linha) => boolean) => base.filter(p).length
   const resumo = [
-    { id: 'estourado' as const, n: conta(({ f }) => f.bola === 'bpo' && !f.faltando.length && diasAte(f.prazo) < 0), rotulo: 'SLA estourado', tom: 'erro' as const },
-    { id: 'hoje' as const, n: conta(({ f }) => diasAte(f.prazo) === 0), rotulo: 'vencem hoje', tom: 'destaque' as const },
-    { id: 'incompleto' as const, n: conta(({ f }) => f.faltando.length > 0), rotulo: 'sem completude', tom: 'outline' as const },
-    { id: 'parada' as const, n: conta(({ f }) => !!bolaParada(f, eventos)), rotulo: 'bola parada', tom: 'outline' as const },
+    { id: 'estourado' as const, n: conta(({ f }) => f.bola === 'bpo' && !f.faltando.length && diasAte(f.prazo) < 0), rotulo: ['SLA estourado', 'SLAs estourados'] as Par, tom: 'erro' as const },
+    { id: 'hoje' as const, n: conta(({ f }) => diasAte(f.prazo) === 0), rotulo: ['vence hoje', 'vencem hoje'] as Par, tom: 'destaque' as const },
+    { id: 'incompleto' as const, n: conta(({ f }) => f.faltando.length > 0), rotulo: semPlural('sem completude'), tom: 'outline' as const },
+    { id: 'parada' as const, n: conta(({ f }) => !!bolaParada(f, eventos)), rotulo: ['bola parada', 'bolas paradas'] as Par, tom: 'outline' as const },
   ]
   const comCliente = base.filter(({ f }) => f.bola !== 'bpo')
   const esperaMedia = comCliente.length ? comCliente.reduce((s, { f }) => s + horasDesde(bolaDesde(f, eventos)), 0) / comCliente.length : 0
@@ -110,11 +113,11 @@ export function FilaBpoTela({ empresa, onEscolher }: PropsBpo) {
             <Badge variant={r.n ? r.tom : 'outline'} className="tabular-nums">
               {r.n}
             </Badge>
-            {r.rotulo}
+            {legendaDe(r.n, r.rotulo)}
           </button>
         ))}
         <span className="text-muted-foreground ml-auto text-xs">
-          SLA do mês {sla}% · bola fora há {textoHoras(esperaMedia)} em média
+          SLA do mês {porcento(sla)} · bola fora há {textoHoras(esperaMedia)} em média
         </span>
       </div>
 
@@ -262,11 +265,11 @@ function LinhaResolvida({ f, e, mostrarEmpresa, onAbrir }: { f: BpoItemFila; e?:
     <li className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
       <button type="button" className="min-w-0 flex-1 basis-56 cursor-pointer text-left" onClick={onAbrir}>
         <span className="text-muted-foreground block line-through">{f.texto}</span>
-        <span className="text-muted-foreground block truncate text-xs">
+        <TextoLinha className="text-muted-foreground text-xs">
           {mostrarEmpresa && e && `${e.nome} · `}
           {f.responsavel_nome} · {dataHora(noDiaDaDemo(f.atualizado_em))}
           {nota && ` · ${nota.texto}`}
-        </span>
+        </TextoLinha>
       </button>
       <SePode ferramenta="fila.atualizar">
         <Button
@@ -353,15 +356,15 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
           <span className="min-w-0 wrap-break-word">{f.texto}</span>
           {f.tipo !== 'pedido' && <Badge variant="outline">{rotuloTipoItem[f.tipo]}</Badge>}
         </span>
-        <span className="text-muted-foreground line-clamp-2 block text-xs" title={f.detalhe ?? undefined}>
+        <TextoLinha className="text-muted-foreground text-xs">
           {mostrarEmpresa && `${e.nome} · `}
           {f.codigo} · {rotuloCanal[f.canal]} · {f.responsavel_nome}
           {f.detalhe && ` · ${f.detalhe}`}
-          {notas > 0 && ` · ${notas} anotaç${notas > 1 ? 'ões' : 'ão'}`}
-        </span>
+          {notas > 0 && ` · ${plural(notas, 'anotação', 'anotações')}`}
+        </TextoLinha>
         <span className={cn('block text-xs', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : 'text-muted-foreground')}>
           {sla.texto}
-          {parada && <span className="text-warning-text"> · bola parada há {textoHoras(parada)}</span>}
+          {!!parada && <span className="text-warning-text"> · bola parada há {textoHoras(parada)}</span>}
           {risco && <span className="text-muted-foreground"> · risco: {risco}</span>}
         </span>
       </button>
@@ -376,9 +379,9 @@ function ItemFila({ e, f, eventos, risco, mostrarEmpresa, menu, onAbrir, onEscol
             o integrante está cuidando…
           </span>
         ) : f.faltando.length > 0 ? (
-          f.faltando.map((x) => (
-            <Button key={x} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
-              <CheckIcon /> Chegou {x}
+          f.faltando.map((x, i) => (
+            <Button key={`${i}-${x}`} size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
+              <CheckIcon /> {faltam(x, ['Chegou', 'Chegaram'])}
             </Button>
           ))
         ) : acao ? (
@@ -404,8 +407,8 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
   const { usuario } = useSessao()
   const docs = useDocumentosBpo([e.clienteId]).filter((d) => d.fila_id === f.id && d.leitura)
   const doc = docs[0]
-  const [r, setR] = useState({ fornecedor: doc?.leitura?.fornecedor ?? fornecedorDoPedido(f.texto), valor: String(doc?.leitura?.valor ?? f.valor ?? ''), vencimento: doc?.leitura?.vencimento ?? f.prazo, categoria: doc?.leitura?.categoria ?? 'Despesas gerais' })
-  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !(Number(r.valor) > 0) ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
+  const [r, setR] = useState({ fornecedor: doc?.leitura?.fornecedor ?? fornecedorDoPedido(f.texto), valor: doc?.leitura?.valor ?? f.valor ?? null, vencimento: doc?.leitura?.vencimento ?? f.prazo, categoria: doc?.leitura?.categoria ?? 'Despesas gerais' })
+  const erro = !r.fornecedor.trim() ? 'Informe o fornecedor.' : !r.valor ? 'O valor precisa ser maior que zero.' : !r.vencimento ? 'Informe o vencimento.' : undefined
   return (
     <GavetaFormulario
       aberta
@@ -415,9 +418,11 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
       acao="Lançar a conta"
       acaoDesabilitada={!!erro}
       onAcao={() => {
+        const { valor } = r
+        if (!valor) return
         const ok = executar(
           () => {
-            const ajuste = { fornecedor: r.fornecedor.trim(), valor: Number(r.valor), vencimento: r.vencimento, categoria: r.categoria }
+            const ajuste = { fornecedor: r.fornecedor.trim(), valor, vencimento: r.vencimento, categoria: r.categoria }
             if (doc) documentosBpo.lancar(doc.id, { ajuste })
             else {
               if (!e.fornecedores.some((x) => x.nome.toLowerCase() === ajuste.fornecedor.toLowerCase())) repos.bpo.fornecedores.criar({ cliente_id: e.clienteId, nome: ajuste.fornecedor, risco: 'novo', banco: 'a confirmar por segundo canal' })
@@ -433,7 +438,7 @@ function GavetaLancarConta({ e, f, onFechar }: { e: EmpresaVista; f: BpoItemFila
       {doc && <p className="bg-sunken/60 rounded-md px-3 py-2 text-xs">Preenchido com a leitura de {doc.nome_arquivo} ({doc.lido_por}).</p>}
       <Campo rotulo="Fornecedor">{(id) => <CampoTexto id={id} valor={r.fornecedor} onMudar={(v) => setR((x) => ({ ...x, fornecedor: v }))} />}</Campo>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Vencimento">{(id) => <CampoTexto id={id} tipo="date" valor={r.vencimento} onMudar={(v) => setR((x) => ({ ...x, vencimento: v }))} />}</Campo>
       </div>
       <Campo rotulo="Categoria">{(id) => <CampoTexto id={id} valor={r.categoria} onMudar={(v) => setR((x) => ({ ...x, categoria: v }))} />}</Campo>
@@ -477,7 +482,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
   return (
     <Sheet open onOpenChange={(v) => !v && onFechar()}>
       <SheetContent className="gap-0 sm:max-w-xl">
-        <AreaRolagem className="flex flex-1 flex-col">
+        <AreaRolagem className="pe-aviso flex flex-1 flex-col [--pe:0px]">
         <SheetHeader className="px-5 pt-5">
           <SheetTitle className="pr-8 text-xl font-light">{f.texto}</SheetTitle>
           <SheetDescription>
@@ -490,7 +495,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={f.bola === 'bpo' ? 'destaque' : 'outline'}>{f.situacao === 'resolvido' ? 'resolvido' : rotuloBola[f.bola]}</Badge>
               <span className="text-muted-foreground text-xs">desde {dataHora(bolaDesde(f, eventos))}</span>
-              {parada && <Badge variant="destaque">bola parada há {textoHoras(parada)}</Badge>}
+              {!!parada && <Badge variant="destaque">bola parada há {textoHoras(parada)}</Badge>}
             </div>
             <p className={cn('text-sm', sla.tom === 'erro' ? 'text-destructive-text' : sla.tom === 'atencao' ? 'text-warning-text' : undefined)}>{sla.texto}</p>
             <dl className="text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
@@ -506,7 +511,7 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
               </div>
               <div>
                 <dt>Meta do SLA</dt>
-                <dd className="text-foreground">{f.sla_meta_h} h</dd>
+                <dd className="text-foreground">{comMilhar(f.sla_meta_h)} h</dd>
               </div>
               <div>
                 <dt>SLA começou</dt>
@@ -562,10 +567,10 @@ function GavetaItemFila({ e, f, onFechar, onEscolher }: { e: EmpresaVista; f: Bp
               </p>
             ) : (
               <ul className="flex flex-col gap-1.5">
-                {f.faltando.map((x) => (
-                  <li key={x} className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
-                    <span className="flex-1">Falta {x}</span>
-                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: `Chegou: ${x}` })}>
+                {f.faltando.map((x, i) => (
+                  <li key={`${i}-${x}`} className="bg-warning/10 flex items-center gap-2 rounded-md px-3 py-2 text-sm">
+                    <span className="flex-1">{faltam(x, ['Falta', 'Faltam'])}</span>
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.bpo.fila.completar(f.id, x), { sucesso: faltam(x, ['Chegou:', 'Chegaram:']) })}>
                       <CheckIcon /> Chegou
                     </Button>
                   </li>
@@ -686,13 +691,13 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
   const executar = useAcao()
   const pedir = usePedirBpo()
   const { usuario } = useSessao()
-  const vazio = { empresa: empresas[0]?.clienteId ?? '', texto: '', tipo: 'pedido' as BpoItemFila['tipo'], canal: 'whatsapp' as BpoItemFila['canal'], valor: '', prazo: '', anexo: false, responsavel: '' }
+  const vazio = { empresa: empresas[0]?.clienteId ?? '', texto: '', tipo: 'pedido' as BpoItemFila['tipo'], canal: 'whatsapp' as BpoItemFila['canal'], valor: null as number | null, prazo: '', anexo: false, responsavel: '' }
   const [r, setR] = useState(vazio)
   const [tentou, setTentou] = useState(false)
   const equipe = useAcoesFila().equipe
   const empresa = empresas.find((e) => e.clienteId === r.empresa) ?? empresas[0]
   const pagamento = /pag/i.test(r.texto)
-  const faltando = [...(pagamento && !r.anexo ? ['boleto ou nota'] : []), ...(pagamento && !(Number(r.valor) > 0) ? ['valor'] : []), ...(!r.prazo ? ['prazo'] : [])]
+  const faltando = [...(pagamento && !r.anexo ? ['boleto ou nota'] : []), ...(pagamento && !r.valor ? ['valor'] : []), ...(!r.prazo ? ['prazo'] : [])]
   const erroTexto = !r.texto.trim() ? 'Descreva o pedido.' : undefined
   const interno = r.canal === 'interno'
   return (
@@ -718,11 +723,11 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
               responsavel_nome: r.responsavel || empresa.perfil.analista_nome,
               faltando: interno ? faltando.filter((x) => x !== 'prazo') : faltando,
               sla_meta_h: r.tipo === 'pendencia' ? 8 : 24,
-              valor: Number(r.valor) || null,
+              valor: r.valor || null,
               visibilidade: interno ? 'interna_bpo' : 'compartilhada',
               extras: interno ? { pedido_por: usuario.nome } : undefined,
             }),
-          { sucesso: faltando.length && !interno ? `Pedido aberto: falta ${faltando.join(', ')} (o integrante pede ao cliente)` : 'Pedido completo: o SLA começou' },
+          { sucesso: faltando.length && !interno ? `Pedido aberto: ${faltam(faltando)} (o integrante pede ao cliente)` : 'Pedido completo: o SLA começou' },
         )
         if (item && item.faltando.length && !interno)
           pedir({ integrante: 'i-bpo', titulo: `Pedir ao cliente o que falta: ${item.texto}`, cliente: empresa.nome, inicio: `O pedido chegou sem ${item.faltando.join(' e ')}. Vou pedir ao cliente pelo mesmo canal.`, etapas: ['Conferindo a completude do pedido', 'Escrevendo ao cliente o que falta'], fim: { texto: `Pedi ao cliente: ${item.faltando.join(', ')}. O SLA começa quando chegar.` }, efeito: { tipo: 'completude', filaId: item.id } })
@@ -768,13 +773,13 @@ function NovoPedido({ aberto, onFechar, empresas }: { aberto: boolean; onFechar:
         </Campo>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Campo rotulo="Valor (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
+        <Campo rotulo="Valor (R$)">{(id) => <CampoNumero opcional id={id} tipo="dinheiro" valor={r.valor} onMudar={(v) => setR((x) => ({ ...x, valor: v }))} />}</Campo>
         <Campo rotulo="Prazo">{(id) => <CampoTexto id={id} tipo="date" valor={r.prazo} onMudar={(v) => setR((x) => ({ ...x, prazo: v }))} />}</Campo>
       </div>
       <Campo rotulo="Responsável">{(id) => <CampoEscolha id={id} valor={r.responsavel} onMudar={(v) => setR((x) => ({ ...x, responsavel: v }))} opcoes={[{ valor: '', rotulo: `O analista da empresa (${empresa?.perfil.analista_nome ?? '—'})` }, ...equipe.map((u) => ({ valor: u.nome, rotulo: u.nome }))]} />}</Campo>
       <Interruptor ligado={r.anexo} onMudar={(v) => setR((x) => ({ ...x, anexo: v }))} rotulo="Veio com o boleto ou a nota" />
       <p className={cn('rounded-md px-3 py-2 text-xs', faltando.length && !interno ? 'bg-warning/10' : 'bg-success/10')}>
-        {interno ? 'Pedido da equipe: entra com a bola conosco e o SLA começa (a completude do cliente não se aplica).' : faltando.length ? `Completude: falta ${faltando.join(', ')}. O pedido entra com a bola com o cliente e o integrante pede o que falta.` : 'Completo: entra com a bola conosco e o SLA começa.'}
+        {interno ? 'Pedido da equipe: entra com a bola conosco e o SLA começa (a completude do cliente não se aplica).' : faltando.length ? `Completude: ${faltam(faltando)}. O pedido entra com a bola com o cliente e o integrante pede o que falta.` : 'Completo: entra com a bola conosco e o SLA começa.'}
       </p>
     </GavetaFormulario>
   )

@@ -409,7 +409,7 @@ export const conversasCrm: ConversaCrm[] = [
     prazoTexto: 'aguardando cliente',
     etiquetas: ['documento pendente'],
     previa: 'João: Mando as notas de outubro até amanhã.',
-    resumo: 'PGDAS-D de outubro parado: receita declarada R$ 3.120 abaixo das notas emitidas. Cliente vai mandar as notas canceladas.',
+    resumo: 'PGDAS-D de outubro parado: receita declarada R$ 3.120,00 abaixo das notas emitidas. Cliente vai mandar as notas canceladas.',
     janelaAberta: true,
     itens: [
       { tipo: 'dia', texto: 'Hoje · WhatsApp' },
@@ -421,7 +421,7 @@ export const conversasCrm: ConversaCrm[] = [
         setor: 'fiscal',
         hora: '09:50',
         canal: 'whatsapp',
-        texto: 'Oi, João! No PGDAS-D de outubro da Padaria, a receita ficou R$ 3.120 abaixo das notas emitidas. Teve nota cancelada ou devolvida? Se puder, mande as notas de outubro por aqui.',
+        texto: 'Oi, João! No PGDAS-D de outubro da Padaria, a receita ficou R$ 3.120,00 abaixo das notas emitidas. Teve nota cancelada ou devolvida? Se puder, mande as notas de outubro por aqui.',
         entrega: 'lida',
       },
       { tipo: 'mensagem', id: 'm2', de: 'cliente', autor: 'João', hora: '10:01', canal: 'whatsapp', texto: 'Teve sim, duas canceladas. Mando as notas de outubro até amanhã.' },
@@ -596,7 +596,7 @@ export const leads: Lead[] = [
     responsavel: 'Fernanda Lima',
     qualificacao: 'Lucro Presumido · 7 funcionários',
     servicos: ['Fiscal', 'DP', 'Contábil'],
-    valor: 'R$ 2.800/mês',
+    valor: 'R$ 2.800,00/mês',
     proxima: 'enviada há 3 dias · vista ontem',
     desde: 'há 12 dias',
   },
@@ -609,7 +609,7 @@ export const leads: Lead[] = [
     responsavel: 'Bruno Costa',
     qualificacao: 'Simples · 5 funcionários',
     servicos: ['Fiscal', 'DP'],
-    valor: 'R$ 1.450/mês',
+    valor: 'R$ 1.450,00/mês',
     proxima: 'follow-up hoje',
     desde: 'há 9 dias',
   },
@@ -620,7 +620,7 @@ export const leads: Lead[] = [
     origem: 'site',
     etapa: 'contrato',
     responsavel: 'Fernanda Lima',
-    valor: 'R$ 3.200/mês',
+    valor: 'R$ 3.200,00/mês',
     servicos: ['Fiscal', 'DP', 'Contábil'],
     proxima: 'assinatura pendente · 1 de 2',
     desde: 'há 20 dias',
@@ -632,7 +632,7 @@ export const leads: Lead[] = [
     origem: 'indicação',
     etapa: 'implantacao',
     responsavel: 'João Pereira',
-    valor: 'R$ 3.900/mês',
+    valor: 'R$ 3.900,00/mês',
     trilha: { feitos: 4, total: 9 },
     proxima: 'balanço de abertura em conferência',
     desde: 'há 1 mês',
@@ -655,7 +655,7 @@ export const metricasLeads = {
     { etapa: 'Contrato', n: 4 },
   ],
   primeiraResposta: '11 min',
-  fechadoMes: 'R$ 7.100/mês',
+  fechadoMes: 'R$ 7.100,00/mês',
   motivosPerda: [
     { motivo: 'preço', n: 3 },
     { motivo: 'sem contato', n: 2 },
@@ -908,7 +908,7 @@ export const horarios: HorarioSetor[] = [
   { setor: 'contabil', dias: ['seg', 'ter', 'qua', 'qui', 'sex'], inicio: '09:00', fim: '18:00' },
 ]
 
-export const feriados = [
+export const feriados: { id?: string; data: string; nome: string }[] = [
   { data: '20/11', nome: 'Consciência Negra' },
   { data: '24/12', nome: 'Véspera de Natal (meio período)' },
   { data: '25/12', nome: 'Natal' },

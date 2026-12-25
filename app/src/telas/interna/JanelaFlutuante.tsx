@@ -3,9 +3,11 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMinhasConversasInternas, useNaoLidasInternas, useRotuloConversa } from '@/ambiente/interna'
 import { useNavegacao, usePersistente } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { TextoLinha } from '@/components/compostos/texto-linha'
 import { Contador } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useMedia } from '@/hooks/useMedia'
+import { refDesvioJanela } from '@/lib/desvio-campo'
 import { PainelConversa } from './PainelConversa'
 
 export function useJanelaFlutuante() {
@@ -28,6 +30,7 @@ export function JanelaFlutuante() {
       {c && (
         <motion.div
           key={c.id}
+          ref={refDesvioJanela}
           role="dialog"
           aria-label={`Janela flutuante: ${rotulo(c)}`}
           initial={{ opacity: 0, y: 24 }}
@@ -37,7 +40,7 @@ export function JanelaFlutuante() {
           style={{ height: janela.minimizada ? 'auto' : 'min(520px, calc(100% - 7rem))' }}
         >
           <div className="bg-sunken/60 flex items-center gap-2 px-3 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-xs font-medium">{rotulo(c)}</span>
+            <TextoLinha className="flex-1 text-xs font-medium">{rotulo(c)}</TextoLinha>
             {janela.minimizada && <Contador valor={porConversa[c.id] ?? 0} />}
             <Button size="icon-sm" variant="ghost" className="size-7 rounded-full" aria-label={janela.minimizada ? 'Restaurar janela' : 'Minimizar janela'} onClick={() => setJanela({ ...janela, minimizada: !janela.minimizada })}>
               {janela.minimizada ? <CaretUpIcon /> : <MinusIcon />}

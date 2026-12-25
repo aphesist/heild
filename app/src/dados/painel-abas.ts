@@ -1,5 +1,6 @@
 import { comCenarioPor } from '@/nucleo/semente/cenario'
 import { contratos, totalContrato } from './financeiro'
+import { dinheiro } from '@/lib/numeros'
 /**
  * Dados das cinco abas do Painel desenhadas como widgets depois de Fiscal,
  * Contábil e DP (03, seção 6): Clientes e Societário, Obrigações e Prazos,
@@ -110,7 +111,7 @@ export const notasDetalhe = {
   completude: [
     { item: 'Buracos na sequência de saídas', valor: 'nenhum', situacao: 'ok' as Situacao },
     { item: 'Compras sem XML (só no extrato)', valor: '3 · R$ 7.410,00', situacao: 'atencao' as Situacao },
-    { item: 'Receita das notas × declarada', valor: 'R$ 1.284.300 × R$ 1.284.300', situacao: 'ok' as Situacao },
+    { item: 'Receita das notas × declarada', valor: 'R$ 1.284.300,00 × R$ 1.284.300,00', situacao: 'ok' as Situacao },
     { item: 'Notas canceladas fora do prazo', valor: '1', situacao: 'atencao' as Situacao },
   ],
   tributaria: [
@@ -201,7 +202,7 @@ function contratoDe(clienteId: string): DetalheSocietario['contrato'] {
   const c = contratos.find((x) => x.cliente === nome)
   if (!c || !c.itens.length) return { honorario: 'não informado', reajuste: '—', proposta: '—', contrato: 'sem contrato estruturado', lgpd: 'pendente', vencimento: '—' }
   return {
-    honorario: `${totalContrato(c).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}/mês`,
+    honorario: `${dinheiro(totalContrato(c))}/mês`,
     reajuste: `${c.indice} em ${c.dataBase}`,
     proposta: `aceita · v${c.versao}`,
     contrato: 'assinado',
@@ -289,7 +290,7 @@ const notasPorCliente: Record<string, Partial<DetalheNotas>> = {
       { tipo: 'Saídas (NFC-e)', qtd: 1290, fonte: 'SEFAZ · autXML', paridade: 1290 },
     ],
     completude: [
-      { item: 'Receita das notas × declarada', valor: 'R$ 34.600 × R$ 31.480', situacao: atencao },
+      { item: 'Receita das notas × declarada', valor: 'R$ 34.600,00 × R$ 31.480,00', situacao: atencao },
       { item: 'Notas canceladas', valor: '2 · aguardando o cliente', situacao: atencao },
     ],
     tributaria: [],

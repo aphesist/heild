@@ -39,7 +39,7 @@
 
 - O tamanho escolhido (P 1×1, M 2×1, G 2×2, L 4×1, XL 4×2, em colunas × células) dá **a largura e o teto de altura**. A célula tem 156px (136px em tela baixa).
 - **A altura é a que o conteúdo pede**, medida em módulos de 4px (`--modulo-widget`, o `espaco-1`): a grade solta o corpo do widget por um instante, lê a altura natural e devolve no mesmo quadro (`useAlturas`, `grade.tsx`). O card fica com a altura do conteúdo, de no mínimo uma célula.
-- **Teto e rolagem:** passou do teto do tamanho, o corpo rola por dentro (com o esmaecido de baixo). Se passa por até meia célula (a última linha de sugestões, o rodapé de uma lista), ganha essa meia célula em vez de ser cortado.
+- **Teto e rolagem:** passou do teto do tamanho, o corpo rola por dentro (com o esmaecido de baixo). Se passa por até meia célula (a última linha de sugestões, o rodapé de uma lista), ganha essa meia célula em vez de ser cortado. Rolando, o corpo mostra ao menos uma linha: se o título e a ação vão a duas linhas (letra grande, coluna estreita), o card cresce o que faltar.
 - **Área de trabalho** (kanban, calendário) declara `linhasMaximas` (teto maior, em células) e `larguraMinima` (seção 4).
 - O conteúdo recebe o tamanho escolhido (`useTamanhoWidget()`); só na grade estreita (L e XL no celular) recebe o maior tamanho aceito que cabe na largura (o calendário abre no dia, não na semana).
 - O modo edição mostra exatamente o mesmo arranjo (sem pulo ao concluir).
@@ -127,6 +127,8 @@ O que a sessão de tela faz quando ainda sobra vão no meio:
 - **Quebra:** frases quebram (`break-words`, `text-pretty`); títulos equilibrados (`text-balance`); códigos longos sem espaço (CNPJ, chave, e-mail) `break-all` ou `truncate`.
 - **Botão:** o rótulo quebra em vez de vazar (`button.tsx`).
 - **Números:** `tabular-nums` em toda coluna, total e KPI (a `Tabela` já põe na tabela inteira).
+- **Número e nome concordam:** `plural(n, 'dia', 'dias')` (`src/lib/plural.ts`), nunca "dia(s)" nem plural fixo depois do número. O verbo também: `concorda(n, 'espera', 'esperam')`. O build barra.
+- **Coluna que sai na tela estreita não leva o dado junto:** data, prazo e valor vão para a linha de baixo, ou a tabela rola de lado. A régua acusa (`dado-some`).
 - **Palavra sem espaço** (CNPJ, chave, e-mail) quebra em vez de vazar: a base põe `overflow-wrap: anywhere` no corpo (na tabela, `break-word`: a coluna alarga primeiro). **[QA]**
 - **Quem trunca tem título:** `Linha`, `Celula texto=`, `Badge`, `ListItem`, `Passos` e o título do widget põem o `title` sozinhos; à mão, `truncate` sempre com `title`. **[QA]**
 - **Linha que quebra** (`flex flex-wrap`): o texto é `min-w-0 grow basis-40` (base de 10rem), nunca `flex-1` (base 0), senão os botões nunca descem e o texto vira uma coluna de três palavras. **[QA]**
@@ -174,6 +176,7 @@ Nunca um card em branco, nem enquanto carrega.
 - **Menu inferior** (< 768px): Início, Tarefas, Pendências, Chat, Mais. O conteúdo sobe a altura do menu (`ALTURA_MENU_INFERIOR`).
 - **Kanban** em colunas de 85% com encaixe (`snap-x`), a próxima aparecendo na borda; **calendário** no dia; **tabela** vira lista de linhas (ou rola de lado com a borda esmaecida).
 - **Alvo de toque ≥ 44px** com ponteiro grosso (área invisível, `--alvo-toque`, `index.css`); campos com 44px; caixa e rádio com 24px e rótulo completando o alvo.
+- **Linha com ação tem 44px no toque.** A área invisível de um botão pequeno passa da linha: em linhas mais baixas que isso, ela cobre o botão da linha vizinha e o toque acerta o errado. Dê respiro à linha (`pointer-coarse:py-*`) ou use 44px de altura; entre fileiras de filtros, `gap-y` de pelo menos 10px. O detector acusa `controle coberto`. Bloco de gráfico que repete uma linha da lista leva `data-espelho`.
 - Ações principais com pelo menos `size="default"`, decisão em um toque; edição e configuração "no computador" (`SoLeituraNoCelular`).
 - Ícone sem texto sempre com `aria-label`.
 

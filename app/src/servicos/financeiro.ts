@@ -67,6 +67,7 @@ export const bancosDemonstracao: ServicoBancos = {
 }
 
 export const pixDemonstracao: ServicoPix = {
+  // numero: campo do código Pix, que pede ponto decimal.
   cobrar: (c) => simular('Pix (cobrança)', () => ({ txid: ficticio.txid(), copia_e_cola: `00020126580014br.gov.bcb.pix0136${ficticio.txid()}5204000053039865406${c.valor.toFixed(2)}5802BR6009SAO PAULO62070503***6304ABCD` })),
   situacao: () => simular('Pix (cobrança)', () => 'ativa' as const, { latencia: [200, 400] }),
 }

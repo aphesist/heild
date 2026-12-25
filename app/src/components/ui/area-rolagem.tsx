@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ComponentProps, type ElementType, type Ref } from 'react'
-import { medirAreaRolagem } from '@/lib/esmaecer-rolagem'
+import { useCallback, useEffect, useRef, type ComponentProps, type ElementType, type Ref } from 'react'
+import { medirAreaRolagem, recuarCorte } from '@/lib/esmaecer-rolagem'
 import { cn } from '@/lib/utils'
 
 export type EixoRolagem = 'y' | 'x' | 'ambos'
@@ -26,6 +26,8 @@ type Props<T extends ElementType> = {
  * tabela com cabeçalho fixo, lista, gaveta, modal, abas, faixa lateral) passa
  * por aqui, e o esmaecido vem sempre junto: o topo e o fim (ou os lados)
  * esmaecem quando há conteúdo para aquele lado, e parado nada é cortado.
+ * Numa lista, o corte recua até um texto, que some no esmaecido: nunca parece
+ * que a lista acabou (`recuarCorte`; `data-conversa` e `data-sem-recuo` desligam).
  * Com cabeçalho fixo dentro (marque com `data-cabecalho-fixo`), o esmaecido
  * começa abaixo dele. A regra `scripts/regra-rolagem.cjs` acusa qualquer
  * `overflow-*-auto`/`overflow-scroll` fora deste arquivo.
@@ -36,18 +38,24 @@ export function AreaRolagem<T extends ElementType = 'div'>({ eixo = 'y', as, cla
   useEffect(() => {
     const el = interno.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const medir = () => medirAreaRolagem(el)
+    const medir = () => {
+      recuarCorte(el)
+      medirAreaRolagem(el)
+    }
     const ro = new ResizeObserver(medir)
     ro.observe(el)
+    // Recuada, a área não percebe que ganhou espaço: quem diz é o pai.
+    if (el.parentElement) ro.observe(el.parentElement)
     // O conteúdo que cresce ou encolhe (a lista que chega, a tabela que ganha linhas) muda o que há para rolar.
     for (const filho of el.children) ro.observe(filho)
     medir()
     return () => ro.disconnect()
   })
-  const juntarRef = (no: HTMLElement | null) => {
+  // Estável: quem reage ao elemento (a conversa que abre no fim) só é chamado quando ele troca de verdade.
+  const juntarRef = useCallback((no: HTMLElement | null) => {
     interno.current = no
     if (typeof ref === 'function') ref(no)
     else if (ref) (ref as { current: HTMLElement | null }).current = no
-  }
+  }, [ref])
   return <Comp ref={juntarRef} data-area-rolagem={eixo} {...(eixo !== 'y' ? { 'data-rolagem-horizontal': '' } : {})} className={cn(classesDoEixo[eixo], className)} {...props} />
 }

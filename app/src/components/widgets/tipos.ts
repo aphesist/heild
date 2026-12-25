@@ -71,11 +71,14 @@ export function tamanhoValido(def: Pick<DefWidget, 'tamanhos'>, pedido: TamanhoW
  * Vão máximo do widget numa grade de `colunas`: colunas e teto de altura em
  * módulos. Quando a grade é mais estreita que o widget (L e XL no celular),
  * ele ganha altura em vez de ficar achatado: L vira 2×2 células, XL 2×3.
+ * M e G no celular (tela inteira) podem ganhar uma célula, se o conteúdo pedir.
  * `colunasMinimas` é o que a `larguraMinima` pede nesta grade (só no XL).
  */
 export function vao(tamanho: TamanhoWidget, colunas: number, def?: Pick<DefWidget, 'linhasMaximas'>, colunasMinimas = 0, mpc = modulosPorCelula()) {
   const d = dimensoes[tamanho]
   const v = d.colunas <= colunas ? { colunas: d.colunas, linhas: d.linhas } : { colunas, linhas: d.linhas + Math.ceil(d.colunas / colunas) - 1 }
+  // No celular o widget ocupa a tela inteira e ninguém fica ao lado: uma célula a mais de teto evita cortar texto e lista curta. A altura continua a do conteúdo.
+  if (colunas === 2 && v.colunas === 2) v.linhas = Math.max(v.linhas, d.linhas + 1)
   if (tamanho === 'XL') {
     v.colunas = Math.min(colunas, Math.max(v.colunas, colunasMinimas))
     if (def?.linhasMaximas) v.linhas = Math.max(v.linhas, def.linhasMaximas)
@@ -97,6 +100,8 @@ export interface Posicao {
 export interface Medidas {
   /** Altura que o conteúdo de cada widget pede, em módulos (sem medida, vale o teto do tamanho). */
   alturas?: ReadonlyMap<string, number>
+  /** Altura em que o corpo ainda mostra uma linha quando rola: o teto nunca fica abaixo dela. */
+  minimos?: ReadonlyMap<string, number>
   /** Colunas que a `larguraMinima` de cada widget pede nesta grade. */
   colunasMinimas?: ReadonlyMap<string, number>
   /** Módulos de uma célula (43; 38 em tela baixa). */
@@ -133,7 +138,7 @@ export function arranjar(itens: { id: string; tamanho: TamanhoWidget; def: DefWi
   const medidos = itens.map((it) => {
     const v = vao(it.tamanho, colunas, it.def, medidas.colunasMinimas?.get(it.id), mpc)
     const medida = medidas.alturas?.get(it.id)
-    const teto = medida !== undefined && medida <= v.linhas + meia ? medida : v.linhas
+    const teto = medida !== undefined && medida <= v.linhas + meia ? medida : Math.max(v.linhas, medidas.minimos?.get(it.id) ?? 0)
     const h = medida === undefined ? v.linhas : Math.max(mpc, Math.min(teto, medida))
     return { id: it.id, w: Math.min(v.colunas, colunas), h, pede: medida ?? 0 }
   })

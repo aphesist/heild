@@ -6,6 +6,7 @@ import { dh, diasUteis, HOJE_TS, minHora, somarDias } from '@/dados/timesheet-te
 import { artefatosSemPessoa, calibracao, conectores, custoHora as custoProt, dominios, filaSemEquivalente, mapasDepartamento, mapasResponsavel, rentabilidade as rentProt, sessoesPorUsuario, type SessaoTs } from '@/dados/timesheet'
 import { empresasBpo } from '@/dados/bpo'
 import type { Cliente, ItemConfirmacao, SessaoTrabalho, Tabelas, Tarefa, Usuario } from '../modelo/entidades'
+import { comMilhar, plural } from '@/lib/plural'
 
 type Add = <K extends keyof Tabelas>(tabela: K, linha: Omit<Tabelas[K], 'escritorio_id' | 'criado_em' | 'atualizado_em'> & { criado_em?: string }) => Tabelas[K]
 type SemReg<T> = Omit<T, 'escritorio_id' | 'criado_em' | 'atualizado_em'>
@@ -109,9 +110,9 @@ export function sementeS06(base: BaseS06, add: Add, escritorio: 'andrade' | 'hor
   const evidenciaPadrao = (m: Molde, cliente: string | null, r: () => number) => {
     const [at, , origem] = m
     const nome = cliente ?? 'fila do setor'
-    if (origem === 'plataforma') return [`tarefa ${at} aberta (${nome})`, `${2 + Math.floor(r() * 9)} ações na plataforma`]
+    if (origem === 'plataforma') return [`tarefa ${at} aberta (${nome})`, `${plural(2 + Math.floor(r() * 9), 'ação', 'ações')} na plataforma`]
     if (origem === 'crm') return [`assumiu conversa de ${nome} no CRM`, `etiqueta "${rotuloAtividade(at).toLowerCase()}"`]
-    if (origem === 'extensao') return [`${10 + Math.floor(r() * 60)} pulsos no portal com o CNPJ de ${nome}`, `tarefa ${at} aberta`]
+    if (origem === 'extensao') return [`${plural(10 + Math.floor(r() * 60), 'pulso', 'pulsos')} no portal com o CNPJ de ${nome}`, `tarefa ${at} aberta`]
     if (origem === 'core') return [`tarefa ${at} aberta`, `core: "${rotuloAtividade(at)}" concluída (vira evidência, não sessão nova)`]
     return [`arquivo de ${rotuloAtividade(at)} salvo na pasta de ${nome}`, `duração padrão do cliente, aparada às sessões vizinhas`]
   }
@@ -194,7 +195,7 @@ export function sementeS06(base: BaseS06, add: Add, escritorio: 'andrade' | 'hor
           inicio: dh(hoje, s.inicio),
           fim: dh(hoje, s.fim),
           tipo: s.confianca === 'sem' ? 'sem_pista' : 'buraco',
-          texto: s.confianca === 'sem' ? 'Sem registro e sem pista' : `${minHora(s.fim) - minHora(s.inicio)} min sem registro`,
+          texto: s.confianca === 'sem' ? 'Sem registro e sem pista' : `${comMilhar(minHora(s.fim) - minHora(s.inicio))} min sem registro`,
           pista: s.confianca === 'sem' ? '—' : s.evidencias[1] ?? 'antes e depois: a mesma tarefa',
           sugestao: s.confianca === 'sem' ? null : { atividade_id: antes?.atividade ?? null, rotulo: rotuloAtividade(antes?.atividade), cliente_id: cid, minutos: minHora(s.fim) - minHora(s.inicio), tarefa_id: tarefaDe(antes?.atividade, cid) },
           situacao: s.confianca === 'sem' ? 'pendente' : 'marcado',
@@ -381,6 +382,7 @@ export function sementeS06(base: BaseS06, add: Add, escritorio: 'andrade' | 'hor
       })
     filaSemEquivalente.forEach((f) => add('equivalencia_core', { id: `eq-${f.id}`, core_sistema: f.core, core_tipo_tarefa: f.nome, departamento: f.departamento, ocorrencias: f.ocorrencias, sugestoes: f.sugestoes, atividade_id: null, situacao: 'sem_equivalente' }))
     ;[['Conciliação mensal', 'Contábil', 'CTB-015', 31], ['Conferência fiscal', 'Fiscal', 'FIS-004', 44], ['DCTFWeb', 'Fiscal', 'FIS-019', 63]].forEach(([nome, dep, at, oc], i) =>
+      // numero: escrito na semente
       add('equivalencia_core', { id: `eq-ok${i}`, core_sistema: 'Alterdata', core_tipo_tarefa: String(nome), departamento: String(dep), ocorrencias: Number(oc), sugestoes: [], atividade_id: String(at), situacao: 'equivalente' }),
     )
     calibracao.forEach((c) => {

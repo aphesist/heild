@@ -1,7 +1,7 @@
 // Teste da S02 (Painel A: anatomia, Societário, Obrigações, Notas, ficha do cliente).
 // Uso: app servido em http://localhost:6100/ (npx vite --port 6100) e
 //      node scripts/s02-painel-a.cjs <pasta-das-capturas>
-const { chromium } = require('playwright')
+const { chromium } = require('./lib/navegador.cjs')
 
 ;(async () => {
   const out = process.argv[2] || '.'
@@ -82,6 +82,18 @@ const { chromium } = require('playwright')
   await p.getByRole('button', { name: /Gerar 11\/2026/ }).first().click()
   await espera(p, 800)
   ok(await p.getByText(/Nada a gerar/).first().isVisible(), 'gerar de novo diz "nada a gerar" (idempotente)')
+
+  // A grade se remede quando algo muda no widget: a lista que a pessoa rolou fica onde estava.
+  const rolada = await p.getByRole('article', { name: 'Calendário do cliente' }).evaluate(async (card) => {
+    const area = card.querySelector('.area-rolagem-ambos')
+    area.scrollTop = 150
+    const novo = card.appendChild(document.createElement('span'))
+    await new Promise((r) => setTimeout(r, 500))
+    novo.remove()
+    await new Promise((r) => setTimeout(r, 500))
+    return area.scrollTop
+  })
+  ok(rolada === 150, `a rolagem dentro do widget não volta ao topo quando a grade se remede (${rolada})`)
 
   // Reprogramar prazo interno (S02-A42)
   await p.getByRole('button', { name: 'Ações de PIS/COFINS (DARF)' }).first().click()
@@ -209,11 +221,19 @@ const { chromium } = require('playwright')
   await espera(r, 500)
   const soFiscal = await r.locator('table').first().locator('tbody tr').allInnerTexts()
   ok(soFiscal.every((t) => !/Notas/.test(t)), 'desmarcar um chip foca nos outros setores')
+  // Campo travado diz por quê: quem não reatribui lê o motivo no lugar, e não acha o valor editável.
+  const motivo = /só o Gestor do setor ou o Administrador muda prazo e responsável/
+  await ir(r, '#/painel/fiscal?cliente=c1&tarefa=t1')
+  const fichaR = r.getByRole('dialog')
+  ok((await fichaR.getByText(motivo).count()) === 1, 'ficha da tarefa: o Membro lê por que não muda prazo nem responsável')
+  ok((await fichaR.getByRole('button', { name: /^(Prazo interno|Responsável)/ }).count()) === 0, 'e os dois valores não são editáveis para ele')
   await r.context().close()
 
   /* ---------- Celular e escuro ---------- */
   const c = await nova(390, 844, true)
-  await entrar(c, 'Fernanda Lima', '#/painel/obrigacoes?cliente=c1')
+  await entrar(c, 'Fernanda Lima', '#/painel/fiscal?cliente=c1&tarefa=t1')
+  ok((await c.getByRole('dialog').getByText(motivo).count()) === 0 && (await c.getByRole('dialog').getByRole('button', { name: /^(Prazo interno|Responsável)/ }).count()) === 2, 'o Administrador edita os dois e não vê o motivo')
+  await ir(c, '#/painel/obrigacoes?cliente=c1')
   const largura = await c.evaluate(() => document.documentElement.scrollWidth)
   ok(largura <= 392, `390px sem rolagem horizontal na aba Obrigações (${largura})`)
   await shot(c, 'obrigacoes-390-escuro')

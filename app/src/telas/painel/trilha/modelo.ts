@@ -5,6 +5,7 @@ import { ErroRegra } from '@/nucleo/permissoes/autorizar'
 import { repos } from '@/nucleo/repositorios'
 import { useTabela } from '@/nucleo/react'
 import { comoIntegrante, criarTarefa, HOJE_ISO, type TarefaE } from '@/telas/tarefas/modelo'
+import { plural } from '@/lib/plural'
 
 /**
  * Trilhas de entrada e de saída (03, 7.7 e 8; 01, 4.8). Uma trilha é um
@@ -85,7 +86,7 @@ export const moldes: Record<IdMolde, Molde> = {
   },
   mei: {
     id: 'mei',
-    nome: 'MEI (c1 a c4)',
+    nome: 'MEI',
     tipo: 'entrada',
     raiz: 'GES-106',
     horas: 4,
@@ -93,7 +94,7 @@ export const moldes: Record<IdMolde, Molde> = {
   },
   pf: {
     id: 'pf',
-    nome: 'pessoa física (c5 a c8)',
+    nome: 'pessoa física',
     tipo: 'entrada',
     raiz: 'GES-106',
     horas: 5,
@@ -180,7 +181,7 @@ export interface EstadoTrilha {
 
 export const chaveTrilha = (clienteId: Id, tipo: 'entrada' | 'saida') => `s04:trilha:${tipo}:${clienteId}`
 export const lerTrilha = (clienteId: Id, tipo: 'entrada' | 'saida') => repos.telas.obter(chaveTrilha(clienteId, tipo))?.valor as EstadoTrilha | undefined
-export const gravarTrilha = (clienteId: Id, tipo: 'entrada' | 'saida', e: EstadoTrilha) => repos.telas.lembrar(chaveTrilha(clienteId, tipo), e)
+export const gravarTrilha = (clienteId: Id, tipo: 'entrada' | 'saida', e: EstadoTrilha) => repos.telas.lembrar(chaveTrilha(clienteId, tipo), e, null)
 
 export function useTrilha(clienteId: Id | undefined, tipo: 'entrada' | 'saida') {
   const t = useTabela('registro_tela')
@@ -292,7 +293,7 @@ export function bloqueiosDaMudanca(c: ClienteE, para: EstadoCiclo, tarefas: Tare
   if (para === 'encerrado') {
     const saida = lerTrilha(c.id, 'saida')
     const remanescentes = tarefas.filter((t) => t.cliente_id === c.id && !['concluida', 'cancelada'].includes(t.status) && !t.extras?.trilha_raiz)
-    if (remanescentes.length) b.push(`${remanescentes.length} ${remanescentes.length === 1 ? 'obrigação ou tarefa remanescente' : 'obrigações ou tarefas remanescentes'} até o corte`)
+    if (remanescentes.length) b.push(`${plural(remanescentes.length, 'obrigação ou tarefa remanescente', 'obrigações ou tarefas remanescentes')} até o corte`)
     if (saida && saida.revogacoes?.some((r) => !r.feito_por)) b.push('revogações e desligamentos ainda abertos')
   }
   if (para === 'ativo' && c.estado_ciclo === 'em_implantacao') {

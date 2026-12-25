@@ -7,7 +7,7 @@ import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
 import { SeloDemonstracao, useAcao, useConfirmar, usePode } from '@/components/kit'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoEscolha, CampoTexto, Passos } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, Passos } from '@/components/ui/formulario'
 import { cn } from '@/lib/utils'
 import { banco } from '@/nucleo/banco'
 import type { BpoPerfil } from '@/nucleo/modelo/entidades'
@@ -16,6 +16,7 @@ import { brl, SeloErp } from './comum'
 import { agoraBpo, dataCurta, dataHora, hojeBpo, type EmpresaVista } from './dados'
 import { nomeIntegranteS08a, usePedirS08a, useTrabalhandoS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, prova, type ConviteApp } from './perfil-s08a'
+import { concorda, plural } from '@/lib/plural'
 
 /** Passos da implantação da empresa no BPO (10, 3.3), na ordem do plano. */
 export const passosImplantacao: { id: string; rotulo: string; detalhe: string; quem: string }[] = [
@@ -152,8 +153,8 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
   const nav = useNavegacao()
   const { usuario } = useSessao()
   const x = extrasS08a(perfil)
-  const [r, setR] = useState({ faixa: x.contrato?.faixa ?? faixas[1].valor, mensalidade: String(x.contrato?.mensalidade ?? (perfil.honorario || faixas[1].sugestao)), assinadas: x.contrato?.alcadas_assinadas ?? false })
-  const erro = !(Number(r.mensalidade) > 0) ? 'Informe a mensalidade.' : undefined
+  const [r, setR] = useState({ faixa: x.contrato?.faixa ?? faixas[1].valor, mensalidade: (x.contrato?.mensalidade ?? (perfil.honorario || faixas[1].sugestao)) as number | null, assinadas: x.contrato?.alcadas_assinadas ?? false })
+  const erro = !r.mensalidade ? 'Informe a mensalidade.' : undefined
   if (feito && x.contrato) return <Feito>{`Item BPO no contrato: ${x.contrato.faixa}, ${brl(x.contrato.mensalidade)} por mês${x.contrato.alcadas_assinadas ? ', alçadas assinadas' : ''}.`}</Feito>
   if (!pode) return <p className="text-muted-foreground text-xs">O Gestor do BPO grava o item no contrato com o sócio.</p>
   return (
@@ -164,13 +165,13 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
             <CampoEscolha
               id={id}
               valor={r.faixa}
-              onMudar={(v) => setR((s) => ({ ...s, faixa: v, mensalidade: String(faixas.find((f) => f.valor === v)?.sugestao ?? s.mensalidade) }))}
+              onMudar={(v) => setR((s) => ({ ...s, faixa: v, mensalidade: faixas.find((f) => f.valor === v)?.sugestao ?? s.mensalidade }))}
               opcoes={faixas.map((f) => ({ valor: f.valor, rotulo: f.valor }))}
             />
           )}
         </Campo>
         <Campo rotulo="Mensalidade do BPO (R$)" erro={erro}>
-          {(id) => <CampoTexto id={id} tipo="number" valor={r.mensalidade} onMudar={(v) => setR((s) => ({ ...s, mensalidade: v }))} />}
+          {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Mensalidade" valor={r.mensalidade} onMudar={(v) => setR((s) => ({ ...s, mensalidade: v }))} />}
         </Campo>
       </div>
       <label className="flex cursor-pointer items-center gap-2 text-xs">
@@ -183,7 +184,8 @@ function PassoContrato({ perfil, feito, pode, onConcluir }: { perfil: BpoPerfil;
           disabled={!!erro}
           onClick={() => {
             const f = faixas.find((v) => v.valor === r.faixa) ?? faixas[1]
-            const mensalidade = Number(r.mensalidade)
+            const mensalidade = r.mensalidade
+            if (!mensalidade) return
             gravarS08a(perfil.id, (s) => ({ ...s, contrato: { faixa: r.faixa, mensalidade, alcadas_assinadas: r.assinadas, por: usuario.nome, em: agoraBpo() } }), {}, { ferramenta: 'bpo.onboarding', texto: `Item BPO gravado no contrato (${r.faixa}, ${brl(mensalidade)})` })
             onConcluir(`${r.faixa}, ${brl(mensalidade)}`, { honorario: mensalidade, volume: { ...perfil.volume, faixa: r.faixa, limite: f.limite } })
           }}
@@ -261,7 +263,7 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
   const trabalhando = useTrabalhandoS08a('preparar_convite', perfil.cliente_id)
   const contatos = e?.ficha?.contatos ?? []
   const [escolhidos, setEscolhidos] = useState<string[]>(() => contatos.filter((c) => (c.alcadaPagamento ?? 0) > 0).map((c) => c.nome))
-  const [novo, setNovo] = useState({ nome: '', papel: 'Sócio', alcada: '20000' })
+  const [novo, setNovo] = useState({ nome: '', papel: 'Sócio', alcada: 20_000 as number | null })
   const [extras, setExtras] = useState<ConviteApp[]>([])
   const convites = x.convites ?? []
   const enviados = convites.filter((c) => c.situacao === 'enviado' || c.situacao === 'aceito')
@@ -277,8 +279,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
       {enviados.length > 0 ? (
         <>
           <ul className="flex flex-col gap-1 text-xs">
-            {enviados.map((c) => (
-              <li key={c.nome} className="flex items-center gap-2">
+            {enviados.map((c, i) => (
+              <li key={`${i}-${c.nome}`} className="flex items-center gap-2">
                 <span className="flex-1">
                   {c.nome} · {c.papel} · aprova até {brl(c.alcada)}
                 </span>
@@ -293,8 +295,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
                 variant="outline"
                 className="rounded-full"
                 onClick={() => {
-                  gravarS08a(perfil.id, (s) => ({ ...s, convites: (s.convites ?? []).map((c) => (c.situacao === 'enviado' ? { ...c, situacao: 'aceito' as const, aceito_em: agoraBpo() } : c)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${enviados.map((c) => c.nome).join(' e ')} entraram no app de ${nome}` })
-                  onConcluir(`${enviados.length} pessoa${enviados.length > 1 ? 's' : ''} no app`)
+                  gravarS08a(perfil.id, (s) => ({ ...s, convites: (s.convites ?? []).map((c) => (c.situacao === 'enviado' ? { ...c, situacao: 'aceito' as const, aceito_em: agoraBpo() } : c)) }), {}, { ferramenta: 'bpo.onboarding', texto: `${enviados.map((c) => c.nome).join(' e ')} ${concorda(enviados.length, 'entrou', 'entraram')} no app de ${nome}` })
+                  onConcluir(`${plural(enviados.length, 'pessoa', 'pessoas')} no app`)
                 }}
               >
                 Simular o primeiro acesso
@@ -321,8 +323,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
           <p className="text-muted-foreground text-xs">Quem entra no app com alçada de pagamento (vem da ficha do cliente). O integrante prepara a mensagem; uma pessoa aprova antes de sair.</p>
           {contatos.length > 0 && (
             <ul className="flex flex-col gap-1" aria-label="Pessoas do cliente para o convite">
-              {contatos.map((c) => (
-                <li key={c.nome}>
+              {contatos.map((c, i) => (
+                <li key={`${i}-${c.nome}`}>
                   <label className="flex cursor-pointer items-center gap-2 text-xs">
                     <input type="checkbox" className="accent-foreground size-4" checked={escolhidos.includes(c.nome)} onChange={(ev) => setEscolhidos((v) => (ev.target.checked ? [...v, c.nome] : v.filter((n) => n !== c.nome)))} aria-label={`Convidar ${c.nome}`} />
                     <span className="flex-1">
@@ -334,8 +336,8 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
               ))}
             </ul>
           )}
-          {extras.map((c) => (
-            <p key={c.nome} className="text-xs">
+          {extras.map((c, i) => (
+            <p key={`${i}-${c.nome}`} className="text-xs">
               {c.nome} · {c.papel} · até {brl(c.alcada)}
             </p>
           ))}
@@ -343,15 +345,17 @@ function PassoConvite({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empres
             <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_auto] items-end gap-2">
               <Campo rotulo="Nome">{(id) => <CampoTexto id={id} valor={novo.nome} onMudar={(v) => setNovo((s) => ({ ...s, nome: v }))} />}</Campo>
               <Campo rotulo="Papel">{(id) => <CampoEscolha id={id} valor={novo.papel} onMudar={(v) => setNovo((s) => ({ ...s, papel: v }))} opcoes={['Sócio', 'Financeiro'].map((v) => ({ valor: v, rotulo: v }))} />}</Campo>
-              <Campo rotulo="Alçada (R$)">{(id) => <CampoTexto id={id} tipo="number" valor={novo.alcada} onMudar={(v) => setNovo((s) => ({ ...s, alcada: v }))} />}</Campo>
+              <Campo rotulo="Alçada (R$)">{(id) => <CampoNumero id={id} tipo="dinheiro" nome="Alçada" valor={novo.alcada} onMudar={(v) => setNovo((s) => ({ ...s, alcada: v }))} />}</Campo>
               <Button
                 size="sm"
                 variant="outline"
                 className="mb-0.5 rounded-full"
-                disabled={!novo.nome.trim()}
+                disabled={!novo.nome.trim() || novo.alcada === null}
                 onClick={() => {
-                  setExtras((v) => [...v, { nome: novo.nome.trim(), papel: novo.papel, alcada: Number(novo.alcada) || 0, situacao: 'preparado' }])
-                  setNovo({ nome: '', papel: 'Financeiro', alcada: '3000' })
+                  const alcada = novo.alcada
+                  if (alcada === null) return
+                  setExtras((v) => [...v, { nome: novo.nome.trim(), papel: novo.papel, alcada, situacao: 'preparado' }])
+                  setNovo({ nome: '', papel: 'Financeiro', alcada: 3000 })
                 }}
               >
                 Incluir
@@ -400,7 +404,7 @@ function PassoErp({ e, perfil, nome, pode, onConectar }: { e?: EmpresaVista; per
   return (
     <div className="flex flex-col gap-2">
       {conectado ? <SeloErp e={e} /> : <p className="text-muted-foreground text-xs">Conta Azul, Omie e Bling por API; Nibo e Granatum por arquivo; sem ERP, livro próprio com plano de contas gerencial.</p>}
-      {x.carga && <Feito>{`Carga inicial: ${x.carga.extrato_dias} dias de extrato e ${x.carga.contas} contas em aberto no espelho (${x.carga.por}, ${dataHora(x.carga.em)}).`}</Feito>}
+      {x.carga && <Feito>{`Carga inicial: ${plural(x.carga.extrato_dias, 'dia', 'dias')} de extrato e ${plural(x.carga.contas, 'conta', 'contas')} em aberto no espelho (${x.carga.por}, ${dataHora(x.carga.em)}).`}</Feito>}
       {pode && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={conectado ? 'ghost' : 'outline'} className="rounded-full" onClick={onConectar}>
@@ -440,11 +444,11 @@ function PassoFornecedores({ e, nome, feito, pode, onAba, onConcluir }: { e?: Em
   const trabalhando = useTrabalhandoS08a('listar_fornecedores', e?.clienteId)
   const fs = e?.fornecedores ?? []
   const pendentes = fs.filter((f) => !f.dados_bancarios_confirmados_em)
-  if (feito) return <Feito>{`${fs.length} fornecedor${fs.length === 1 ? '' : 'es'} com dados bancários confirmados por segundo canal.`}</Feito>
+  if (feito) return <Feito>{`${plural(fs.length, 'fornecedor', 'fornecedores')} com dados bancários confirmados por segundo canal.`}</Feito>
   return (
     <div className="flex flex-col gap-2">
       <p className="text-muted-foreground text-xs">
-        {fs.length === 0 ? 'Nenhum fornecedor ainda.' : `${fs.length} fornecedor${fs.length === 1 ? '' : 'es'}; ${pendentes.length ? `${pendentes.length} a confirmar por segundo canal` : 'todos confirmados'}.`} O integrante lista; quem confirma dado bancário é uma pessoa (troca de conta é a fraude mais comum).
+        {fs.length === 0 ? 'Nenhum fornecedor ainda.' : `${plural(fs.length, 'fornecedor', 'fornecedores')}; ${pendentes.length ? `${pendentes.length} a confirmar por segundo canal` : 'todos confirmados'}.`} O integrante lista; quem confirma dado bancário é uma pessoa (troca de conta é a fraude mais comum).
       </p>
       <div className="flex flex-wrap gap-2">
         {e && e.erp.efetiva !== 'desconectada' && (
@@ -472,7 +476,7 @@ function PassoFornecedores({ e, nome, feito, pode, onAba, onConcluir }: { e?: Em
           Confirmar na lista de fornecedores
         </Button>
         {pode && (
-          <Button size="sm" className="rounded-full" disabled={fs.length === 0 || pendentes.length > 0} onClick={() => onConcluir(`${fs.length} confirmados`)} title={pendentes.length ? 'Confirme todos antes' : undefined}>
+          <Button size="sm" className="rounded-full" disabled={fs.length === 0 || pendentes.length > 0} onClick={() => onConcluir(`${plural(fs.length, 'confirmado', 'confirmados')}`)} title={pendentes.length ? 'Confirme todos antes' : undefined}>
             Concluir o passo
           </Button>
         )}
@@ -490,7 +494,7 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
   const x = extrasS08a(perfil)
   const trabalhando = useTrabalhandoS08a('comparar_paralelo', perfil.cliente_id)
   const c = x.paralelo?.comparacao
-  if (feito) return <Feito>{c ? `Paralelo revisado por ${x.paralelo?.revisada_por ?? 'Gestor'}: ${c.iguais} de ${c.preparadas} iguais.` : 'Mês em paralelo concluído.'}</Feito>
+  if (feito) return <Feito>{c ? `Paralelo revisado por ${x.paralelo?.revisada_por ?? 'Gestor'}: ${c.iguais} de ${plural(c.preparadas, 'igual', 'iguais')}.` : 'Mês em paralelo concluído.'}</Feito>
   if (perfil.situacao !== 'paralelo')
     return (
       <div className="flex flex-col gap-2">
@@ -508,10 +512,10 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
       {c ? (
         <div className="bg-raised/60 flex flex-col gap-1.5 rounded-md p-3 text-xs">
           <span className="text-sm">
-            {c.iguais} de {c.preparadas} iguais · o cliente pagou {c.pagas_pelo_cliente}
+            {c.iguais} de {plural(c.preparadas, 'igual', 'iguais')} · o cliente pagou {c.pagas_pelo_cliente}
           </span>
-          {c.divergencias.map((d) => (
-            <span key={d} className="flex items-start gap-1.5">
+          {c.divergencias.map((d, i) => (
+            <span key={`${i}-${d}`} className="flex items-start gap-1.5">
               <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" weight="fill" /> {d}
             </span>
           ))}
@@ -546,7 +550,7 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
           className="w-fit rounded-full"
           onClick={() => {
             gravarS08a(perfil.id, (s) => ({ ...s, paralelo: { ...s.paralelo!, revisada_por: usuario.nome, revisada_em: agoraBpo() } }), {}, { ferramenta: 'bpo.onboarding', texto: `${usuario.nome} revisou a comparação do paralelo de ${nome}` })
-            onConcluir(`${c.iguais} de ${c.preparadas} iguais, revisado`)
+            onConcluir(`${c.iguais} de ${plural(c.preparadas, 'igual', 'iguais')}, revisado`)
           }}
         >
           Revisei a comparação
@@ -561,16 +565,16 @@ function PassoParalelo({ e, perfil, nome, feito, pode, onConcluir }: { e?: Empre
 function PassoAtivar({ perfil, nome, feito, pode, onAtivar }: { perfil: BpoPerfil; nome: string; feito: boolean; pode: boolean; onAtivar: () => void }) {
   const confirmar = useConfirmar()
   const x = extrasS08a(perfil)
-  const faltam = passosImplantacao.slice(0, 7).filter((p) => !perfil.onboarding[p.id])
+  const aFazer = passosImplantacao.slice(0, 7).filter((p) => !perfil.onboarding[p.id])
   if (feito) return <Feito>{x.ativado ? `Ativado por ${x.ativado.por}, ${dataHora(x.ativado.em)} · prova ${x.ativado.prova}` : 'Serviço ativo.'}</Feito>
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-muted-foreground text-xs">{faltam.length ? `Faltam: ${faltam.map((p) => p.rotulo.toLowerCase()).join(', ')}.` : 'Os sete passos estão feitos. Ativar fecha o paralelo e começa o SLA do contrato.'}</p>
+      <p className="text-muted-foreground text-xs">{aFazer.length ? `${concorda(aFazer.length, 'Falta', 'Faltam')}: ${aFazer.map((p) => p.rotulo.toLowerCase()).join(', ')}.` : 'Os sete passos estão feitos. Ativar fecha o paralelo e começa o SLA do contrato.'}</p>
       {pode && (
         <Button
           size="sm"
           className="w-fit rounded-full"
-          disabled={faltam.length > 0}
+          disabled={aFazer.length > 0}
           onClick={async () => {
             const r = await confirmar({ titulo: `Ativar o BPO de ${nome}?`, descricao: 'A partir de agora o BPO prepara e o cliente aprova no app; o SLA do contrato começa a contar. Fica o evento com a prova.', acao: 'Ativar o serviço' })
             if (r) onAtivar()
@@ -647,7 +651,7 @@ export function SaidaBpo({ e, perfil, nome, onConcluir }: { e?: EmpresaVista; pe
                   <span className={cn('block', feito && 'text-muted-foreground line-through')}>{p.rotulo}</span>
                   <span className="text-muted-foreground block text-xs">
                     {p.id === 'mes' && (relatorio ? `relatório de novembro ${relatorio.situacao === 'enviado' ? `enviado ${dataHora(relatorio.enviado_em)}` : 'ainda pendente (Entregas)'}` : p.detalhe)}
-                    {p.id === 'pacote' && (s.manifesto ? `manifesto com ${s.manifesto.itens.length} itens · ${s.manifesto.por}, ${dataHora(s.manifesto.em)}` : p.detalhe)}
+                    {p.id === 'pacote' && (s.manifesto ? `manifesto com ${plural(s.manifesto.itens.length, 'item', 'itens')} · ${s.manifesto.por}, ${dataHora(s.manifesto.em)}` : p.detalhe)}
                     {p.id === 'revogar' && (s.revogado ? `revogado por ${s.revogado.por}: ${s.revogado.conexoes.join(', ') || 'nenhuma ativa'}` : p.detalhe)}
                     {p.id === 'espelho' && (s.prova_exclusao ? `prova ${s.prova_exclusao.hash} · ${s.prova_exclusao.por}` : p.detalhe)}
                     {p.id === 'servico' && p.detalhe}

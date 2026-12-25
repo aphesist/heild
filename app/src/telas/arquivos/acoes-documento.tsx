@@ -1,3 +1,4 @@
+import { SemQuebra } from '@/lib/siglas'
 import { ArrowsLeftRightIcon, CheckCircleIcon, PrinterIcon, SealCheckIcon, WarningIcon, XIcon } from '@phosphor-icons/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useState } from 'react'
@@ -60,9 +61,10 @@ export function GavetaMover({ d, onFechar }: { d: Documento; onFechar: () => voi
           registrar(`${usuario.nome} pediu para mover ${d.nome} para ${pastaDoCliente(cliente === '_escritorio' ? undefined : cliente)} (aguarda conferência)`, 'documento.mover')
           loja.toast('Mudança de cliente enviada para conferência. Até um Gestor confirmar, o arquivo fica onde está.')
         } else {
-          loja.ajustarDocumento(d.id, { nome: nome.trim(), pasta: novaPasta })
-          registrar(`${usuario.nome} moveu ${d.nome} para ${[pastaDoCliente(d.clienteId), ...novaPasta].join('/')}${nome.trim() !== d.nome ? ` e renomeou para ${nome.trim()}` : ''}`, 'documento.mover')
-          loja.toastDesfazer(`${nome.trim()} salvo em ${novaPasta.join('/')}.`, () => loja.ajustarDocumento(d.id, { nome: d.nome, pasta: d.pasta }))
+          loja.fazerComDesfazer('arquivos/salvar-como', `${nome.trim()} salvo em ${novaPasta.join('/')}.`, () => {
+            loja.ajustarDocumento(d.id, { nome: nome.trim(), pasta: novaPasta })
+            registrar(`${usuario.nome} moveu ${d.nome} para ${[pastaDoCliente(d.clienteId), ...novaPasta].join('/')}${nome.trim() !== d.nome ? ` e renomeou para ${nome.trim()}` : ''}`, 'documento.mover')
+          })
         }
         onFechar()
       }}
@@ -89,8 +91,8 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-acao-documento) bg-black/45" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-(--camada-acao-documento) flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-6">
           <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
             <DialogPrimitive.Title className="min-w-0 grow basis-40 truncate text-sm font-medium sm:text-base">Versões · {d.nome}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
@@ -113,7 +115,7 @@ export function DialogoVersoes({ d, onFechar }: { d: Documento; onFechar: () => 
                     <CampoEscolha rotulo={i === 0 ? 'Versão da esquerda' : 'Versão da direita'} valor={valor as string} onMudar={set as (x: string) => void} opcoes={versoes.map((x) => ({ valor: String(x.versao), rotulo: `v${x.versao} · ${x.quando} · ${x.por}` }))} />
                     <p className="text-muted-foreground text-xs">
                       {vv.origem}
-                      {vv.mudanca ? ` · ${vv.mudanca}` : ''} · SHA-256 {vv.hash}
+                      {vv.mudanca ? ` · ${vv.mudanca}` : ''} <SemQuebra>· SHA-256</SemQuebra> {vv.hash}
                     </p>
                     <PaginaDocumento d={{ ...d, versao: vv.versao, hash: vv.hash }} />
                   </div>
@@ -239,8 +241,8 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
   return (
     <DialogPrimitive.Root open onOpenChange={(v) => !v && onFechar()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[65] bg-black/45" />
-        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-[65] flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-x-[12vw] sm:inset-y-6">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-(--camada-acao-documento) bg-black/45" />
+        <DialogPrimitive.Content aria-describedby={undefined} className="bg-background text-foreground fixed inset-2 z-(--camada-acao-documento) flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none sm:inset-x-[12vw] sm:inset-y-6">
           <header className="flex shrink-0 items-center gap-2 border-b px-4 py-2.5">
             <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-sm font-medium">Comprovante de entrega</DialogPrimitive.Title>
             <Button
@@ -280,7 +282,7 @@ export function DialogoComprovante({ d, onFechar }: { d: Documento; onFechar: ()
                   ].map(([a, b]) => (
                     <tr key={a} className="border-b border-black/10">
                       <td className="py-1.5 pr-2 text-black/55">{a}</td>
-                      <td className="py-1.5 text-right font-medium break-all">{b}</td>
+                      <td className="py-1.5 text-right font-medium wrap-anywhere">{b}</td>
                     </tr>
                   ))}
                 </tbody>

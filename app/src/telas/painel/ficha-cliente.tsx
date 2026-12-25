@@ -1,22 +1,28 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, StarIcon, WarningIcon } from '@phosphor-icons/react'
-import type { ContatoCliente, FichaCliente, PreferenciaEntrega, ServicoFicha } from '@/ambiente/clientes'
+import { comIdDeContato, type ContatoCliente, type FichaCliente, type PreferenciaEntrega, type ServicoFicha } from '@/ambiente/clientes'
 import { useFluxos } from '@/ambiente/fluxos'
 import { useContas, useLoja, useNavegacao } from '@/ambiente/loja'
 import { rotuloSetorCurto, useSessao } from '@/ambiente/sessao'
-import { EstadoVazio } from '@/components/kit'
+import { TextoLinha } from '@/components/compostos/texto-linha'
+import { EstadoVazio, ValorEditavel } from '@/components/kit'
+import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Campo, CampoArea, CampoEscolha, CampoTexto, Fichas, GavetaFormulario, Interruptor, Segmentado } from '@/components/ui/formulario'
+import { Campo, CampoEscolha, CampoNumero, CampoTexto, Interruptor } from '@/components/ui/formulario'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { empresasBpo } from '@/dados/bpo'
 import * as exemplo from '@/dados/exemplo'
 import { contratos, faturas, totalContrato } from '@/dados/financeiro'
-import { diffFicha, emailValido, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
+import { diffFicha, emailValido, entregaDe, papeisPorServico, papelNoServico, resumoEntrega, rotuloModoEntrega, rotuloServicoFicha, telefoneValido } from '@/dados/s02/ficha'
 import { catalogoServicos, rotuloEstadoServico, type EstadoServico } from '@/dados/servicos-extras'
 import { useTabela } from '@/nucleo/react'
-import { registrar } from '@/nucleo/repositorios'
+import { novoId, registrar, type PontoDesfazer } from '@/nucleo/repositorios'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { Contagem } from '@/components/compostos/blocos'
+import { type Par, plural, comMilhar } from '@/lib/plural'
+import { dinheiro } from '@/lib/numeros'
 
 /**
  * S02-T05 · Ficha do cliente (01, ad. 22; 04, 5.4; REVISAO, 4): o lugar de
@@ -41,7 +47,7 @@ const assuntos = [
   { valor: 'pagamentos', rotulo: 'pagamentos (BPO)' },
 ]
 const rotuloRegime: Record<string, string> = { simples: 'Simples Nacional', presumido: 'Lucro Presumido', real: 'Lucro Real', mei: 'MEI', pf: 'Pessoa física', imune_isento: 'Imune ou isento' }
-const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (n: number) => dinheiro(n)
 
 type Aba = 'contatos' | 'responsaveis' | 'app' | 'entrega' | 'relacao' | 'historico'
 
@@ -57,13 +63,15 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
   const servicosFicha: ServicoFicha[] = [...(pacotes.includes('contabil') ? (['contabil'] as const) : []), ...(pacotes.includes('bpo') || pacotes.includes('bpo_financeiro') ? (['bpo_financeiro'] as const) : [])]
   const temBpo = servicosFicha.includes('bpo_financeiro')
 
-  const base: FichaCliente = loja.fichaDe(clienteId) ?? { id: clienteId, contatos: [], responsaveis: {}, conversas: {} }
-  const [contatos, setContatos] = useState<ContatoCliente[]>(base.contatos)
-  const [resp, setResp] = useState(base.responsaveis)
-  const [servicos, setServicos] = useState(base.servicos ?? {})
-  const [entrega, setEntrega] = useState<PreferenciaEntrega>(base.entrega ?? { modo: 'digital' })
+  const base: FichaCliente = comIdDeContato(loja.fichaDe(clienteId) ?? { id: clienteId, contatos: [], responsaveis: {}, conversas: {} })
+  const { contatos, responsaveis: resp } = base
+  const servicos = base.servicos ?? {}
+  const entrega = entregaDe(base)
   const [aba, setAba] = useState<Aba>('contatos')
-  const [tentou, setTentou] = useState(false)
+  const [incluindo, setIncluindo] = useState(false)
+  // O Desfazer chega depois de outras mudanças: parte sempre da ficha de agora, não da que estava na tela.
+  const atual = useRef(base)
+  atual.current = base
   // A gaveta rola por dentro: trocar de parte volta ao topo, onde ficam as abas.
   const topo = useRef<HTMLDivElement>(null)
   const trocar = (a: Aba) => {
@@ -79,38 +87,35 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
   const setoresEquipe: SetorIntegrante[] = [...(pacotes.includes('contabil') && loja.estado.cenario !== 'bpo_puro' ? (['societario', 'fiscal', 'notas', 'dp', 'contabil', 'consultor'] as const) : []), ...(temBpo ? (['bpo_financeiro'] as const) : [])]
   const pessoasDo = (s: SetorIntegrante) => contas.filter((u) => u.situacao === 'ativo' && (u.papel === 'administrador' || u.vinculos.some((v) => v.setor === s))).map((u) => u.nome)
 
-  const muda = (i: number, p: Partial<ContatoCliente>) => setContatos((xs) => xs.map((x, k) => (k === i ? { ...x, ...p } : x)))
-  const errosDe = (c: ContatoCliente) => ({
-    nome: !c.nome.trim() ? 'Informe o nome.' : undefined,
-    whatsapp: telefoneValido(c.whatsapp) ? undefined : 'Telefone com DDD: (11) 98200-3301.',
-    email: emailValido(c.email) ? undefined : 'E-mail inválido.',
-    contato: !c.whatsapp && !c.email && !c.app ? 'Sem WhatsApp, e-mail ou app: não dá para falar com ele.' : undefined,
-  })
-  const invalido = contatos.some((c) => Object.values(errosDe(c)).some(Boolean))
   const semAssunto = assuntos.filter((a) => (a.valor !== 'pagamentos' || temBpo) && !contatos.some((c) => c.assuntos.includes(a.valor)))
   const socio = contatos.find((c) => c.principal) ?? contatos.find((c) => c.papel.startsWith('sóci') || c.papel === 'titular')
 
-  const depois: FichaCliente = { ...base, contatos, responsaveis: gere ? resp : base.responsaveis, servicos: gere ? servicos : base.servicos, entrega: entrega.modo === 'digital' && !entrega.observacao ? undefined : entrega }
-  const mudancas = diffFicha(base, depois, servicosFicha)
-
-  const salvar = () => {
-    setTentou(true)
-    if (invalido) {
-      trocar('contatos')
-      return
-    }
-    if (!mudancas.length) return onFechar()
+  /** Grava uma mudança na hora, com o "de → para" no histórico. */
+  const gravar = (f: (x: FichaCliente) => FichaCliente, texto?: string) => {
+    const antes = atual.current
+    const depois = f(antes)
+    const mudancas = texto ? [texto] : diffFicha(antes, depois, servicosFicha)
+    if (!mudancas.length) return
+    atual.current = depois
     loja.salvarFicha(depois)
     registrar(`${usuario.nome} atualizou a ficha de ${nome}: ${mudancas.join('; ')}`, 'ficha.atualizar', { cliente_id: clienteId })
-    loja.toastDesfazer(`Ficha de ${nome} salva (${mudancas.length} ${mudancas.length === 1 ? 'mudança' : 'mudanças'}). Cobranças e entregas já usam a versão nova.`, () => {
-      loja.salvarFicha(base)
-      registrar(`${usuario.nome} desfez a última mudança na ficha de ${nome}`, 'ficha.atualizar', { cliente_id: clienteId })
-    })
-    onFechar()
   }
+  /** O mesmo, para o que não é um valor sublinhado (interruptor, tirar contato): o aviso traz o "Desfazer". */
+  const gravarComAviso = (ponto: PontoDesfazer, aviso: string, f: (x: FichaCliente) => FichaCliente) => loja.fazerComDesfazer(ponto, aviso, () => gravar(f))
+  const comContatos = (f: (xs: ContatoCliente[]) => ContatoCliente[]) => (x: FichaCliente): FichaCliente => ({ ...x, contatos: f(x.contatos) })
+  const muda = (id: string, p: Partial<ContatoCliente>) => comContatos((xs) => xs.map((c) => (c.id === id ? { ...c, ...p } : c)))
+  const exigirCanal = (c: ContatoCliente) => {
+    if (!c.whatsapp && !c.email && !c.app) throw new Error('Sem WhatsApp, e-mail ou app: não dá para falar com ele.')
+  }
+  const gravarEntrega = (p: Partial<PreferenciaEntrega>) =>
+    gravar((x) => {
+      // Guarda só o que foi escolhido; a leitura completa com o digital (`entregaDe`).
+      const e = { ...x.entrega, ...p } as PreferenciaEntrega
+      return { ...x, entrega: entregaDe({ entrega: e }).modo === 'digital' && !e.observacao ? undefined : e }
+    })
 
-  const abas: { id: Aba; rotulo: string; contador?: number }[] = [
-    { id: 'contatos', rotulo: 'Contatos', contador: tentou && invalido ? 1 : undefined },
+  const abas: { id: Aba; rotulo: string }[] = [
+    { id: 'contatos', rotulo: 'Contatos' },
     { id: 'responsaveis', rotulo: 'Responsáveis' },
     { id: 'app', rotulo: 'App e serviços' },
     { id: 'entrega', rotulo: 'Entrega' },
@@ -120,16 +125,19 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
   const regime = tela?.regime ?? rotuloRegime[entidade?.regime ?? ''] ?? ''
 
   return (
-    <GavetaFormulario
-      aberta
-      largura="lg"
-      onFechar={onFechar}
-      titulo={`Ficha · ${nome}`}
-      descricao={`${entidade?.codigo ?? tela?.codigo ?? ''} · ${regime} · ${entidade?.documento ?? tela?.documento ?? ''}. Contatos por assunto, responsáveis, app, entrega e histórico.`}
-      acao={editaFicha ? (mudancas.length ? `Salvar ${mudancas.length > 1 ? `(${mudancas.length})` : ''}`.trim() : 'Fechar') : 'Fechar'}
-      acaoDesabilitada={editaFicha && tentou && invalido}
-      onAcao={editaFicha ? salvar : onFechar}
-    >
+    <Sheet open onOpenChange={(v) => !v && onFechar()}>
+      <SheetContent
+        className="gap-0 sm:max-w-xl"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement | null)?.focus()
+        }}
+      >
+        <SheetHeader>
+          <SheetTitle>{`Ficha · ${nome}`}</SheetTitle>
+          <SheetDescription>{`${entidade?.codigo ?? tela?.codigo ?? ''} · ${regime} · ${entidade?.documento ?? tela?.documento ?? ''}. Clique num valor sublinhado para mudar; grava na hora.`}</SheetDescription>
+        </SheetHeader>
+        <AreaRolagem className="flex min-h-0 flex-1 flex-col gap-5 p-4 pe-aviso [--pe:2.5rem]">
       <div ref={topo} role="tablist" aria-label="Partes da ficha" className="bg-sunken inset-shadow-trilho flex scroll-mt-4 flex-wrap gap-0.5 rounded-lg p-[3px]">
         {abas.map((a) => (
           <button
@@ -141,7 +149,6 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
             className={cn('flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap transition-colors', aba === a.id ? 'bg-raised shadow-pilula text-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}
           >
             {a.rotulo}
-            {a.contador ? <span className="bg-destructive size-1.5 rounded-full" aria-label="com erro" /> : null}
           </button>
         ))}
       </div>
@@ -151,74 +158,125 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
           <p className="text-muted-foreground text-xs">
             Quem recebe cada assunto e com que papel entra no app em cada serviço contratado. O principal é quem recebe o que não tem dono.
           </p>
-          <fieldset disabled={!editaFicha} className="contents">
-            {contatos.length === 0 && <EstadoVazio compacto titulo="Nenhum contato" descricao="Sem contato, cobranças e guias não têm para quem ir. Inclua pelo menos o sócio." />}
-            {contatos.map((c, i) => {
-              const e = tentou || c.nome ? errosDe(c) : { nome: undefined, whatsapp: undefined, email: undefined, contato: undefined }
-              return (
-                <div key={i} className="bg-sunken flex flex-col gap-2 rounded-md p-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">{c.nome || 'Contato novo'}</span>
-                    {c.principal && (
-                      <Badge variant="outline" className="gap-1">
-                        <StarIcon weight="fill" className="size-3" /> principal
-                      </Badge>
-                    )}
-                    {!c.principal && editaFicha && (
-                      <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 rounded-full px-2 text-xs" onClick={() => setContatos((xs) => xs.map((x, k) => ({ ...x, principal: k === i })))}>
-                        Tornar principal
-                      </Button>
-                    )}
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem]">
-                    <Campo rotulo="Nome" erro={tentou ? e.nome : undefined}>
-                      {(id) => <CampoTexto id={id} valor={c.nome} onMudar={(v) => muda(i, { nome: v })} placeholder="Nome completo" />}
-                    </Campo>
-                    <Campo rotulo="Papel na empresa">{(id) => <CampoEscolha id={id} valor={c.papel} onMudar={(v) => muda(i, { papel: v })} opcoes={papeis.map((x) => ({ valor: x, rotulo: x }))} />}</Campo>
-                    <Campo rotulo="WhatsApp" erro={e.whatsapp}>
-                      {(id) => <CampoTexto id={id} tipo="tel" valor={c.whatsapp ?? ''} onMudar={(v) => muda(i, { whatsapp: v || undefined })} placeholder="+55 11 98200-3301" />}
-                    </Campo>
-                    <Campo rotulo="E-mail" erro={e.email}>
-                      {(id) => <CampoTexto id={id} tipo="email" valor={c.email ?? ''} onMudar={(v) => muda(i, { email: v || undefined })} placeholder="nome@empresa.com.br" />}
-                    </Campo>
-                  </div>
-                  {e.contato && (
-                    <p className="text-warning-text flex items-center gap-1 text-xs">
-                      <WarningIcon className="size-3.5" /> {e.contato}
-                    </p>
-                  )}
-                  <Fichas rotulo={`Assuntos de ${c.nome || 'contato'}`} valores={c.assuntos} onMudar={(v) => muda(i, { assuntos: v })} opcoes={assuntos.filter((a) => a.valor !== 'pagamentos' || temBpo)} />
-                  <Interruptor ligado={!!c.app} onMudar={(v) => muda(i, { app: v })} rotulo="Usa o app do cliente" detalhe={c.app ? 'Entra com o papel de cada serviço abaixo.' : 'Recebe pelo WhatsApp ou e-mail.'} />
-                  {c.app && servicosFicha.length > 0 && (
-                    <div className={cn('grid gap-2', servicosFicha.length > 1 && 'sm:grid-cols-2')}>
-                      {servicosFicha.map((s) => (
-                        <Campo key={s} rotulo={`Papel no app · ${rotuloServicoFicha[s]}`}>
-                          {(id) => (
-                            <CampoEscolha
-                              id={id}
-                              valor={papelNoServico(c, s)}
-                              onMudar={(v) => muda(i, { papeis: { ...c.papeis, [s]: v } })}
-                              opcoes={papeisPorServico[s].map((x) => ({ valor: x, rotulo: x }))}
-                            />
-                          )}
-                        </Campo>
-                      ))}
-                    </div>
-                  )}
-                  {editaFicha && (
-                    <Button type="button" size="sm" variant="ghost" className="text-destructive-text w-fit self-end rounded-full" onClick={() => setContatos((xs) => xs.filter((_, k) => k !== i))}>
-                      Tirar contato
-                    </Button>
-                  )}
+          {contatos.length === 0 && !incluindo && <EstadoVazio compacto titulo="Nenhum contato" descricao="Sem contato, cobranças e guias não têm para quem ir. Inclua pelo menos o sócio." />}
+          {contatos.map((c) => (
+            <div key={c.id} className="bg-sunken flex flex-col gap-1 rounded-md p-3" role="group" aria-label={`Contato ${c.nome}`}>
+              <div className="flex min-h-7 items-center gap-2">
+                <TextoLinha className="text-sm font-medium">
+                  <ValorEditavel
+                    rotulo="Nome do contato"
+                    valor={c.nome}
+                    config={{ tipo: 'texto', placeholder: 'Nome completo', validar: (v) => (!v.trim() ? 'Informe o nome.' : contatos.some((o) => o.id !== c.id && o.nome === v.trim()) ? 'Já há um contato com este nome.' : null) }}
+                    desabilitado={!editaFicha}
+                    onMudar={(v) => gravar(muda(c.id!, { nome: v.trim() }), `contato ${c.nome} passou a se chamar ${v.trim()}`)}
+                  />
+                </TextoLinha>
+                {c.principal && (
+                  <Badge variant="outline" className="gap-1">
+                    <StarIcon weight="fill" className="size-3" /> principal
+                  </Badge>
+                )}
+                {!c.principal && editaFicha && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="ml-auto h-7 rounded-full px-2 text-xs"
+                    onClick={() => {
+                      gravarComAviso('ficha/contato/principal', `${c.nome} é o contato principal`, comContatos((xs) => xs.map((x) => ({ ...x, principal: x.id === c.id }))))
+                    }}
+                  >
+                    Tornar principal
+                  </Button>
+                )}
+              </div>
+              <dl className="divide-border/70 divide-y">
+                <Propriedade rotulo="Papel na empresa">
+                  <ValorEditavel rotulo={`Papel de ${c.nome}`} valor={c.papel} config={{ tipo: 'escolha', opcoes: papeis.map((x) => ({ valor: x, rotulo: x })) }} desabilitado={!editaFicha} onMudar={(v) => gravar(muda(c.id!, { papel: v }))} />
+                </Propriedade>
+                <Propriedade rotulo="WhatsApp">
+                  <ValorEditavel
+                    rotulo={`WhatsApp de ${c.nome}`}
+                    valor={c.whatsapp ?? ''}
+                    config={{ tipo: 'texto', placeholder: '+55 11 98200-3301', validar: (v) => (telefoneValido(v) ? null : 'Telefone com DDD: (11) 98200-3301.') }}
+                    desabilitado={!editaFicha}
+                    className="tabular-nums"
+                    onMudar={(v) => {
+                      const p = { whatsapp: v.trim() || undefined }
+                      exigirCanal({ ...c, ...p })
+                      gravar(muda(c.id!, p))
+                    }}
+                  />
+                </Propriedade>
+                <Propriedade rotulo="E-mail">
+                  <ValorEditavel
+                    rotulo={`E-mail de ${c.nome}`}
+                    valor={c.email ?? ''}
+                    config={{ tipo: 'texto', placeholder: 'nome@empresa.com.br', validar: (v) => (emailValido(v) ? null : 'E-mail inválido.') }}
+                    desabilitado={!editaFicha}
+                    onMudar={(v) => {
+                      const p = { email: v.trim() || undefined }
+                      exigirCanal({ ...c, ...p })
+                      gravar(muda(c.id!, p))
+                    }}
+                  />
+                </Propriedade>
+                <Propriedade rotulo="Recebe">
+                  <ValorEditavel rotulo={`Assuntos de ${c.nome}`} valor={c.assuntos} vazio="nenhum assunto" config={{ tipo: 'multipla', opcoes: assuntos.filter((a) => a.valor !== 'pagamentos' || temBpo) }} desabilitado={!editaFicha} onMudar={(v) => gravar(muda(c.id!, { assuntos: v }))} />
+                </Propriedade>
+                <div className="py-2">
+                  <Interruptor
+                    ligado={!!c.app}
+                    desabilitado={!editaFicha}
+                    onMudar={(v) => {
+                      if (!v && !c.whatsapp && !c.email) return loja.toast('Sem WhatsApp nem e-mail, o app é o único jeito de falar com ele. Inclua um antes de tirar o app.')
+                      gravarComAviso('ficha/contato/app', `${c.nome}: ${v ? 'usa' : 'não usa mais'} o app`, muda(c.id!, { app: v }))
+                    }}
+                    rotulo="Usa o app do cliente"
+                    detalhe={c.app ? 'Entra com o papel de cada serviço abaixo.' : 'Recebe pelo WhatsApp ou e-mail.'}
+                  />
                 </div>
-              )
-            })}
-            {editaFicha && (
-              <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setContatos((xs) => [...xs, { nome: '', papel: 'financeiro', assuntos: [] }])}>
+                {c.app &&
+                  servicosFicha.map((s) => (
+                    <Propriedade key={s} rotulo={`Papel no app · ${rotuloServicoFicha[s]}`}>
+                      <ValorEditavel
+                        rotulo={`Papel de ${c.nome} no app, ${rotuloServicoFicha[s]}`}
+                        valor={papelNoServico(c, s)}
+                        config={{ tipo: 'escolha', opcoes: papeisPorServico[s].map((x) => ({ valor: x, rotulo: x })) }}
+                        desabilitado={!editaFicha}
+                        onMudar={(v) => gravar(muda(c.id!, { papeis: { ...c.papeis, [s]: v } }))}
+                      />
+                    </Propriedade>
+                  ))}
+              </dl>
+              {editaFicha && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive-text w-fit self-end rounded-full"
+                  onClick={() => gravarComAviso('ficha/contato/tirar', `${c.nome} saiu dos contatos`, comContatos((xs) => xs.filter((x) => x.id !== c.id)))}
+                >
+                  Tirar contato
+                </Button>
+              )}
+            </div>
+          ))}
+          {editaFicha &&
+            (incluindo ? (
+              <ContatoNovo
+                nomes={contatos.map((c) => c.nome)}
+                onCancelar={() => setIncluindo(false)}
+                onIncluir={(c) => {
+                  gravarComAviso('ficha/contato/incluir', `${c.nome} entrou nos contatos`, comContatos((xs) => [...xs, { ...c, id: novoId('ct') }]))
+                  setIncluindo(false)
+                }}
+              />
+            ) : (
+              <Button type="button" size="sm" variant="outline" className="w-fit rounded-full" onClick={() => setIncluindo(true)}>
                 Adicionar contato
               </Button>
-            )}
-          </fieldset>
+            ))}
           {semAssunto.length > 0 && (
             <p className="bg-warning/10 flex items-start gap-2 rounded-md px-3 py-2 text-xs">
               <WarningIcon className="text-warning mt-0.5 size-3.5 shrink-0" />
@@ -236,25 +294,25 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
           <p className="text-muted-foreground text-xs">Quem responde por cada setor neste cliente. “Padrão do setor” segue o responsável do setor em Configurações.</p>
           {setoresEquipe.length === 0 ? (
             <EstadoVazio compacto titulo="Sem setores" descricao="O cliente não tem serviço com equipe no escritório." />
-          ) : gere ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {setoresEquipe.map((s) => (
-                <Campo key={s} rotulo={rotuloSetorCurto[s]}>
-                  {(id) => <CampoEscolha id={id} valor={resp[s] ?? ''} onMudar={(v) => setResp({ ...resp, [s]: v || undefined })} opcoes={[{ valor: '', rotulo: 'padrão do setor' }, ...pessoasDo(s).map((n) => ({ valor: n, rotulo: n }))]} />}
-                </Campo>
-              ))}
-            </div>
           ) : (
             <>
               <dl className="divide-border/70 divide-y">
                 {setoresEquipe.map((s) => (
-                  <div key={s} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <dt className="text-muted-foreground">{rotuloSetorCurto[s]}</dt>
-                    <dd>{resp[s] ?? 'padrão do setor'}</dd>
-                  </div>
+                  <Propriedade key={s} rotulo={rotuloSetorCurto[s]}>
+                    <ValorEditavel
+                      rotulo={`Responsável, ${rotuloSetorCurto[s]}`}
+                      valor={resp[s] ?? ''}
+                      vazio="padrão do setor"
+                      config={{ tipo: 'escolha', opcoes: [{ valor: '', rotulo: 'padrão do setor' }, ...pessoasDo(s).map((n) => ({ valor: n, rotulo: n }))] }}
+                      desabilitado={!gere}
+                      onMudar={(v) => gravar((x) => ({ ...x, responsaveis: { ...x.responsaveis, [s]: v || undefined } }))}
+                    >
+                      {resp[s] ?? 'padrão do setor'}
+                    </ValorEditavel>
+                  </Propriedade>
                 ))}
               </dl>
-              <p className="text-muted-foreground text-xs">Só Gestor e Administrador trocam os responsáveis; você vê.</p>
+              {!gere && <p className="text-muted-foreground text-xs">Só Gestor e Administrador trocam os responsáveis; você vê.</p>}
             </>
           )}
         </section>
@@ -265,27 +323,27 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
           <div className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Serviços extras no app do cliente</h3>
             <p className="text-muted-foreground text-xs">Ativo: o cliente usa. Disponível: aparece com “tenho interesse”. Oculto: não aparece. O cliente nunca ativa sozinho (06, 8).</p>
-            <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+            <dl className="grid gap-x-6 sm:grid-cols-2">
               {catalogoServicos.map((sv) => (
-                <div key={sv.id} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 text-sm">
-                    {sv.nome} <span className="text-muted-foreground text-xs">· fase {sv.fase}</span>
-                  </span>
-                  {gere ? (
-                    <div className="w-32 shrink-0">
-                      <CampoEscolha
-                        rotulo={`Estado de ${sv.nome}`}
-                        valor={servicos[sv.id] ?? 'disponivel'}
-                        onMudar={(v) => setServicos({ ...servicos, [sv.id]: v as EstadoServico })}
-                        opcoes={(['ativo', 'disponivel', 'oculto'] as const).map((e) => ({ valor: e, rotulo: rotuloEstadoServico[e] }))}
-                      />
-                    </div>
-                  ) : (
-                    <Badge variant="outline">{rotuloEstadoServico[servicos[sv.id] ?? 'disponivel']}</Badge>
-                  )}
-                </div>
+                <Propriedade
+                  key={sv.id}
+                  className="border-b"
+                  rotulo={
+                    <>
+                      <span className="text-foreground">{sv.nome}</span> · fase {sv.fase}
+                    </>
+                  }
+                >
+                  <ValorEditavel
+                    rotulo={`Estado de ${sv.nome}`}
+                    valor={servicos[sv.id] ?? 'disponivel'}
+                    config={{ tipo: 'escolha', opcoes: (['ativo', 'disponivel', 'oculto'] as const).map((e) => ({ valor: e, rotulo: rotuloEstadoServico[e] })) }}
+                    desabilitado={!gere}
+                    onMudar={(v) => gravar((x) => ({ ...x, servicos: { ...x.servicos, [sv.id]: v as EstadoServico } }))}
+                  />
+                </Propriedade>
               ))}
-            </div>
+            </dl>
             {!gere && <p className="text-muted-foreground text-xs">Só Gestor e Administrador ligam serviço extra; você vê.</p>}
           </div>
           {temBpo && <AlcadaProposta clienteId={clienteId} contatos={contatos} edita={editaAlcada} />}
@@ -297,41 +355,104 @@ export function FichaClienteGaveta({ clienteId, onFechar }: { clienteId: string;
           <p className="text-muted-foreground text-xs">
             Como o cliente recebe o que é físico (livros, contratos assinados, guias em papel). Com malote ou motoboy, as tarefas de entrega física nascem com o checklist de protocolo (C2-09).
           </p>
-          <fieldset disabled={!editaFicha} className="contents">
-            <Campo rotulo="Como entrega">
-              {() => (
-                <Segmentado
-                  rotulo="Como entrega"
-                  valor={entrega.modo}
-                  onMudar={(modo) => setEntrega({ ...entrega, modo })}
-                  opcoes={(['digital', 'malote', 'motoboy', 'retirada'] as const).map((m) => ({ valor: m, rotulo: m === 'digital' ? 'Só digital' : rotuloModoEntrega[m] }))}
-                />
-              )}
-            </Campo>
+          <dl className="divide-border/70 divide-y">
+            <Propriedade rotulo="Como entrega">
+              <ValorEditavel
+                rotulo="Como entrega"
+                valor={entrega.modo}
+                config={{ tipo: 'escolha', opcoes: (['digital', 'malote', 'motoboy', 'retirada'] as const).map((m) => ({ valor: m, rotulo: m === 'digital' ? 'Só digital' : rotuloModoEntrega[m] })) }}
+                desabilitado={!editaFicha}
+                onMudar={(modo) => gravarEntrega({ modo })}
+              />
+            </Propriedade>
             {entrega.modo !== 'digital' && (
               <>
-                <Interruptor ligado={!!entrega.protocolo} onMudar={(protocolo) => setEntrega({ ...entrega, protocolo })} rotulo="Protocolo de devolução" detalhe="O cliente assina o recebimento; o protocolo volta e entra em Arquivos com origem “malote”." />
-                <Campo rotulo="Rotina" ajuda="Ex.: às sextas, pela manhã">
-                  {(id) => <CampoTexto id={id} valor={entrega.rotina ?? ''} onMudar={(rotina) => setEntrega({ ...entrega, rotina: rotina || undefined })} placeholder="Quando passa" />}
-                </Campo>
+                <div className="py-2">
+                  <Interruptor
+                    ligado={!!entrega.protocolo}
+                    desabilitado={!editaFicha}
+                    onMudar={(protocolo) => {
+                      loja.fazerComDesfazer('ficha/entrega/protocolo', protocolo ? 'Entrega com protocolo de devolução' : 'Entrega sem protocolo de devolução', () => gravarEntrega({ protocolo }))
+                    }}
+                    rotulo="Protocolo de devolução"
+                    detalhe="O cliente assina o recebimento; o protocolo volta e entra em Arquivos com origem “malote”."
+                  />
+                </div>
+                <Propriedade rotulo="Rotina">
+                  <ValorEditavel rotulo="Rotina da entrega" valor={entrega.rotina ?? ''} vazio="quando passa" config={{ tipo: 'texto', placeholder: 'às sextas, pela manhã' }} desabilitado={!editaFicha} onMudar={(v) => gravarEntrega({ rotina: v.trim() || undefined })} />
+                </Propriedade>
               </>
             )}
-            <Campo rotulo="Observação">{(id) => <CampoArea id={id} linhas={3} valor={entrega.observacao ?? ''} onMudar={(observacao) => setEntrega({ ...entrega, observacao: observacao || undefined })} placeholder="O que vai por onde" />}</Campo>
-          </fieldset>
+            <Propriedade rotulo="Observação">
+              <ValorEditavel rotulo="Observação da entrega" valor={entrega.observacao ?? ''} vazio="o que vai por onde" config={{ tipo: 'texto', multilinha: true }} desabilitado={!editaFicha} onMudar={(v) => gravarEntrega({ observacao: v.trim() || undefined })} />
+            </Propriedade>
+          </dl>
           <p className="bg-sunken rounded-md px-3 py-2 text-sm">Fica assim: {resumoEntrega(entrega)}</p>
         </section>
       )}
 
       {aba === 'relacao' && <ResumoRelacao clienteId={clienteId} nome={nome} pacotes={pacotes} />}
       {aba === 'historico' && <HistoricoFicha clienteId={clienteId} />}
+        </AreaRolagem>
+      </SheetContent>
+    </Sheet>
+  )
+}
 
-      {mudancas.length > 0 && editaFicha && (
-        <div className="bg-sunken rounded-md px-3 py-2 text-xs">
-          <span className="font-medium">A salvar:</span> {mudancas.slice(0, 4).join('; ')}
-          {mudancas.length > 4 ? `; e mais ${mudancas.length - 4}` : ''}
-        </div>
-      )}
-    </GavetaFormulario>
+/** Uma linha da ficha: o nome do campo à esquerda e o valor, editável no lugar, à direita. */
+function Propriedade({ rotulo, className, children }: { rotulo: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    // O rótulo fica do tamanho dele (até 70%) e o valor quebra; nenhum dos dois encolhe abaixo da sua maior palavra.
+    <div className={cn('grid min-w-0 grid-cols-[fit-content(70%)_minmax(5.5rem,1fr)] items-baseline gap-4 py-2 text-sm', className)}>
+      <dt className="text-muted-foreground text-pretty [overflow-wrap:normal]">{rotulo}</dt>
+      <dd className="min-w-0 text-right break-words">{children}</dd>
+    </div>
+  )
+}
+
+/** Incluir contato é criar coisa nova: aí, sim, um formulário, no fim da lista. O resto se ajusta depois, no lugar. */
+function ContatoNovo({ nomes, onIncluir, onCancelar }: { nomes: string[]; onIncluir: (c: ContatoCliente) => void; onCancelar: () => void }) {
+  const [nome, setNome] = useState('')
+  const [papel, setPapel] = useState<ContatoCliente['papel']>('financeiro')
+  const [whatsapp, setWhatsapp] = useState('')
+  const [email, setEmail] = useState('')
+  const [tentou, setTentou] = useState(false)
+  const erroNome = !nome.trim() ? 'Informe o nome.' : nomes.includes(nome.trim()) ? 'Já há um contato com este nome.' : undefined
+  const erroZap = telefoneValido(whatsapp) ? (!whatsapp && !email ? 'Informe o WhatsApp ou o e-mail.' : undefined) : 'Telefone com DDD: (11) 98200-3301.'
+  const erroEmail = emailValido(email) ? undefined : 'E-mail inválido.'
+  return (
+    <form
+      aria-label="Contato novo"
+      className="bg-sunken flex flex-col gap-3 rounded-md p-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setTentou(true)
+        if (erroNome || erroZap || erroEmail) return
+        onIncluir({ nome: nome.trim(), papel, whatsapp: whatsapp.trim() || undefined, email: email.trim() || undefined, assuntos: [] })
+      }}
+    >
+      <span className="text-sm font-medium">Contato novo</span>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
+        <Campo rotulo="Nome" erro={tentou ? erroNome : undefined}>
+          {(id) => <CampoTexto id={id} valor={nome} onMudar={setNome} placeholder="Nome completo" />}
+        </Campo>
+        <Campo rotulo="Papel na empresa">{(id) => <CampoEscolha id={id} valor={papel} onMudar={setPapel} opcoes={papeis.map((x) => ({ valor: x, rotulo: x }))} />}</Campo>
+        <Campo rotulo="WhatsApp" erro={tentou ? erroZap : undefined}>
+          {(id) => <CampoTexto id={id} tipo="tel" valor={whatsapp} onMudar={setWhatsapp} placeholder="+55 11 98200-3301" />}
+        </Campo>
+        <Campo rotulo="E-mail" erro={tentou ? erroEmail : undefined}>
+          {(id) => <CampoTexto id={id} tipo="email" valor={email} onMudar={setEmail} placeholder="nome@empresa.com.br" />}
+        </Campo>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" size="sm" variant="ghost" className="rounded-full" onClick={onCancelar}>
+          Cancelar
+        </Button>
+        <Button type="submit" size="sm" className="rounded-full">
+          Incluir contato
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -346,13 +467,12 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
   const aceitas = loja.estado.bpoAlcadas[clienteId]
   const vigente = aceitas ? { ...empresa?.alcadas, ...aceitas } : empresa?.alcadas
   const proposta = loja.estado.bpoAlcadaProposta[clienteId]
-  const [f1, setF1] = useState(String(proposta?.faixa1 ?? vigente?.faixa1 ?? 2000))
-  const [f2, setF2] = useState(String(proposta?.faixa2 ?? vigente?.faixa2 ?? 20000))
+  const [f1, setF1] = useState<number | null>(proposta?.faixa1 ?? vigente?.faixa1 ?? 2000)
+  const [f2, setF2] = useState<number | null>(proposta?.faixa2 ?? vigente?.faixa2 ?? 20000)
   const [janela, setJanela] = useState(proposta?.janela ?? vigente?.janela ?? 'seg a sex, 9h às 17h')
-  const [pessoas, setPessoas] = useState<Record<string, string>>(() => Object.fromEntries(contatos.map((c) => [c.nome, String(proposta?.pessoas[c.nome] ?? c.alcadaPagamento ?? 0)])))
-  const n1 = Number(f1)
-  const n2 = Number(f2)
-  const erro = !(n1 > 0) || !(n2 > 0) ? 'Informe as duas faixas.' : n1 >= n2 ? 'A faixa 1 precisa ser menor que a 2.' : undefined
+  const [pessoas, setPessoas] = useState<Record<string, number | null>>(() => Object.fromEntries(contatos.map((c) => [c.nome, proposta?.pessoas[c.nome] ?? c.alcadaPagamento ?? 0])))
+  const semAlcada = contatos.filter((c) => (pessoas[c.nome] ?? null) === null)
+  const erro = !f1 || !f2 ? 'Informe as duas faixas.' : f1 >= f2 ? 'A faixa 1 precisa ser menor que a 2.' : undefined
   const aprovador = contatos.find((c) => papelNoServico(c, 'bpo_financeiro') === 'aprovador') ?? contatos.find((c) => c.papel.startsWith('sóci') || c.papel === 'titular')
   return (
     <div className="flex flex-col gap-2 border-t pt-4">
@@ -372,19 +492,17 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
         <>
           <div className="grid gap-2 sm:grid-cols-2">
             <Campo rotulo="Faixa 1 (até)" erro={erro}>
-              {(id) => <CampoTexto id={id} tipo="number" min={0} valor={f1} onMudar={setF1} />}
+              {(id) => <CampoNumero id={id} tipo="dinheiro" nome="Faixa 1" valor={f1} onMudar={setF1} />}
             </Campo>
-            <Campo rotulo="Faixa 2 (até)">{(id) => <CampoTexto id={id} tipo="number" min={0} valor={f2} onMudar={setF2} />}</Campo>
+            <Campo rotulo="Faixa 2 (até)">{(id) => <CampoNumero id={id} tipo="dinheiro" nome="Faixa 2" valor={f2} onMudar={setF2} />}</Campo>
           </div>
           <Campo rotulo="Janela de pagamento">{(id) => <CampoTexto id={id} valor={janela} onMudar={setJanela} />}</Campo>
           <div className="flex flex-col gap-1.5">
             <span className="text-muted-foreground text-xs">Até quanto cada pessoa aprova (0 = não aprova)</span>
-            {contatos.map((c) => (
-              <div key={c.nome} className="flex items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">{c.nome}</span>
-                <div className="w-32 shrink-0">
-                  <CampoTexto tipo="number" min={0} aria-label={`Alçada de ${c.nome}`} valor={pessoas[c.nome] ?? '0'} onMudar={(v) => setPessoas({ ...pessoas, [c.nome]: v })} />
-                </div>
+            {contatos.map((c, i) => (
+              <div key={`${i}-${c.nome}`} className="grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 text-sm">
+                <TextoLinha>{c.nome}</TextoLinha>
+                <CampoNumero solto tipo="dinheiro" aria-label={`Alçada de ${c.nome}`} nome="Alçada" valor={pessoas[c.nome] ?? null} onMudar={(v) => setPessoas((p) => ({ ...p, [c.nome]: v }))} />
               </div>
             ))}
           </div>
@@ -393,10 +511,11 @@ function AlcadaProposta({ clienteId, contatos, edita }: { clienteId: string; con
               type="button"
               size="sm"
               className="rounded-full"
-              disabled={!!erro}
+              disabled={!!erro || !!semAlcada.length}
               onClick={() => {
-                loja.proporAlcada(clienteId, { faixa1: n1, faixa2: n2, janela, pessoas: Object.fromEntries(Object.entries(pessoas).map(([k, v]) => [k, Number(v) || 0])), por: usuario.nome })
-                registrar(`${usuario.nome} propôs alçada de pagamento (até ${brl(n1)} · até ${brl(n2)} · ${janela}); vale depois do aceite no app`, 'ficha.atualizar', { cliente_id: clienteId })
+                if (!f1 || !f2) return
+                loja.proporAlcada(clienteId, { faixa1: f1, faixa2: f2, janela, pessoas: Object.fromEntries(Object.entries(pessoas).map(([k, v]) => [k, v ?? 0])), por: usuario.nome })
+                registrar(`${usuario.nome} propôs alçada de pagamento (até ${brl(f1)} · até ${brl(f2)} · ${janela}); vale depois do aceite no app`, 'ficha.atualizar', { cliente_id: clienteId })
                 loja.toast(`Proposta enviada ao app. Vale quando ${aprovador?.nome ?? 'o sócio aprovador'} aceitar.`)
               }}
             >
@@ -454,15 +573,16 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
   return (
     <section className="flex flex-col gap-4" aria-label="Resumo da relação">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          { r: 'conversas abertas', v: conversas.filter((c) => c.status !== 'resolvida').length },
-          { r: 'tarefas abertas', v: tarefas.length },
-          { r: 'faturas em aberto', v: emAberto.length, alerta: emAberto.some((f) => f.situacao === 'vencida') },
-          { r: 'pacotes', v: pacotes.length },
-        ].map((x) => (
-          <div key={x.r} className="bg-sunken flex flex-col rounded-md px-3 py-2">
-            <span className={cn('font-heading text-2xl font-light tabular-nums', x.alerta && 'text-destructive-text')}>{x.v}</span>
-            <span className="text-muted-foreground text-xs">{x.r}</span>
+        {(
+          [
+            { r: ['conversa aberta', 'conversas abertas'], v: conversas.filter((c) => c.status !== 'resolvida').length },
+            { r: ['tarefa aberta', 'tarefas abertas'], v: tarefas.length },
+            { r: ['fatura em aberto', 'faturas em aberto'], v: emAberto.length, alerta: emAberto.some((f) => f.situacao === 'vencida') },
+            { r: ['pacote', 'pacotes'], v: pacotes.length },
+          ] as { r: Par; v: number; alerta?: boolean }[]
+        ).map((x) => (
+          <div key={x.r[1]} className="bg-sunken rounded-md px-3 py-2">
+            <Contagem valor={x.v} legenda={x.r} className={x.alerta ? 'text-destructive-text' : undefined} />
           </div>
         ))}
       </div>
@@ -474,7 +594,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
             <li key={s} className="flex items-center gap-2 py-1.5 text-sm">
               <span className="min-w-0 flex-1">{rotuloSetorCurto[s] ?? s}</span>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {x.abertas} {x.abertas === 1 ? 'aberta' : 'abertas'} · {x.total} no total
+                {plural(x.abertas, 'aberta', 'abertas')} · {x.total} no total
               </span>
               {vejo(s) ? (
                 <Button type="button" size="sm" variant="ghost" className="h-7 rounded-full px-2" aria-label={`Abrir conversa do ${rotuloSetorCurto[s]}`} onClick={() => nav.irPara({ modulo: 'crm', aba: 'conversas', conversa: x.primeira })}>
@@ -494,7 +614,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
           {minhas.slice(0, 6).map((t) => (
             <li key={t.id}>
               <button type="button" onClick={() => fluxos.abrirTarefa(t.id)} className="hover:bg-sunken flex w-full cursor-pointer items-center gap-2 rounded-sm py-1.5 text-left text-sm">
-                <span className="min-w-0 flex-1 truncate">{t.titulo}</span>
+                <TextoLinha className="flex-1">{t.titulo}</TextoLinha>
                 <span className="text-muted-foreground shrink-0 text-xs">
                   {rotuloSetorCurto[t.setor] ?? t.setor} · {t.prazo}
                 </span>
@@ -530,7 +650,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
                       {f.competencia} · {brl(f.valor)}
                     </span>
                     <span className={cn('rounded-full px-2 py-0.5 text-xs', f.situacao === 'vencida' ? 'bg-destructive/12 text-foreground' : 'bg-sunken text-muted-foreground')}>
-                      {f.situacao === 'vencida' ? `vencida há ${f.diasAtraso ?? 0} d` : f.situacao === 'em_acordo' ? 'em acordo' : `vence ${f.vencimento}`}
+                      {f.situacao === 'vencida' ? `vencida há ${comMilhar(f.diasAtraso ?? 0)} d` : f.situacao === 'em_acordo' ? 'em acordo' : `vence ${f.vencimento}`}
                     </span>
                   </li>
                 ))}
@@ -538,7 +658,7 @@ function ResumoRelacao({ clienteId, nome, pacotes }: { clienteId: string; nome: 
             )}
           </>
         ) : (
-          <p className="text-muted-foreground text-sm">{emAberto.length ? `${emAberto.length} ${emAberto.length === 1 ? 'fatura em aberto' : 'faturas em aberto'}; valores no Financeiro.` : 'Sem honorário em aberto.'}</p>
+          <p className="text-muted-foreground text-sm">{emAberto.length ? `${plural(emAberto.length, 'fatura em aberto', 'faturas em aberto')}; valores no Financeiro.` : 'Sem honorário em aberto.'}</p>
         )}
       </div>
     </section>
