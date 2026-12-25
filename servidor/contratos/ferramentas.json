@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "202845c34fc2b78a",
+  "catalogo_hash": "74728aa18e2671f9",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -14721,7 +14721,7 @@
     {
       "name": "timesheet_confirmar",
       "nome": "timesheet.confirmar",
-      "description": "Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id` e `atividade_id`): se mudou, a resposta é recusada. Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).",
+      "description": "Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id`, `atividade_id`, `tarefa_id`, `rotulo` e `setor_id`): se mudou, a resposta é recusada. Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -14762,9 +14762,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120,
-                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    "maxLength": 1000
                   },
                   {
                     "type": "null"
@@ -14775,7 +14773,40 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tarefa_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rotulo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "setor_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
                   },
                   {
                     "type": "null"
@@ -14965,9 +14996,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 120,
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                      "maxLength": 1000
                     },
                     {
                       "type": "null"
@@ -14978,7 +15007,40 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
+                      "maxLength": 1000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tarefa_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rotulo": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "setor_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 1000
                     },
                     {
                       "type": "null"
@@ -15029,7 +15091,7 @@
     {
       "name": "timesheet_contestar",
       "nome": "timesheet.contestar",
-      "description": "Contesta uma sessão própria; quem decide é o Gestor. Mande `periodo` com o que você leu na sessão (início, fim, `cliente_id` e `atividade_id`).",
+      "description": "Contesta uma sessão própria; quem decide é o Gestor. Mande `periodo` com o que você leu na sessão (início, fim, `cliente_id`, `atividade_id`, `tarefa_id`, `rotulo` e `setor_id`).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -15064,9 +15126,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120,
-                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    "maxLength": 1000
                   },
                   {
                     "type": "null"
@@ -15077,7 +15137,40 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tarefa_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rotulo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "setor_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
                   },
                   {
                     "type": "null"
@@ -15349,7 +15442,7 @@
     {
       "name": "timesheet_descartar",
       "nome": "timesheet.descartar",
-      "description": "Marca como \"não era trabalho\" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar. Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id` e `atividade_id`).",
+      "description": "Marca como \"não era trabalho\" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar. Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id`, `atividade_id`, `tarefa_id`, `rotulo` e `setor_id`).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -15390,9 +15483,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120,
-                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.-]*$"
+                    "maxLength": 1000
                   },
                   {
                     "type": "null"
@@ -15403,7 +15494,40 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^([A-Z]{2,4}-\\d{3}|INT-[A-Z]{3,20})$"
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tarefa_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rotulo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "setor_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
                   },
                   {
                     "type": "null"
@@ -16494,7 +16618,7 @@
     {
       "name": "timesheet_revisar_anomalia",
       "nome": "timesheet.revisar_anomalia",
-      "description": "Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo`; a pessoa é avisada e pode contestar).",
+      "description": "Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo` e `periodo`, a sessão como você a leu; a pessoa é avisada e pode contestar).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -16517,6 +16641,88 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300
+          },
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "fim": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cliente_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "atividade_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tarefa_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rotulo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "setor_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "inicio",
+              "fim"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

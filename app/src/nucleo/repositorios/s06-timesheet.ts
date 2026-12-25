@@ -164,6 +164,8 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
     if (s.ator_tipo !== 'pessoa') throw new ErroRegra('Sessão de integrante não se contesta: revise o cartão do integrante.')
     if (s.contestacao?.status === 'pendente') throw new ErroRegra('Esta sessão já está contestada e aguarda o Gestor.')
     if (s.substituida_por) throw new ErroRegra('Esta sessão já foi substituída.')
+    // Sobre o cronômetro rodando não há horário: o Gestor aceitaria zero minutos.
+    exigirCronometroParado(s)
     exigirSessaoLida(s, op.periodo)
     const contestacao: ContestacaoSessao = { ...c, por: idDoAtor(ctx.ator) ?? '', em: agora(), status: 'pendente', confianca_antes: s.confianca }
     return this.atualizar(id, { contestacao, confianca: 'contestada' }, { ...op, ctx, ferramenta: 'timesheet.contestar', texto: `${nomeDoAtor(ctx.ator)} contestou a sessão ${hm(s.inicio)}–${hm(s.fim)} · ${s.rotulo}: ${rotMotivo[c.motivo]}` })
@@ -195,10 +197,12 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
   }
 
   /** Revisar sessão anômala (05, 11.3): corrigir (abre a correção na tela), descartar ou manter. */
-  revisarAnomalia(id: Id, revisao: 'descartada' | 'mantida' | 'corrigida', op: OpcoesEscrita = {}) {
+  revisarAnomalia(id: Id, revisao: 'descartada' | 'mantida' | 'corrigida', op: OpcoesEscrita & { periodo?: PeriodoLido } = {}) {
     const s = this.exigir(id)
     if (!s.anomalia) throw new ErroRegra('Esta sessão não tem anomalia.')
     if (revisao === 'corrigida') exigirCorrigivel(s)
+    // Descartar tira tempo: vale para o que quem decidiu viu.
+    if (revisao === 'descartada') exigirSessaoLida(s, op.periodo)
     const ctx = op.ctx ?? contextoAtual()
     const anomalia = { ...s.anomalia, revisada_em: agora(), revisao }
     if (revisao === 'descartada') fecharPerguntas(id, DESCARTADA)
@@ -370,17 +374,23 @@ export function exigirCorrigivel(s: SessaoTrabalho) {
 }
 
 /**
- * O que a pessoa leu, e é o que a resposta dela leva: de um item, o período; de uma sessão, o
- * período, o cliente e a atividade.
+ * O que se lê de uma sessão além do horário. Se qualquer um muda, por edição ou por derivação, a
+ * resposta dada sobre a leitura antiga não vale. (Descrição e faturável seguem na sessão que nasce.)
  */
-export interface PeriodoLido {
+const CAMPOS_LIDOS = { cliente_id: 'cliente', atividade_id: 'atividade', tarefa_id: 'tarefa', rotulo: 'rótulo', setor_id: 'setor' } as const
+type CampoLido = keyof typeof CAMPOS_LIDOS
+type LidosDaSessao = Partial<Record<CampoLido, string | null>>
+const nomesDosCampos = Object.keys(CAMPOS_LIDOS) as CampoLido[]
+const camposDe = (s: LidosDaSessao): LidosDaSessao => Object.fromEntries(nomesDosCampos.map((c) => [c, s[c] ?? null]))
+const mudaram = (s: LidosDaSessao, lido: LidosDaSessao) => nomesDosCampos.filter((c) => (s[c] ?? null) !== (lido[c] ?? null)).map((c) => CAMPOS_LIDOS[c])
+
+/** O que a pessoa leu, e é o que a resposta dela leva: de um item, o período; de uma sessão, também o resto. */
+export interface PeriodoLido extends LidosDaSessao {
   inicio: string
   fim: string | null
-  cliente_id?: Id | null
-  atividade_id?: string | null
 }
 export const periodoDe = (i: Pick<ItemConfirmacao, 'inicio' | 'fim'>): PeriodoLido => ({ inicio: i.inicio, fim: i.fim ?? null })
-export const periodoDaSessao = (s: Pick<SessaoTrabalho, 'inicio' | 'fim' | 'cliente_id' | 'atividade_id'>): PeriodoLido => ({ inicio: s.inicio, fim: s.fim, cliente_id: s.cliente_id ?? null, atividade_id: s.atividade_id ?? null })
+export const periodoDaSessao = (s: Pick<SessaoTrabalho, 'inicio' | 'fim' | CampoLido>): PeriodoLido => ({ inicio: s.inicio, fim: s.fim, ...camposDe(s) })
 
 const mesmoInstante = (a: string | null, b: string | null) => (a && b ? Date.parse(a) === Date.parse(b) : !a && !b)
 
@@ -396,22 +406,27 @@ export function sessaoAndou(s: Pick<SessaoTrabalho, 'inicio' | 'fim' | 'origem' 
   return !lido.fim || !mesmoInstante(s.inicio, lido.inicio) || Math.abs(Date.parse(s.fim) - Date.parse(lido.fim)) > folga
 }
 
-/** Quem responde pela própria sessão diz o que leu nela: o horário, o cliente e a atividade. */
+/** Quem responde pela própria sessão, ou tira tempo dela, diz o que leu: a decisão vale para isso. */
 export function exigirSessaoLida(s: SessaoTrabalho, lido: PeriodoLido | undefined) {
-  if (!lido || lido.cliente_id === undefined || lido.atividade_id === undefined) throw new ErroRegra('Diga a sessão como você a leu (início, fim, cliente e atividade): a resposta vale para o que foi lido.')
+  if (!lido || nomesDosCampos.some((c) => lido[c] === undefined)) throw new ErroRegra('Diga a sessão como você a leu (início, fim, cliente, atividade, tarefa, rótulo e setor): a resposta vale para o que foi lido.')
   if (sessaoAndou(s, lido)) throw new ErroRegra('O horário da sessão mudou: veja a sessão de novo.')
-  if (lido.cliente_id !== (s.cliente_id ?? null) || lido.atividade_id !== (s.atividade_id ?? null)) throw new ErroRegra('O cliente ou a atividade da sessão mudou: veja a sessão de novo.')
+  const mudou = mudaram(s, lido)
+  if (mudou.length) throw new ErroRegra(`A sessão mudou (${mudou.join(', ')}): veja a sessão de novo.`)
 }
 
+/** O resultado de um item que saiu sem resposta, e sem ter vencido: não conta como prazo. */
+export const LANCAMENTO_EDITADO = 'o lançamento foi editado'
+export const saiuSemResposta = (resultado: unknown) => resultado === 'recalculado' || resultado === LANCAMENTO_EDITADO
+
 /**
- * A edição que troca o cliente, a atividade ou a tarefa de um lançamento aposenta a pergunta aberta
- * sobre ele: respondida depois, ela desfaria a troca. Quando o horário também muda, fica com a regra
- * do horário (a resposta é recusada e a derivação volta a perguntar o trecho que sobrou).
+ * A edição que troca o que se lê de um lançamento aposenta a pergunta aberta sobre ele: respondida
+ * depois, ela desfaria a troca. Quando o horário também muda, fica com a regra do horário (a resposta
+ * é recusada e a derivação volta a perguntar o trecho que sobrou).
  */
-export function aposentarPerguntasDaEdicao(s: SessaoTrabalho, patch: Partial<Pick<SessaoTrabalho, 'cliente_id' | 'atividade_id' | 'tarefa_id' | 'inicio' | 'fim'>>) {
-  const trocou = (['cliente_id', 'atividade_id', 'tarefa_id'] as const).some((c) => patch[c] !== undefined && (patch[c] ?? null) !== (s[c] ?? null))
+export function aposentarPerguntasDaEdicao(s: SessaoTrabalho, patch: Partial<Pick<SessaoTrabalho, CampoLido | 'inicio' | 'fim'>>) {
+  const trocou = nomesDosCampos.some((c) => patch[c] !== undefined && (patch[c] ?? null) !== (s[c] ?? null))
   if (!trocou || !mesmoInstante(patch.inicio ?? s.inicio, s.inicio) || !mesmoInstante(patch.fim ?? s.fim, s.fim)) return
-  fecharPerguntas(s.id, { situacao: 'expirado', resultado: 'recalculado', sessao_id: null })
+  fecharPerguntas(s.id, { situacao: 'expirado', resultado: LANCAMENTO_EDITADO, sessao_id: null })
 }
 
 /**
@@ -424,8 +439,12 @@ export function exigirPeriodoLido(i: ItemConfirmacao, lido: PeriodoLido | undefi
   if (!mesmoInstante(lido.inicio, i.inicio) || !mesmoInstante(lido.fim, i.fim ?? null)) throw new ErroRegra('O período mudou: veja a pergunta de novo.')
   if (!i.sessao_ref_id || !i.fim) return
   const ref = bancoAtual().obter('sessao_trabalho', i.sessao_ref_id)
-  if (ref && !ref.substituida_por && sessaoAndou(ref, { inicio: i.inicio, fim: i.fim }))
-    throw new ErroRegra('O período mudou: veja a pergunta de novo. A sessão dela mudou de horário: responda na própria sessão.')
+  if (!ref || ref.substituida_por) return
+  if (sessaoAndou(ref, { inicio: i.inicio, fim: i.fim })) throw new ErroRegra('O período mudou: veja a pergunta de novo. A sessão dela mudou de horário: responda na própria sessão.')
+  // Confirmar pela sugestão grava o que se guardou quando a pergunta nasceu: não basta a tela estar em dia.
+  const perguntada = i.extras?.sessao_perguntada as LidosDaSessao | undefined
+  const mudou = perguntada ? mudaram(ref, perguntada) : []
+  if (mudou.length) throw new ErroRegra(`A sessão desta pergunta mudou (${mudou.join(', ')}): responda na própria sessão.`)
 }
 
 /** Há pergunta aberta da mesma pessoa sobre algum minuto deste item. */
@@ -441,6 +460,7 @@ function temPerguntaNova(i: ItemConfirmacao) {
 export function exigirItemAberto(i: ItemConfirmacao) {
   if (i.situacao === 'pendente' || i.situacao === 'marcado') return
   // "7 dias" só quando foi o prazo: o que a derivação trocou por outra pergunta diz isso.
+  if (i.situacao === 'expirado' && i.resultado === LANCAMENTO_EDITADO) throw new ErroRegra('O lançamento foi editado: esta pergunta saiu da lista.')
   const porPrazo = i.resultado !== 'recalculado' && Date.parse(i.expira_em) <= Date.parse(agora())
   const valeu: Partial<Record<ItemConfirmacao['situacao'], string>> = {
     expirado: porPrazo ? 'Este item venceu: passaram os 7 dias.' : `O período foi recalculado: ${temPerguntaNova(i) ? 'veja a pergunta nova' : 'esta pergunta saiu da lista'}.`,
@@ -451,6 +471,12 @@ export function exigirItemAberto(i: ItemConfirmacao) {
 }
 
 export class RepositorioItensConfirmacao extends Repositorio<'item_confirmacao'> {
+  /** A pergunta sobre uma sessão guarda como ela estava: é com isso que a resposta se compara. */
+  override criar(dados: Parameters<Repositorio<'item_confirmacao'>['criar']>[0], op: OpcoesEscrita = {}): ItemConfirmacao {
+    const s = dados.sessao_ref_id ? bancoAtual().obter('sessao_trabalho', dados.sessao_ref_id) : undefined
+    return super.criar(s ? { ...dados, extras: { ...dados.extras, sessao_perguntada: camposDe(s) } } : dados, op)
+  }
+
   /** Marcar para o lote é clique de tela: sem evento. */
   marcar(id: Id, marcado: boolean) {
     const i = this.obter(id)

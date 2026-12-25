@@ -409,7 +409,7 @@ describe('o ajuste do Gestor depois da recusa', () => {
 
   it('o descarte contestado e recusado ainda pode ser revisto', async () => {
     await sessao('ss-h-descarte', { confianca: 'automatica', derivacao: 'eventos', setor_id: 'contabil', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(24, '01:00'), fim: h(24, '02:00') })
-    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-descarte', revisao: 'descartada', motivo: 'ficou aberta' }))
+    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { ...(await daSessao('ss-h-descarte')), revisao: 'descartada', motivo: 'ficou aberta' }))
     ok(await ferramenta(app, marina, 'timesheet.contestar', { ...(await daSessao('ss-h-descarte')), motivo: 'tempo', correcao: 'trabalhei' }))
     ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-descarte', aceita: false, motivo_recusa: 'não' }))
     ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-descarte', aceita: true }))
@@ -520,7 +520,7 @@ describe('cada corte volta só no trecho que cortou', () => {
     await sessao('ss-h-recusada-descartada', { confianca: 'automatica', derivacao: 'eventos', setor_id: 'contabil', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(38, '01:00'), fim: h(38, '03:00') })
     ok(await ferramenta(app, marina, 'timesheet.contestar', { ...(await daSessao('ss-h-recusada-descartada')), motivo: 'tempo', correcao: 'foi mais', correcao_dados: { fim: h(38, '05:00') } }))
     ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-recusada-descartada', aceita: false, motivo_recusa: 'não foi' }))
-    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-recusada-descartada', revisao: 'descartada', motivo: 'engano' }))
+    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { ...(await daSessao('ss-h-recusada-descartada')), revisao: 'descartada', motivo: 'engano' }))
     expect(await contando(38)).toBe(0)
     ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-recusada-descartada', aceita: true }))
     expect(await contando(38)).toBe(120)
@@ -845,7 +845,7 @@ describe('o cronômetro com trecho em disputa', () => {
 
   it('descartados os dois pedaços, a disputa que sai não faz o cronômetro renascer', () =>
     parado(async ({ pedacos, aceitar, contado }) => {
-      for (const p of pedacos) ok(await ferramenta(app, rafael, 'timesheet.descartar', { ...(await daSessao(p.id)) }))
+      for (const p of pedacos) ok(await ferramenta(app, rafael, 'timesheet.descartar', { ...(await daSessao(String(p.id))) }))
       expect(await contado()).toEqual([['c3', 60]])
       await aceitar()
       expect(await contado()).toEqual([])
@@ -1093,8 +1093,8 @@ describe('o pedaço que sai e volta, e o cronômetro que parou todo em disputa',
   it('descartado na revisão e devolvido pela contestação, o trecho em disputa volta também', () =>
     comUltimoPedaco(async (p) => {
       await banco()`update sessao_trabalho set setor_id = 'contabil', anomalia = ${banco().json({ tipo: 'sessao_longa', texto: 'longa' })} where escritorio_id = ${ESC} and id = ${p.id}`
-      ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: p.id, revisao: 'descartada', motivo: 'engano' }))
-      ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao(p.id)), motivo: 'tempo', correcao: 'foi trabalho' }))
+      ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { ...(await daSessao(String(p.id))), revisao: 'descartada', motivo: 'engano' }))
+      ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao(String(p.id))), motivo: 'tempo', correcao: 'foi trabalho' }))
       ok(await ferramenta(app, gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: p.id, aceita: true }))
     }))
 
@@ -1137,7 +1137,7 @@ describe('a anomalia na confirmação', () => {
 
   it('o descarte que a contestação desfez não passa para a confirmada', async () => {
     await sessao('ss-h-voltou', { setor_id: 'contabil', atividade_id: null, confianca: 'automatica', derivacao: 'eventos', anomalia: banco().json({ tipo: 'sessao_longa', texto: 'longa' }), inicio: h(34, '20:00'), fim: h(34, '21:00') })
-    ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { sessao_id: 'ss-h-voltou', revisao: 'descartada', motivo: 'engano' }))
+    ok(await ferramenta(app, adm, 'timesheet.revisar_anomalia', { ...(await daSessao('ss-h-voltou')), revisao: 'descartada', motivo: 'engano' }))
     ok(await ferramenta(app, marina, 'timesheet.contestar', { ...(await daSessao('ss-h-voltou')), motivo: 'tempo', correcao: 'foi trabalho' }))
     ok(await ferramenta(app, gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-h-voltou', aceita: true }))
     ok(await ferramenta(app, marina, 'timesheet.confirmar', { ...(await daSessao('ss-h-voltou')) }))

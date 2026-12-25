@@ -416,7 +416,7 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
         repos.itensConfirmacao.criar({ usuario_id: s.usuario_dono_id, setor_id: s.setor_id, dia: diaDe(s.inicio), inicio: s.inicio, fim: s.fim, tipo: 'sessao_longa', texto: `Confirma ${fmtH(duracaoMin(s))} em ${s.atividade_id ?? ''} ${s.rotulo}?`, pista: s.anomalia?.texto ?? 'sessão anômala', sugestao: { atividade_id: s.atividade_id, rotulo: s.rotulo, cliente_id: s.cliente_id, minutos: duracaoMin(s), tarefa_id: s.tarefa_id }, sessao_ref_id: s.id, situacao: 'pendente', expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86400000).toISOString() }, { ferramenta: 'timesheet.revisar_anomalia' })
         return revista
       }, { sucesso: `${ts.nomeUsuario(s.usuario_dono_id)} recebeu o pedido de correção em Confirmações` }) && onFechar()
-    executar(() => repos.sessoes.revisarAnomalia(s.id, r), { sucesso: r === 'descartada' ? 'Sessão descartada (fica guardada como substituída)' : 'Sessão mantida' }) && onFechar()
+    executar(() => repos.sessoes.revisarAnomalia(s.id, r, { periodo: periodoDaSessao(s) }), { sucesso: r === 'descartada' ? 'Sessão descartada (fica guardada como substituída)' : 'Sessão mantida' }) && onFechar()
   }
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Revisar sessão anômala" descricao={`${ts.nomeUsuario(s.usuario_dono_id)} · ${diaDe(s.inicio).split('-').reverse().join('/')} · ${hm(s.inicio)}–${hm(s.fim)} · ${s.atividade_id ?? ''} ${s.rotulo}`} acao="Revisar" onAcao={revisar}>

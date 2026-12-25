@@ -41,7 +41,10 @@ const Parte = z
   .strict()
 
 /** O período do item como foi lido: a resposta vale para ele, e é recusada se ele mudou. */
-const PeriodoLidoNaTela = z.object({ inicio: Instante, fim: Instante.nullable(), cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional() }).strict()
+// Da sessão vai também o que se lê dela além do horário. Os textos vão como foram lidos, sem aparar:
+// servem só para comparar.
+const Lido = z.string().max(1000).nullable().optional()
+const PeriodoLidoNaTela = z.object({ inicio: Instante, fim: Instante.nullable(), cliente_id: Lido, atividade_id: Lido, tarefa_id: Lido, rotulo: Lido, setor_id: Lido }).strict()
 
 const Alvo = { item_id: Id.optional(), sessao_id: Id.optional(), periodo: PeriodoLidoNaTela.optional() }
 
@@ -60,7 +63,7 @@ const RECUSA_DE_DOMINIO = 'Só o endereço do portal (sem protocolo nem caminho)
 const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM.')
 
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
-  escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id` e `atividade_id`): se mudou, a resposta é recusada. Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
+  escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id`, `atividade_id`, `tarefa_id`, `rotulo` e `setor_id`): se mudou, a resposta é recusada. Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50). Em `periodos`, por item, o início e o fim lidos: o que mudou fica de fora. `sobreposicao` vale para todos, como no confirmar.', z.object({ item_ids: z.array(Id).min(1).max(50), periodos: z.record(Id, PeriodoLidoNaTela), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'timesheet.nao_era_esta',
@@ -77,11 +80,11 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       .strict(),
   ),
   escrita('timesheet.marcar', 'marcar', 'Marca (ou desmarca) um item próprio para confirmar em lote.', z.object({ item_id: Id, marcado: z.boolean() }).strict()),
-  escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar. Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id` e `atividade_id`).', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
+  escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar. Mande `periodo` com o que você leu (do item, início e fim; da sessão, também `cliente_id`, `atividade_id`, `tarefa_id`, `rotulo` e `setor_id`).', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
   escrita(
     'timesheet.contestar',
     'contestar',
-    'Contesta uma sessão própria; quem decide é o Gestor. Mande `periodo` com o que você leu na sessão (início, fim, `cliente_id` e `atividade_id`).',
+    'Contesta uma sessão própria; quem decide é o Gestor. Mande `periodo` com o que você leu na sessão (início, fim, `cliente_id`, `atividade_id`, `tarefa_id`, `rotulo` e `setor_id`).',
     z
       .object({
         sessao_id: Id,
@@ -107,7 +110,7 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       .strict(),
   ),
   escrita('timesheet.atribuir_artefato', 'atribuir_artefato', 'Diz quem fez um trabalho sem dono; a pessoa confirma.', z.object({ item_id: Id, usuario_id: Id }).strict()),
-  escrita('timesheet.revisar_anomalia', 'revisar_anomalia', 'Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo`; a pessoa é avisada e pode contestar).', z.object({ sessao_id: Id, revisao: z.enum(['descartada', 'mantida', 'corrigida']), motivo: Texto(300).optional() }).strict()),
+  escrita('timesheet.revisar_anomalia', 'revisar_anomalia', 'Revisa uma sessão anômala de outra pessoa: mantida, corrigida ou descartada (descartar exige `motivo` e `periodo`, a sessão como você a leu; a pessoa é avisada e pode contestar).', z.object({ sessao_id: Id, revisao: z.enum(['descartada', 'mantida', 'corrigida']), motivo: Texto(300).optional(), periodo: PeriodoLidoNaTela.optional() }).strict()),
   escrita(
     'timesheet.lancar',
     'lancar',

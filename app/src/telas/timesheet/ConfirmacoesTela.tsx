@@ -9,7 +9,7 @@ import { diaDe, duracaoMin, fmtH, HOJE_TS, hm, rotuloDia, somarDias } from '@/da
 import { banco } from '@/nucleo/banco'
 import type { ItemConfirmacao } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
-import { periodoDe } from '@/nucleo/repositorios/s06-timesheet'
+import { LANCAMENTO_EDITADO, periodoDe, saiuSemResposta } from '@/nucleo/repositorios/s06-timesheet'
 import { cn } from '@/lib/utils'
 import { AtribuirArtefato, Corrigir } from './acoes'
 import { Caixa, CabecalhoTs, TimesheetVazio } from './comum'
@@ -34,7 +34,8 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const u = ts.usuario.id
   const de = somarDias(HOJE_TS, -6)
   const doCliente = (i: ItemConfirmacao) => !clienteId || i.sugestao?.cliente_id === clienteId || i.alternativa_cliente_id === clienteId
-  const meus = ts.itens.filter((i) => i.usuario_id === u && i.dia >= de && i.situacao !== 'expirado' && doCliente(i))
+  // O que saiu porque o lançamento foi editado continua à vista: podia ser um pedido do Gestor.
+  const meus = ts.itens.filter((i) => i.usuario_id === u && i.dia >= de && (i.situacao !== 'expirado' || i.resultado === LANCAMENTO_EDITADO) && doCliente(i))
   const dias = [...new Set(meus.map((i) => i.dia))].sort().reverse()
   // Os que mais valem o clique: duração primeiro (05, 5.3); o resto fica como sem classificação.
   const doDia = (dia: string) => {
@@ -62,7 +63,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const pessoas = ts.pessoasDoSetor(setores ?? ts.permissoes.gere)
   const pendPorPessoa = pessoas.map((p) => ({ nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
   // A equipe confirma em dia? (30 dias): pelos itens resolvidos.
-  const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao) && i.resultado !== 'recalculado')
+  const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao) && !saiuSemResposta(i.resultado))
   const quando = (i: ItemConfirmacao) => String(i.extras?.resolvido_em ?? i.atualizado_em)
   const noDia = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= i.dia).length
   const em2 = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= somarDias(i.dia, 2)).length
@@ -72,7 +73,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   // Item que vence com a aba aberta não some calado. O que já chegou vencido não estava na lista.
   const listados = dias.flatMap((d) => doDia(d).mostrar).filter((i) => i.situacao === 'pendente' || i.situacao === 'marcado')
   useEffect(() => {
-    const n = ts.itens.filter((i) => i.situacao === 'expirado' && i.resultado !== 'recalculado' && abertosNaTela.current.has(i.id)).length
+    const n = ts.itens.filter((i) => i.situacao === 'expirado' && !saiuSemResposta(i.resultado) && abertosNaTela.current.has(i.id)).length
     abertosNaTela.current = new Set(listados.map((i) => i.id))
     if (n) loja.toast(n === 1 ? '1 item venceu e saiu da lista: passaram os 7 dias' : `${n} itens venceram e saíram da lista: passaram os 7 dias`)
   })
@@ -112,7 +113,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                                 {i.tipo === 'nao_era_esta' && <Badge variant="outline">não era esta</Badge>}
                                 {i.tipo === 'foi_voce' && <Badge variant="outline">foi você?</Badge>}
                               </div>
-                              <div className="text-muted-foreground text-xs">{fechado ? (i.situacao === 'confirmado' ? `confirmado: ${i.resultado}` : 'descartado: não era trabalho') : `pista: ${i.pista}`}</div>
+                              <div className="text-muted-foreground text-xs">{fechado ? (i.situacao === 'confirmado' ? `confirmado: ${i.resultado}` : i.situacao === 'expirado' ? `saiu sem resposta: ${i.resultado}` : 'descartado: não era trabalho') : `pista: ${i.pista}`}</div>
                             </div>
                           </div>
                           {!fechado && (

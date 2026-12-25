@@ -107,7 +107,7 @@ const op = (exemplo: unknown[], traduzir: OperacaoDoModulo['traduzir'], mais: Pi
 const DE = '2026-12-10T09:00:00-03:00'
 const ATE = '2026-12-10T10:00:00-03:00'
 const LIDO = { inicio: DE, fim: ATE }
-const LIDA = { ...LIDO, cliente_id: 'c3', atividade_id: 'FIS-010' }
+const LIDA = { ...LIDO, cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo: 'DCTFWeb', setor_id: 'fiscal' }
 const TEMPO = { cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', setor_id: 'fiscal', inicio: DE, fim: ATE }
 
 function custoHora(d: Dados): Traducao[] {
@@ -165,7 +165,7 @@ export const timesheet: TraducaoDoModulo = {
   'sessoes.revisarAnomalia': op(['ss-1', 'mantida'], (a, obter) => {
     // Descartar o tempo de outra pessoa exige o motivo, e ela o lê: é a própria anomalia.
     const anomalia = objeto(linha(obter, 'sessao_trabalho', a[0])?.anomalia)
-    return chamada('timesheet.revisar_anomalia', { sessao_id: String(a[0]), revisao: a[1], ...(a[1] === 'descartada' ? { motivo: `revisão de sessão anômala: ${String(anomalia.texto ?? 'sem detalhe')}`.slice(0, 300) } : {}) })
+    return chamada('timesheet.revisar_anomalia', { sessao_id: String(a[0]), revisao: a[1], ...escolher(objeto(a[2]), 'periodo'), ...(a[1] === 'descartada' ? { motivo: `revisão de sessão anômala: ${String(anomalia.texto ?? 'sem detalhe')}`.slice(0, 300) } : {}) })
   }),
   // Intervalo sem sessão, classificado pela pessoa: é hora declarada, um lançamento. Outra origem
   // nenhuma tela cria por aqui (só o laboratório da extensão, na demonstração): `null`.

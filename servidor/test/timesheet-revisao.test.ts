@@ -130,7 +130,7 @@ describe('a revisão de anomalia de outra pessoa', () => {
     await sessao('ss-r-do-gestor', { usuario_dono_id: 'u2', ator_id: 'u2', setor_id: 'contabil', cliente_id: 'c1', confianca: 'automatica', anomalia, inicio: h('10', '01:00'), fim: h('10', '02:00') })
     await recusa(gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-r-do-gestor', revisao: 'mantida' }, 'própria anomalia')
     await recusa(gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-r-anomala', revisao: 'descartada' }, 'motivo')
-    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-r-anomala', revisao: 'descartada', motivo: 'ficou aberta no almoço' }))
+    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { ...(await daSessao('ss-r-anomala')), revisao: 'descartada', motivo: 'ficou aberta no almoço' }))
     const avisos = await banco()`select corpo from notificacao where escritorio_id = ${ESC} and 'u7' = any(destinatario_ids) and titulo like 'Uma sessão sua%'`
     expect(avisos.map((a) => a.corpo)).toEqual([expect.stringContaining('ficou aberta no almoço')])
 

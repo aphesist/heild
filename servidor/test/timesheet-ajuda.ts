@@ -58,8 +58,9 @@ export async function periodoDoItem(id: string) {
   return i ? { inicio: new Date(i.inicio as string).toISOString(), fim: i.fim ? new Date(i.fim as string).toISOString() : null } : { inicio: new Date(0).toISOString(), fim: null }
 }
 export async function periodoDaSessao(id: string) {
-  const [s] = await banco()`select inicio, fim, cliente_id, atividade_id from sessao_trabalho where id = ${id}`
-  const lido = (inicio: unknown, fim: unknown) => ({ inicio: new Date(inicio as string).toISOString(), fim: new Date(fim as string).toISOString(), cliente_id: (s?.cliente_id ?? null) as string | null, atividade_id: (s?.atividade_id ?? null) as string | null })
+  const [s] = await banco()`select inicio, fim, cliente_id, atividade_id, tarefa_id, rotulo, setor_id from sessao_trabalho where id = ${id}`
+  const campo = (c: string) => (s?.[c] ?? null) as string | null
+  const lido = (inicio: unknown, fim: unknown) => ({ inicio: new Date(inicio as string).toISOString(), fim: new Date(fim as string).toISOString(), cliente_id: campo('cliente_id'), atividade_id: campo('atividade_id'), tarefa_id: campo('tarefa_id'), rotulo: campo('rotulo'), setor_id: campo('setor_id') })
   return s ? lido(s.inicio, s.fim) : lido(0, 0)
 }
 /** A entrada de quem responde pela própria sessão, com o que acabou de ler nela. */

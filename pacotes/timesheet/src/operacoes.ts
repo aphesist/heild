@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
   exigirCorrigivel,
   exigirItemAberto,
-  exigirPeriodoLido, exigirSessaoLida, exigirCronometroParado, aposentarPerguntasDaEdicao,
+  exigirPeriodoLido, exigirSessaoLida, exigirCronometroParado, aposentarPerguntasDaEdicao, saiuSemResposta,
   type PeriodoLido,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
@@ -654,7 +654,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       if (sug?.cliente_id && !x.clientes.has(sug.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${sug.cliente_id}.`)
       if (sug?.tarefa_id && !x.tarefas.has(sug.tarefa_id)) throw new ErroRegra(`Não encontrei a tarefa ${sug.tarefa_id}.`)
       // O que o recálculo retirou não é o mesmo pedido: pode ser dito de novo.
-      const repetido = repos.itensConfirmacao.listar((i) => i.resultado !== 'recalculado' && (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
+      const repetido = repos.itensConfirmacao.listar((i) => !saiuSemResposta(i.resultado) && (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
       if (repetido) return repetido
       // Sobre sessão já decidida (descartada, substituída, contestação recusada) o item nunca se resolveria.
       if (s) exigirDecidivel(s.id)
@@ -806,7 +806,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where sessao_ref_id = ${a.sessao_id}`) as unknown as Registro[])
       preparado.set(a, await escritorioDoTimesheet(p.tx))
     },
-    executar: (a: { sessao_id: string; revisao: 'descartada' | 'mantida' | 'corrigida'; motivo?: string }) => {
+    executar: (a: { sessao_id: string; revisao: 'descartada' | 'mantida' | 'corrigida'; motivo?: string; periodo?: PeriodoLido }) => {
       const e = preparado.get(a) as Escritorio_
       const s = exigirViva(a.sessao_id)
       const eu = pessoaDoCtx(contextoAtual())
@@ -814,7 +814,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const motivo = a.motivo?.trim() ?? ''
       if (a.revisao === 'corrigida') exigirCorrigivel(s)
       if (a.revisao === 'descartada' && s.ator_tipo === 'pessoa' && !motivo) throw new ErroRegra('Descartar o tempo de outra pessoa exige o motivo.')
-      const r = devolvendo(e, () => repos.sessoes.revisarAnomalia(a.sessao_id, a.revisao))
+      const r = devolvendo(e, () => repos.sessoes.revisarAnomalia(a.sessao_id, a.revisao, { periodo: a.periodo }))
       if (a.revisao !== 'descartada' && r.anomalia) {
         // Quanto o dia tinha quando foi revisto: só o que passar disso pede revisão de novo.
         const dia = diaLocal(Date.parse(r.inicio), e.fuso)

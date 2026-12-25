@@ -20,8 +20,8 @@ const ausencia = (id: string, inicio: string, mais: Record<string, unknown> = {}
 
 /** O período que a tela mostra de um item de `item(id, n)` ou de uma sessão de `sessao(id, n)`. */
 const lido = (n: number) => ({ inicio: h(n, '09:00'), fim: h(n, '10:00') })
-/** O que ela mostra de uma sessão vai além do horário: o cliente e a atividade. */
-const lida = (n: number) => ({ ...lido(n), cliente_id: 'c3', atividade_id: 'FIS-010' })
+/** O que ela mostra de uma sessão vai além do horário. */
+const lida = (n: number) => ({ ...lido(n), cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo: 'DCTFWeb', setor_id: 'fiscal' })
 
 /** O formulário de lançamento como `lancamento.tsx` o monta. */
 const formulario = (n: number, de: string, ate: string, rotulo: string) => ({ cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo, setor_id: 'fiscal', inicio: h(n, de), fim: h(n, ate), descricao: '', faturavel: true })
