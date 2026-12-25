@@ -928,6 +928,17 @@ describe('decisão de cartão não vai depois', () => {
     expect(pedidos.filter((p) => JSON.stringify(p.corpo).includes('efeito-servico'))).toEqual([])
   })
 
+  it('o efeito de uma decisão não roda na sessão seguinte, seja qual for a promessa que o esperava', async () => {
+    const { comecarDecisao, efeitoDaDecisao, encerrarContinuacoes } = await import('../../app/src/nucleo/continuar')
+    const rodou: string[] = []
+    comecarDecisao({ chave: 'k' } as never)
+    const efeito = efeitoDaDecisao((qual: string) => void rodou.push(qual))
+    efeito('na sessão dela')
+    encerrarContinuacoes()
+    efeito('na seguinte')
+    expect(rodou).toEqual(['na sessão dela'])
+  })
+
   describe('a decisão valeu, e um efeito dela ainda espera um serviço', () => {
     const naFila = (casa: string) => Object.keys(local).find((k) => k.startsWith('heild:fila-api:') && local[k].includes(casa))
     const PARCELA = /A parcela da cobrança FAT-\S+ não foi criada\. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte/
