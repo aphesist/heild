@@ -488,7 +488,7 @@ Enquanto é `pendente`, `falhou` ou `a_confirmar`:
 | B7 | O aviso ao DP era calado em toda varredura | Só na primeira (`extras.primeira_varredura`) |
 | B8 | O líquido do holerite ia para `metadados.valor_centavos`, que os integrantes leem | Documento de pessoal não leva o valor, e perde o que tinha |
 
-A migração desta entrega se chama `20261224140000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. É a faixa que a coordenação reservou para esta entrega. Se outra entrar antes com número maior, ela muda de novo.
+A migração desta entrega se chama `20261225110000_e2_arquivos.sql`, para vir depois das que já entraram no `backend`. Além do nome, ela ganhou a função `leituras_esperando` e a permissão dela, que o relógio da leitura parada usa. Não foi aplicada em lugar nenhum. É a faixa que a coordenação reservou para esta entrega. Se outra entrar antes com número maior, ela muda de novo.
 
 **A3, caso a caso** (`e2-janela.test.ts` e `e2-indice.test.ts`):
 
@@ -740,7 +740,7 @@ O que os quadros dizem:
 ## 3. Como rodar
 
 ```bash
-npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261224140000_e2_arquivos.sql) e semente
+npm run preparar -w @heild/servidor        # Postgres local, migrações (com a 20261225110000_e2_arquivos.sql) e semente
 npm run objetos -w @heild/arquivos         # objetos locais (porta 8790)
 npm run cors -w @heild/arquivos            # mostra a regra de CORS; com -- --aplicar, grava no bucket
 HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes       # inclui o worker de arquivos
@@ -837,7 +837,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **O que mudou à mão:** `servidor/src/app.ts`, `b2.ts`, `package.json`, `tsconfig.json`, o `package.json` da raiz e `regras-leitura.ts`, com os dois lados mantidos. `package-lock.json` e contratos, gerados de novo.
   - **Testes:** `e2-acesso` passou a conhecer o gatilho do CRM em `documento`, que só recusa, e os cinco arquivos dele que escrevem na tabela. O catálogo passou de 300 ferramentas, e `traducao-modulos` chama todas no mesmo minuto: ali, e só ali, o limite por pessoa sobe.
 - **BE-E6 (entrada única, #91).** Oitava junção, sobre o `012d8f90`:
-  - **Migração:** a da E2 passou a `20261224140000_e2_arquivos.sql`.
+  - **Migração:** a da E2 passou a `20261225110000_e2_arquivos.sql`.
   - **Elo da transferência:** `conversa.escrever_no_app` segue `transferida_de`, que o banco calcula, e pela mesma regra de `seguirTransferencia`. `conversa_anterior_id` também liga conversas que não foram transferidas, e deixou de ser usado aqui.
   - **O que a ferramenta grava:** a mensagem, e a conversa quando nasce. Status, prévia, hora, não lidas e aviso são de `chegouPeloApp`; a conta de não lidas que a E2 fazia saiu.
   - **O item que a tela desenha (`extras.item`):** a mensagem da ferramenta passa pela mesma conferência das outras (`conferirCliente`), e quem monta o item é `itemDoCliente`, com o nome do cadastro e a hora do servidor. Da ferramenta vão só os anexos. A única linha da E2 fora disso é a nota interna que avisa da transferência, e a porta a confere campo a campo (seção 2.15, item E).
