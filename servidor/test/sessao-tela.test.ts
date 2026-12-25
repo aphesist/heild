@@ -634,7 +634,7 @@ describe('decisão de cartão não vai depois', () => {
   /** Os repositórios de verdade sobre o adaptador de verdade, como na tela. */
   let repos: typeof import('../../app/src/nucleo/repositorios').repos
   let definirContexto: typeof import('../../app/src/nucleo/repositorios').definirContexto
-  const pessoa = (id: string) => definirContexto({ ator: { tipo: 'pessoa', perfil: { usuario_id: id, nome: id, escritorio_id: ESC, papel: 'administrador', situacao: 'ativo', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel', 'agentes', 'crm', 'financeiro'] } }, origem: 'tela' } as never)
+  const pessoa = (id: string) => definirContexto({ ator: { tipo: 'pessoa', perfil: { usuario_id: id, nome: id, escritorio_id: ESC, papel: 'administrador', situacao: 'ativo', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel', 'agentes', 'crm', 'financeiro', 'timesheet'] } }, origem: 'tela' } as never)
   const decisoes = () => pedidos.filter((p) => p.caminho.endsWith('aprovacao.decidir') || (p.caminho === '/v1/operacoes' && JSON.stringify(p.corpo).includes('cartoes.decidir')))
   const escritas = () => pedidos.filter((p) => p.caminho === '/v1/operacoes' || /tela\.lembrar|aprovacao\.decidir/.test(p.caminho))
   const passar = (id: string) => {
@@ -1123,6 +1123,32 @@ describe('decisão de cartão não vai depois', () => {
     await pausa(500)
     expect(pedidos.filter((p) => /av-1|aceitou|assinado|adit/i.test(JSON.stringify(p.corpo) + p.caminho)).map((p) => p.caminho)).toEqual([])
   }, 25_000)
+
+  it('resposta do Timesheet que esperou a rede leva o período que a pessoa leu; se a sessão cresceu, ela lê qual item não foi, e por quê', async () => {
+    const DE = '2026-11-20T13:00:00.000Z'
+    const item = (fim: string) => linha('ic-1', { usuario_id: 'u1', tipo: 'buraco', inicio: DE, fim, situacao: 'pendente', expira_em: '2099-01-01T00:00:00.000Z', setor_id: 'fiscal', texto: 'Das 10h às 10h30, sem registro', sugestao: { rotulo: 'Reunião', atividade_id: 'at-1', minutos: 30 } })
+    banco.aplicarDoServidor([{ tabela: 'item_confirmacao', linha: item('2026-11-20T13:30:00.000Z') as never }])
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('caiu')))
+    const avisos = vi.fn()
+    banco.aoErro(avisos)
+    repos.itensConfirmacao.confirmar('ic-1', 'sugestao', { periodo: { inicio: DE, fim: '2026-11-20T13:30:00.000Z' } })
+    await pausa(300)
+    // A sessão seguiu contando no servidor enquanto a resposta esperava a rede.
+    doServidor = { item_confirmacao: [item('2026-11-20T14:10:00.000Z')] }
+    segurar = (p) => (p.caminho.endsWith('timesheet.confirmar') ? { status: 422, json: { codigo: 'REGRA_DE_NEGOCIO', mensagem: 'O período mudou: veja a pergunta de novo.' } } : null)
+    presos = []
+    vi.stubGlobal('fetch', original)
+    const soltar = setInterval(() => presos.splice(0).forEach((f) => f()), 20)
+    try {
+      expect(await ate(() => pedidos.some((p) => p.caminho.endsWith('timesheet.confirmar')), 9000)).toBe(true)
+      expect((pedidos.find((p) => p.caminho.endsWith('timesheet.confirmar'))!.corpo as { periodo: unknown }).periodo).toEqual({ inicio: DE, fim: '2026-11-20T13:30:00.000Z' })
+      expect(await ate(() => /mudou/.test(avisos.mock.calls.flat().join(' ')))).toBe(true)
+      expect(avisos.mock.calls.flat().map(String).join(' | ')).toMatch(/Não foi gravado: O período mudou: veja a pergunta de novo\. Era o item Das 10h às 10h30, sem registro\./)
+    } finally {
+      clearInterval(soltar)
+    }
+  }, 20_000)
 
   describe('correção de cartão', () => {
     const corrigir = (valor: number) => repos.cartoes.atualizar('ct-1', { argumentos: { valor }, extras: { assinatura_argumentos: `v${valor}` } })

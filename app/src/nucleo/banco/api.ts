@@ -2042,12 +2042,10 @@ export function instalarCapturaApi(d: DependenciasCaptura) {
       return undefined
     }
   }
+  /** A resposta do Timesheet cria a sessão antes de fechar o item: "a sessão" não diz qual, e o item diz. */
   const descrever = (marcas: MarcaEscrita[]): string | undefined => {
-    for (const m of marcas) {
-      const n = nome(m.tabela, m.linha)
-      if (n) return n
-    }
-    return undefined
+    const nomes = marcas.flatMap((m) => [{ dita: nome(m.tabela, m.linha), so: porTabela.get(m.tabela)?.artigo }]).filter((x) => x.dita)
+    return (nomes.find((x) => x.dita !== x.so) ?? nomes[0])?.dita
   }
   adaptador.definirNomes((tabela, id) => nome(tabela, d.banco.obter(tabela, id) as Registro | undefined))
 

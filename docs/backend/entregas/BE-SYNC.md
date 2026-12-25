@@ -583,6 +583,7 @@ O que o aviso diz:
 - **O lote com muitos itens pulados também avisa** (impedimento da leitura do `37274018`). O servidor anulava o retorno acima de 2000 caracteres, e era por ele que a tela sabia o que tinha sido pulado: a partir de 12 itens a pessoa lia "50 confirmados", e eles voltavam a pendente, calados. Agora o que foi pulado sai sempre, à parte do corte: cada item com um código, e o texto de cada motivo uma vez (`recusados`, `motivos`). Acima de 100, a resposta diz quantos ficaram fora da lista, e a tela também. O retorno cortado vem marcado (`cortado: true`), nunca vazio.
 - **"Enviando 50 itens para confirmar",** no lugar de "50 confirmados", quando há servidor: quem sabe quantos entraram é ele. No modo local continua "confirmados".
 - **O item sem sugestão, ou que não está mais lá,** saía do lote sem uma palavra. Agora conta entre os pulados, com o motivo (`confirmar_lote`, combinado com a BE-E7A).
+- **A resposta do Timesheet que esperou a rede** leva o período que a pessoa leu (#93). Se a sessão cresceu nesse meio-tempo, o servidor recusa, e ela lê "O período mudou: veja a pergunta de novo. Era o item …". O aviso terminava em "Era a sessão.", sem dizer qual.
 - **"Pode ter sido gravado ou não".** A escrita já tinha ido, a resposta se perdeu, e a sessão ou a conta caiu antes da repetição: o aviso dizia que não gravou. Agora pede para conferir antes de refazer.
 
 Quem lê, e quando:
