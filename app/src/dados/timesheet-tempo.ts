@@ -73,3 +73,12 @@ export const somarMeses = (c: string, n: number) => {
   const total = Number(c.slice(0, 4)) * 12 + Number(c.slice(5, 7)) - 1 + n
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
 }
+
+/** Os minutos de um intervalo que a resposta não cobre (as partes não se cruzam entre si). */
+export function minutosDeFora(item: { inicio: string; fim: string }, partes: { inicio: string; fim: string }[]): number {
+  const [de, ate] = [Date.parse(item.inicio), Date.parse(item.fim)]
+  const cobertos = partes.reduce((t, p) => t + Math.max(0, Math.min(ate, Date.parse(p.fim)) - Math.max(de, Date.parse(p.inicio))), 0)
+  return Math.max(0, Math.round((ate - de - cobertos) / 60_000))
+}
+
+export const textoDoResto = (min: number) => (min === 1 ? 'o outro 1 min fica como não trabalhado' : `os outros ${min} min ficam como não trabalhados`)
