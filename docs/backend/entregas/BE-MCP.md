@@ -462,21 +462,23 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24 e 25/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez, todas inteiras sobre a junção com o `backend` em `012d8f90` (#91 e #96).
+Rodados em 25/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez, todas inteiras e numa rodada só, sobre o commit `b7d48c9d`, que tem o `backend` em `2d5b3864` (#93). Depois dele só mudaram documentos.
 
-**Uma queda sem causa achada, na tela.** Na primeira rodada sobre a junção, `s06-timesheet` parou depois de sete checagens: o botão "Classificar" do primeiro intervalo sem registro não apareceu em 30 s, e os outros 21 roteiros passaram. O mesmo roteiro passou depois 12 vezes: uma sozinho, nove em três faixas ao mesmo tempo, uma com o relógio do navegador na hora da queda e uma na segunda rodada inteira, que é a da tabela. (Mais dois ensaios, num banco reaproveitado sem semear de novo, passaram desse ponto e pararam adiante, no aceite do termo que já constava.) A API não registrou erro. Nem esta entrega nem o #91 mexem na tela ou nos dados do timesheet, mas a causa não é conhecida.
+**Uma queda sem causa achada, na tela.** Antes do #93, na primeira rodada sobre a junção com o `012d8f90`, `s06-timesheet` parou depois de sete checagens: o botão "Classificar" do primeiro intervalo sem registro não apareceu em 30 s, e os outros 21 roteiros passaram. O mesmo roteiro passou depois 12 vezes: uma sozinho, nove em três faixas ao mesmo tempo, uma com o relógio do navegador na hora da queda e uma na segunda rodada inteira, que é a da tabela. (Mais dois ensaios, num banco reaproveitado sem semear de novo, passaram desse ponto e pararam adiante, no aceite do termo que já constava.) A API não registrou erro. Nem esta entrega nem o #91 mexem na tela ou nos dados do timesheet, mas a causa não é conhecida. Com o #93, que mexe no timesheet, o roteiro passou inteiro na rodada da tabela e em mais cinco seguidas. Isso não prova que a queda se foi.
 
 | Suíte | Resultado |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 676 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 723 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 23 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 185 passaram |
+| Motor (`npm run test:b2`) | 189 passaram |
 | Integrantes (`npm run test:b3`) | 216 passaram |
 | CRM (`npm run test:e6`) | 628 passaram |
 | Cofre, conectores e notas (`npm run test:e4a`) | 191, 96 e 167 passaram |
 | Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1160 checagens |
+| `s06-timesheet` no modo `api`, cinco vezes | 5 de 5, 400 checagens |
+| Tela no modo `local` | 17 de 17 roteiros, 817 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
 **Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 106 no total (91 antes de juntar o CRM, 2 da junção e 13 do cartão que se lê; as de antes não foram repetidas depois), incluídos os gatilhos do banco, a passada única, as respostas atrasadas do órgão e os dois avisos que a junção com o CRM pôs lado a lado. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
