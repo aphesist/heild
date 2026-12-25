@@ -540,6 +540,17 @@ begin
 end $$;
 create trigger fornecedor_raiz before insert or update of fornecedor_documento on public.conta_pagar for each row execute function public.conta_pagar_raiz();
 
+-- O que já estava pago antes desta coluna: a parcela e a cobrança pagas, pelo valor delas; a que recebeu em parte (ou virou acordo), pelo que entrou.
+-- Sem isto, "paga" com zero pago. Antes dos gatilhos do mês: não é lançamento novo, e o mês fechado também se preenche.
+update public.parcela p set valor_pago = case when p.situacao = 'paga' then p.valor else least(p.valor, r.entrou) end
+  from (select x.escritorio_id, x.id, coalesce((select sum(y.valor) from public.recebimento y where y.escritorio_id = x.escritorio_id and y.parcela_id = x.id and y.situacao = 'confirmado' and y.arquivado_em is null), 0) as entrou from public.parcela x) r
+  where r.escritorio_id = p.escritorio_id and r.id = p.id and p.valor_pago = 0 and (p.situacao = 'paga' or r.entrou > 0);
+update public.cobranca c set valor_pago = case when c.situacao = 'paga' then c.valor else least(c.valor, greatest(r.entrou, r.parcelas)) end
+  from (select x.escritorio_id, x.id,
+    coalesce((select sum(y.valor) from public.recebimento y where y.escritorio_id = x.escritorio_id and y.cobranca_id = x.id and y.situacao = 'confirmado' and y.arquivado_em is null), 0) as entrou,
+    coalesce((select sum(p.valor_pago) from public.parcela p where p.escritorio_id = x.escritorio_id and p.cobranca_id = x.id), 0) as parcelas from public.cobranca x) r
+  where r.escritorio_id = c.escritorio_id and r.id = c.id and c.valor_pago = 0 and (c.situacao = 'paga' or r.entrou > 0 or r.parcelas > 0);
+-- Fim do valor pago.
 create trigger mes_aberto before insert or update on public.cobranca for each row
   when (not heild.em_restauracao()) execute function public.cobranca_mes_aberto();
 create trigger mes_aberto before insert or update on public.lancamento for each row

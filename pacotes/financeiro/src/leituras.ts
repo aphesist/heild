@@ -325,8 +325,9 @@ export function leiturasDoFinanceiro(b: BaseExtensao): DefinicaoFerramenta[] {
       const [l] = await tx`select * from lote_faturamento where id = ${e.lote_id}`
       if (!l) throw new ErroRegra('NAO_ENCONTRADO', 'Não encontrei este lote.', 'lote_id')
       const c = lerCursor(e.cursor)
+      // Antes de aprovado, a data é a que sairia hoje, e não a do dia em que o lote foi preparado: é a mesma conta do cartão e da emissão.
       const ls = await tx`select i.*, i.criado_em::text as _quando, k.nome as cliente from lote_item i join cliente k on k.escritorio_id = i.escritorio_id and k.id = i.cliente_id where i.lote_id = ${l.id} ${e.situacao ? tx`and i.situacao = ${e.situacao}` : tx``} ${c ? tx`and (i.criado_em, i.id) < (${c[0]}::text::timestamptz, ${c[1]})` : tx``} order by i.criado_em desc, i.id desc limit ${e.limite + 1}`
-      return { id: l.id, competencia: l.competencia, situacao: l.situacao, quantidade: l.quantidade, total_centavos: deReais(l.total), ...BRL, ...fatiar(ls, e.limite, (i) => ({ id: i.id, cliente_id: i.cliente_id, cliente: i.cliente, valor_centavos: centavos(i.valor_centavos), vencimento: semData(i.vencimento), situacao: i.situacao, motivo: i.motivo, cobranca_id: i.cobranca_id, linhas: (i.linhas as Linha[]).map((x) => ({ tipo: x.tipo, descricao: x.descricao, valor_centavos: deReais(x.valor) })) })) }
+      return { id: l.id, competencia: l.competencia, situacao: l.situacao, quantidade: l.quantidade, total_centavos: deReais(l.total), ...BRL, ...fatiar(ls, e.limite, (i) => ({ id: i.id, cliente_id: i.cliente_id, cliente: i.cliente, valor_centavos: centavos(i.valor_centavos), vencimento: i.vencimento && l.situacao === 'preparado' && i.situacao === 'incluido' ? comPrazo(dia(i.vencimento)) : semData(i.vencimento), situacao: i.situacao, motivo: i.motivo, cobranca_id: i.cobranca_id, linhas: (i.linhas as Linha[]).map((x) => ({ tipo: x.tipo, descricao: x.descricao, valor_centavos: deReais(x.valor) })) })) }
     }),
 
     /* ---------- Preparar (rascunho, sem efeito fora) ---------- */

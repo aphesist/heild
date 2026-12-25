@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { criarProcessos, FornecedorDemonstracao, type Processos } from '@heild/processos'
-import { agora, andarRegua, cobrarAvisos, definirRelogio, emitir, extensaoFinanceiro, hashDeSegredo, portaLocal, processarAviso, provedores, type Base } from '@heild/financeiro'
+import { agora, andarRegua, cobrarAvisos, definirRelogio, emitir, emReais, extensaoFinanceiro, hashDeSegredo, portaLocal, processarAviso, provedores, type Base } from '@heild/financeiro'
 import { AsaasSimulado } from '../../pacotes/financeiro/testes/simuladores.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
@@ -498,14 +498,16 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
     if (tem !== esperado) trilha.push(`  = caixa ${tem}, razão ${esperado}`)
     const pago = centavos((await cobranca(c.id)).valor_pago) + centavos((await cobranca(segunda.id)).valor_pago)
     const saldo = await credito()
-    // O crédito que voltou ao cliente e depois saiu de novo, no estorno do boleto inteiro: é prejuízo, não crédito negativo.
-    const orfaos = await adm`select coalesce(sum(x.valor), 0) as v from recebimento x join recebimento o on o.escritorio_id = x.escritorio_id and o.id = x.parte_de where x.escritorio_id = ${ESC} and x.cliente_id = ${cliente} and x.situacao = 'estornado' and o.situacao = 'estornado' and o.valor_estornado is null`
-    const prejuizo = centavos(orfaos[0]!.v)
-    // Devolvido pelo líquido antes de o aviso chegar: a diferença é a tarifa, que ficou com o provedor, e não é crédito.
-    const [ret] = await adm`select coalesce(sum(r.valor - r.valor_estornado - (select coalesce(sum(x.valor), 0) from recebimento x where x.escritorio_id = r.escritorio_id and x.parte_de = r.id and x.arquivado_em is null)), 0) as v from recebimento r where r.escritorio_id = ${ESC} and r.cliente_id = ${cliente} and r.situacao = 'estornado' and r.arquivado_em is null and r.talvez_igual_a is null and r.valor_estornado is not null`
+    // Do livro do roteiro: o que voltou a mais do que entrou (o crédito devolvido, e depois o boleto inteiro) é prejuízo, e não crédito negativo; o que ficou de um devolvido pelo líquido é a tarifa, que é do provedor.
+    const doLivro = movimentos.reduce((t, m) => t + Math.max(0, saiu(m) - entrou(m)) - (m.devolvido && saiu(m) ? Math.max(0, entrou(m) - saiu(m)) : 0), 0)
+    // Depois de um erro da pessoa, o sistema pode ter ligado o dinheiro ao movimento errado, e o livro não diz em que registro ele está: aí, e só aí, a mesma diferença se lê do sistema (DECLARADO em BE-E7B.md, seção 23).
+    const [doSistema] = !erros.size ? [] : await adm`select
+      (select coalesce(sum(x.valor), 0) from recebimento x join recebimento o on o.escritorio_id = x.escritorio_id and o.id = x.parte_de where x.escritorio_id = ${ESC} and x.cliente_id = ${cliente} and x.arquivado_em is null and x.situacao = 'estornado' and o.situacao = 'estornado' and o.valor_estornado is null)
+      - (select coalesce(sum(r.valor - r.valor_estornado - (select coalesce(sum(x.valor), 0) from recebimento x where x.escritorio_id = r.escritorio_id and x.parte_de = r.id and x.arquivado_em is null)), 0) from recebimento r where r.escritorio_id = ${ESC} and r.cliente_id = ${cliente} and r.situacao = 'estornado' and r.arquivado_em is null and r.talvez_igual_a is null and r.valor_estornado is not null) as v`
+    const prejuizo = doSistema ? centavos(doSistema.v) : doLivro
     const [principal, outra] = [await cobranca(c.id), await cobranca(segunda.id)]
     expect(saldo, 'I3: crédito negativo').toBeGreaterThanOrEqual(0)
-    expect(saldo, 'I3: o crédito não é o que entrou menos o que pagou cobrança').toBe(tem - pago + prejuizo - centavos(ret!.v))
+    expect(saldo, 'I3: o crédito não é o que entrou menos o que pagou cobrança').toBe(tem - pago + prejuizo)
     // Só o crédito nascido desta cobrança a cobre sozinho; o de outra, uma pessoa abate.
     const dela = rs.some((r) => !r.talvez_igual_a && ((r.situacao === 'nao_localizado' && r.sugestao_cobranca_id === c.id) || (r.situacao === 'confirmado' && r.cobranca_id === c.id && Number(r.excedente) > 0)))
     if (dela) expect(principal.situacao, 'I2: há crédito, e a cobrança ficou em aberto').toBe('paga')
@@ -592,6 +594,8 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
  *   M9 de várias marcas, vale o valor da última;
  *   M10 cada recebimento tem o valor do dinheiro que o roteiro fez entrar, e só o que o roteiro devolveu está devolvido;
  *   M12 o cliente vê a contestação que está em análise, e só ela; e substituir a cobrança leva para a nova tudo o que segurava a régua;
+ *   M17 voltou ao cliente mais do que entrou, pelo livro: a gestão leu quanto;
+ *   M18 a cobrança que já saiu do contas a receber não muda mais o que tem como pago;
  *   M11 a cobrança que já saiu do contas a receber tem pago o que os recebimentos dela pagam, mais o que ficou sem recebimento, e isso se cobre antes de virar crédito.
  * O livro nunca lê valor, devolução ou crédito do sistema. Dele só vem a ligação: em que registro está o que o provedor disse, e qual espera resposta.
  * Os roteiros fixos correm como quando foram achados, sem o que veio depois.
@@ -652,6 +656,8 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   const nunca: Meses = { '2026-11': 0, '2026-12': 0 }
   /** O que já estava devolvido quando cada cobrança deixou de se refazer: isso já tinha saído dela. */
   const trancadaCom = new Map<string, Set<string>>()
+  /** O que cada cobrança tinha como pago ao deixar de se refazer, por quem pagava: a baixa, ou o pagamento do provedor. Dali em diante é do livro: o que o dinheiro de pé não cobre é falta, e não crédito. */
+  const levouAoSair = new Map<string, Map<string, number>>()
   /** Por onde a pessoa disse que entrou, e o mês em que cada dinheiro entrou e saiu. */
   const origem = new Map<string, string | null>()
   const entrouEm = new Map<string, keyof Meses>()
@@ -777,7 +783,6 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     const vivos = rs.filter((r) => !r.talvez_igual_a)
     const partes = (id: string) => rs.filter((x) => x.parte_de === id).reduce((t, x) => t + centavos(x.valor), 0)
     const paga = (r: Record<string, any>) => ((r.extras?.alocacao as { centavos: number }[] | undefined) ?? []).reduce((t, a) => t + a.centavos, 0)
-    let faltas = 0
     const depe = vivos.filter((r) => r.situacao === 'confirmado')
     for (const r of depe) {
       const explicado = paga(r) + Number(r.extras?.encargos_centavos ?? 0) + centavos(r.excedente) + partes(r.id)
@@ -786,7 +791,6 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       const faltou = explicado > centavos(r.valor) && (await adm`select 1 from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and id like ${`fin-faltou-${r.id}-${centavos(r.valor)}%`}`).length > 0
       const avisada = faltou || explicado > centavos(r.valor) && partes(r.id) > 0 && (await adm`select 1 from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and (id like ${`fin-credito-a-mais-${r.cobranca_id}%`} or id like ${`fin-credito-a-mais-${r.id}%`})`).length > 0
       if (!avisada) expect(explicado, `M1: ${r.id} de ${r.valor} não se explica`).toBe(centavos(r.valor))
-      else faltas += explicado - centavos(r.valor)
     }
     // Da já devolvida, o crédito que ficou cabe no que entrou e não voltou.
     for (const r of rs.filter((x) => x.situacao === 'estornado' && !x.parte_de && contas.has(x.id))) {
@@ -794,7 +798,16 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       const passou = rs.filter((y) => y.parte_de === r.id && y.situacao !== 'estornado').reduce((t, y) => t + centavos(y.valor), 0) - Math.max(0, x.entrou - x.voltou.reduce((t, y) => t + y.valor, 0))
       if (passou <= 0) continue
       expect((await adm`select 1 from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente} and (id like ${`fin-credito-a-mais-${r.id}%`} or id like ${`fin-devolvido-a-mais-${r.id}%`})`).length, `M1: o crédito de ${r.id}, já devolvida, passa ${passou} do que ficou, e ninguém foi avisado`).toBeGreaterThan(0)
-      faltas += passou
+    }
+    // Voltou ao cliente mais do que entrou, contado só pelo livro: a gestão leu o valor. Sem isto, um crédito já devolvido podia nascer de novo.
+    for (const [id, x] of contas) {
+      const passou = x.voltou.reduce((t, y) => t + y.valor, 0) - x.entrou
+      if (passou <= 0) continue
+      feito('voltou mais do que entrou')
+      const avisos = await adm`select id, corpo from notificacao where escritorio_id = ${ESC} and cliente_id = ${cliente}`
+      if (process.env.HEILD_MODELO_ROTEIRO) console.log('voltou a mais', id, passou, avisos.map((y) => `${y.id}: ${y.corpo}`))
+      const lido = avisos.some((y) => (String(y.id).startsWith('fin-credito-a-mais-') || ['devolvido-a-mais', 'devolucao-dupla', 'desfeito', 'marca', 'outra-marca', 'estorno'].some((qual) => String(y.id).startsWith(`fin-${qual}-${id}`))) && String(y.corpo).includes(emReais(passou)))
+      expect(lido, `M17: de ${id} voltaram ${passou} a mais do que entrou, e ninguém foi avisado`).toBe(true)
     }
     const ficou = await adm`select cobranca_id, extras->'ficou_pago' as f from recebimento where escritorio_id = ${ESC} and cliente_id = ${cliente} and extras ? 'ficou_pago'`
     const buracos = ficou.map((x) => ({ cobranca: x.cobranca_id as string, centavos: (x.f.alocacao as { centavos: number }[]).reduce((t, a) => t + a.centavos, 0) + Number(x.f.encargos) }))
@@ -803,15 +816,23 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       const raiz = r.parte_de ? rs.find((y) => y.id === r.parte_de) : r
       return raiz?.origem === 'webhook' && !raiz.id_externo
     }
-    /** O que as cobranças que não se refazem têm como pago por recebimentos que voltaram depois: consta, e não há dinheiro. */
-    let pagoQueVoltou = 0
     for (const x of await cobrancas()) {
       if (!refaz(x)) {
-        if (!trancadaCom.has(x.id)) trancadaCom.set(x.id, new Set(rs.filter((r) => r.situacao === 'estornado').map((r) => r.id)))
+        if (!trancadaCom.has(x.id)) {
+          trancadaCom.set(x.id, new Set(rs.filter((r) => r.situacao === 'estornado').map((r) => r.id)))
+          // Lido uma vez, no passo em que ela sai: quem pagava o quê. O total já foi conferido com o livro enquanto ela se refazia (M15).
+          const por = new Map<string, number>()
+          for (const r of depe.filter((y) => y.cobranca_id === x.id)) {
+            const raiz = (r.parte_de ?? r.id) as string
+            const dono = escrito.has(raiz) ? raiz : 'provedor'
+            por.set(dono, (por.get(dono) ?? 0) + paga(r))
+          }
+          levouAoSair.set(x.id, por)
+        }
+        expect(centavos(x.valor_pago), `M18: ${x.id} já saiu do contas a receber, e o pago dela mudou`).toBe([...levouAoSair.get(x.id)!.values()].reduce((t, v) => t + v, 0))
         const semRecebimento = ficou.filter((b) => b.cobranca_id === x.id).reduce((t, b) => t + (b.f.alocacao as { centavos: number }[]).reduce((u, a) => u + a.centavos, 0), 0)
         const dela = vivos.filter((r) => r.cobranca_id === x.id && (r.situacao === 'confirmado' || (r.situacao === 'estornado' && !trancadaCom.get(x.id)!.has(r.id) && !caiu(r))))
         expect(centavos(x.valor_pago), `M11: ${x.id} não se refaz, e tem pago o que nenhum recebimento explica`).toBe(dela.reduce((t, r) => t + paga(r), 0) + semRecebimento)
-        pagoQueVoltou += dela.filter((r) => r.situacao === 'estornado').reduce((t, r) => t + paga(r), 0)
         if (semRecebimento) feito('ficou pago sem recebimento')
         continue
       }
@@ -836,25 +857,32 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     // O crédito que nasceu, menos o que se usou e o que voltou: é o dinheiro que ficou e nenhuma cobrança levou. O que voltou a mais do que entrou não vira crédito negativo: é dívida, e a gestão é avisada.
     const credito = (ok(await f(fabia, 'credito_cliente.listar', { cliente_id: cliente })).itens[0]?.credito_centavos ?? 0) as number
     const retido = [...retidoCerto].reduce((t, [, v]) => t + v, 0)
-    const [quadro, saldoDe] = [await cobrancas(), (x: { entrou: number; voltou: { valor: number }[] }) => x.entrou - x.voltou.reduce((t, y) => t + y.valor, 0)]
-    const semDinheiro = ficou.reduce((t, b) => t + (b.f.alocacao as { centavos: number }[]).reduce((u, a) => u + a.centavos, 0), 0)
-    const pago = quadro.reduce((t, x) => t + centavos(x.valor_pago), 0) - semDinheiro - pagoQueVoltou
-    // Do recebimento de pé, o que voltou a mais do que entrou está em `faltas`; o devolvido inteiro não deixa nada, nem deve nada ao crédito.
-    const inteiro = (id: string) => inteiras(id) || fosseis.has(id) || (id === P?.id && !!reembolsado)
-    const ficouAqui = [...contas].reduce((t, [id, x]) => t + (inteiro(id) ? Math.max(0, saldoDe(x)) : saldoDe(x)), 0)
-    if (process.env.HEILD_MODELO_ROTEIRO) console.log(JSON.stringify({ trilha: trilha.at(-1), credito, retido, faltas, pago, semDinheiro, pagoQueVoltou, contas: [...contas].map(([id, x]) => [id.slice(0, 7), x.entrou, x.voltou.map((y) => y.valor), usados.get(id)]), rs: rs.map((r) => [r.id.slice(0, 7), r.parte_de?.slice(0, 7), r.situacao, centavos(r.valor), centavos(r.excedente), r.cobranca_id?.slice(0, 7), paga(r), r.talvez_igual_a ? '?' : '']), cob: quadro.map((x) => [x.id.slice(0, 7), x.situacao, centavos(x.valor), centavos(x.valor_pago)]) }))
-    // `faltas`: o provedor avisou menos do que já se tinha usado, e a gestão foi avisada (M1). Só pode vir do que já tinha saído daquele dinheiro, ou do que uma cobrança que não se refaz tem como pago.
-    const jaUsado = [...saidas.keys()].reduce((t, id) => t + voltaram(id), 0) + [...usados.values()].reduce((t, v) => t + v, 0) + quadro.filter((x) => !refaz(x)).reduce((t, x) => t + centavos(x.valor_pago), 0)
-    expect(faltas, 'M3: a falta passa do que já se tinha usado').toBeLessThanOrEqual(jaUsado)
-    expect(credito, 'M3: o crédito não é o que entrou, menos o que voltou e o que as cobranças levaram').toBe(ficouAqui - pago - retido + faltas)
-    // E o que cada cobrança em aberto levou é o que o roteiro pôs nela.
-    if (!faltas)
-      for (const x of quadro.filter((y) => refaz(y) && !trancadaCom.has(y.id) && (y.id === c.id || y.id === segunda.id || y.id === terceira?.id))) {
-        const nela = [...contas].filter(([, y]) => y.em === x.id).reduce((t, [id, y]) => t + Math.max(0, saldoDe(y) - (retidoCerto.get(id) ?? 0) - (usados.get(id) ?? 0)), 0) + (x.id === segunda.id ? [...usados.values()].reduce((t, v) => t + v, 0) : 0)
-        // O crédito já separado não volta sozinho para a cobrança que reabriu: uma pessoa abate, e até lá ninguém é cobrado (M8).
-        const falta = Math.min(centavos(x.valor), nela) - centavos(x.valor_pago)
-        expect(falta >= 0 && falta <= credito, `M15: ${x.id} tem pago ${x.valor_pago}, e o roteiro pôs ${nela} nela`).toBe(true)
+    const quadro = await cobrancas()
+    /** De cada dinheiro, o que está aqui e ainda pode ser de alguma cobrança: entrou, menos o que voltou, o que já paga a segunda e o que espera a gestão. */
+    const livre = (id: string) => {
+      const x = contas.get(id)
+      return x ? Math.max(0, x.entrou - x.voltou.reduce((t, y) => t + y.valor, 0) - (usados.get(id) ?? 0) - (retidoCerto.get(id) ?? 0)) : 0
+    }
+    // O que as que já saíram levam do dinheiro que está aqui. Do que era do provedor, leva o pagamento dele, em que registro estiver agora.
+    const daFechada = new Map<string, number>()
+    for (const por of levouAoSair.values())
+      for (const [quem, valor] of por) {
+        const id = quem === 'provedor' ? P?.id : quem
+        if (id) daFechada.set(id, (daFechada.get(id) ?? 0) + valor)
       }
+    const resta = (id: string) => Math.max(0, livre(id) - (daFechada.get(id) ?? 0))
+    const naSegunda = [...usados.values()].reduce((t, v) => t + v, 0)
+    // DECLARADO (BE-E7B.md, seção 23): das que ainda se refazem, quanto cada uma levou se lê do `valor_pago`, e o M15, logo abaixo, o limita pelo livro.
+    const nasAbertas = quadro.filter(refaz).reduce((t, x) => t + centavos(x.valor_pago), 0) - naSegunda
+    if (process.env.HEILD_MODELO_ROTEIRO) console.log(JSON.stringify({ trilha: trilha.at(-1), credito, retido, nasAbertas, naSegunda, fechadas: [...levouAoSair].map(([id, m]) => [id.slice(0, 7), ...m]), contas: [...contas].map(([id, x]) => [id.slice(0, 7), x.entrou, x.voltou.map((y) => y.valor), usados.get(id)]), rs: rs.map((r) => [r.id.slice(0, 7), r.parte_de?.slice(0, 7), r.situacao, centavos(r.valor), centavos(r.excedente), r.cobranca_id?.slice(0, 7), paga(r), r.talvez_igual_a ? '?' : '']), cob: quadro.map((x) => [x.id.slice(0, 7), x.situacao, centavos(x.valor), centavos(x.valor_pago)]) }))
+    expect(credito, 'M3: o crédito não é o que entrou, menos o que voltou e o que as cobranças levaram').toBe([...contas.keys()].reduce((t, id) => t + resta(id), 0) - nasAbertas)
+    // E o que cada cobrança em aberto levou é o que o roteiro pôs nela.
+    for (const x of quadro.filter((y) => refaz(y) && !trancadaCom.has(y.id) && (y.id === c.id || y.id === segunda.id || y.id === terceira?.id))) {
+      const nela = [...contas].filter(([, y]) => y.em === x.id).reduce((t, [id]) => t + resta(id), 0) + (x.id === segunda.id ? naSegunda : 0)
+      // O crédito já separado não volta sozinho para a cobrança que reabriu: uma pessoa abate, e até lá ninguém é cobrado (M8).
+      const falta = Math.min(centavos(x.valor), nela) - centavos(x.valor_pago)
+      expect(falta >= 0 && falta <= credito, `M15: ${x.id} tem pago ${x.valor_pago}, e o roteiro pôs ${nela} nela`).toBe(true)
+    }
     await quitadas()
     return { credito, retido }
   }
@@ -865,7 +893,7 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
   /** Também por rodízio: a marca que não dá para voltar, e a gestão diz se o que ela somou entrou. */
   const comRetido = !fixo && n % 10 === 2
   /** E os três caminhos em que o dinheiro já ficou errado sem o sorteio passar por eles (décima leitura). */
-  const trajeto = fixo ? null : ({ 4: 'a baixa parecida com o que falta', 7: 'a sobra usada, e a resposta trocada', 9: 'a mesma marca duas vezes' } as Record<number, string>)[n % 10] ?? null
+  const trajeto = fixo ? null : n % 20 === 14 || n % 20 === 19 ? 'a baixa já devolvida, e a resposta trocada' : ({ 4: 'a baixa parecida com o que falta', 7: 'a sobra usada, e a resposta trocada', 9: 'a mesma marca duas vezes' } as Record<number, string>)[n % 10] ?? null
   const baixar = async () => {
     const valor = comRetido ? V : emParte ? Math.round(V / 2) : s.um([V, Math.round(V * 0.9), Math.round(V / 2), V + 20_000])
     await baixarEm(c.id, valor)
@@ -1160,6 +1188,17 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
       const [mesFechou, usada] = [fechado && entrouEm.get(r.id) === '2026-11', (usados.get(r.id) ?? 0) > 0]
       if (era! - cobriu !== escrito.get(r.id)) expect(mesFechou || usada || fechadas() || (voltaram(r.id) > 0 && !inteiras(r.id)), `M16: ${r.id} não voltou ao de antes da marca, e o roteiro não sabe por quê`).toBe(true)
       presa.set(r.id, era! - cobriu)
+      // Com o mês dela fechado, o que a marca cobria de cobrança já fora do contas a receber fica nesta baixa: quem leva é ela, e não mais o provedor.
+      if (mesFechou) {
+        let cobria = era!
+        for (const por of levouAoSair.values()) {
+          const passa = Math.min(cobria, por.get('provedor') ?? 0)
+          if (!passa) continue
+          por.set('provedor', por.get('provedor')! - passa)
+          por.set(r.id, (por.get(r.id) ?? 0) + passa)
+          cobria -= passa
+        }
+      }
       // A baixa que ainda não pagou nada está livre inteira; da já devolvida, só o crédito que a marca criou.
       const livre = (r.situacao === 'estornado' ? 0 : r.situacao === 'nao_localizado' ? r.valor : r.excedente) + antes.filter((x) => x.parte_de === r.id && x.situacao === 'nao_localizado').reduce((t, x) => t + x.valor, 0)
       retidoCerto.set(r.id, Math.min(livre, Math.max(0, era! - cobriu - escrito.get(r.id)!)))
@@ -1294,6 +1333,30 @@ async function roteiroDaMarca(semente: number, n: number, trilha: string[]) {
     // E de volta: a pessoa se enganou ao trocar.
     if (n % 20 === 17) {
       await trocar()
+      await conferir()
+    }
+  } else if (trajeto === 'a baixa já devolvida, e a resposta trocada') {
+    trilha.push(trajeto)
+    const valor = s.um([V, Math.round(V / 2), V + 20_000])
+    await baixarEm(c.id, valor, undefined, 'provedor')
+    const id = [...escrito.keys()][0]!
+    ok(await devolver((await recebimentos()).find((r) => r.id === id)!, 'Devolvido'))
+    await conferir()
+    // Com outra TED pagando a cobrança, o que a resposta cria é crédito livre; sem ela, paga a cobrança que reabriu.
+    // Metade destes roteiros vai certo ao caso que importa, o crédito já devolvido; a outra metade sorteia.
+    const certo = n % 20 === 14
+    if (s.chance(0.7) || certo) await baixarEm(c.id, V, undefined, 'fora')
+    await tirar('boleto', valor + s.um([20_000, 35_000]), 'mesmo')
+    await conferir()
+    const ligada = () => recebimentos().then((rs) => (onde(rs as Regs)?.id === id ? 'ligada' : 'solta'))
+    if ((await ligada()) === 'ligada') {
+      const saidaDela = certo ? 'cliente' : s.um(['cliente', 'outra', null] as const)
+      if (saidaDela) await usarSobra(saidaDela)
+      await conferir()
+      const usou = voltaram(id) > valor ? 'o crédito já devolvido' : (usados.get(id) ?? 0) > 0 ? 'o crédito já abatido' : 'o crédito livre'
+      await trocar()
+      // Se o crédito que a resposta criou já saiu, a resposta não se troca mais: ele nasceria outra vez.
+      feito(`baixa já devolvida, ${usou}: a troca ${(await ligada()) === 'ligada' ? 'não vale' : 'vale'}`)
       await conferir()
     }
   } else if (trajeto === 'a mesma marca duas vezes') {
@@ -1532,7 +1595,7 @@ describe('teste por modelo: o dinheiro que entra', () => {
   })
   // Um passo que o sistema recusa sempre não confere nada: cada um tem de dar certo um mínimo de vezes.
   it('cada passo do roteiro da marca deu certo vezes bastantes, o mês fechou, e a régua pediu e segurou', () => {
-    const passos = ['baixa', 'responder mesmo', 'responder outro', 'crédito: outra', 'crédito: cliente', 'fechar o mês', 'reabrir o mês', 'acordo', 'perda', 'informar pagamento', 'pausar', 'retomar a régua', 'quebrar o acordo contestado', 'boleto por cima do retido', 'o provedor devolve o boleto', 'contestar', 'responder à contestação', 'aceitar a contestação', 'marca sem hora', 'a baixa parecida com o que falta', 'a sobra usada, e a resposta trocada', 'a mesma marca duas vezes', 'baixa no acordo', 'trocar para outro', 'trocar para mesmo', 'boleto de outra cobrança', 'a régua pediu', 'a régua segurou', 'lembrete enviado', 'não deu para voltar', 'crédito retido', 'retido: entrou', 'retido: não entrou', 'ficou pago sem recebimento', 'marca em cobrança que não se refaz', 'tirar a marca: desfeito', 'tirar a marca: boleto', 'tirar a marca: devolvido', ...['errada, desfeito, certa', 'errada, certa, desfeito', 'desfeito, errada, certa', 'desfeito, certa, errada', 'certa, errada, desfeito', 'certa, desfeito, errada'].map((x) => `corrigir: ${x}`)]
+    const passos = ['baixa', 'responder mesmo', 'responder outro', 'crédito: outra', 'crédito: cliente', 'fechar o mês', 'reabrir o mês', 'acordo', 'perda', 'informar pagamento', 'pausar', 'retomar a régua', 'quebrar o acordo contestado', 'boleto por cima do retido', 'o provedor devolve o boleto', 'contestar', 'responder à contestação', 'aceitar a contestação', 'marca sem hora', 'a baixa parecida com o que falta', 'a sobra usada, e a resposta trocada', 'a mesma marca duas vezes', 'baixa já devolvida, o crédito já devolvido: a troca não vale', 'voltou mais do que entrou', 'baixa no acordo', 'trocar para outro', 'trocar para mesmo', 'boleto de outra cobrança', 'a régua pediu', 'a régua segurou', 'lembrete enviado', 'não deu para voltar', 'crédito retido', 'retido: entrou', 'retido: não entrou', 'ficou pago sem recebimento', 'marca em cobrança que não se refaz', 'tirar a marca: desfeito', 'tirar a marca: boleto', 'tirar a marca: devolvido', ...['errada, desfeito, certa', 'errada, certa, desfeito', 'desfeito, errada, certa', 'desfeito, certa, errada', 'certa, errada, desfeito', 'certa, desfeito, errada'].map((x) => `corrigir: ${x}`)]
     if (process.env.HEILD_MODELO_CONTAGEM) console.log(JSON.stringify(Object.fromEntries([...feitos].sort())))
     if (ROTEIROS < 100) return
     const minimo = Math.max(1, Math.floor(ROTEIROS / 100))

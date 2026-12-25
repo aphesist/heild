@@ -26,8 +26,10 @@ export const gestao = {
     // O vencimento chega ao cliente: quem aprova lê o que sairia hoje, item por item, e o que acontece se a emissão atrasar.
     const vence = (i: Reg) => comPrazo(dia(i.vencimento))
     const datas = [...new Set(itens.map(vence))].sort().map((d) => `${dataCurta(d)} (${itens.filter((i) => vence(i) === d).length})`).join(', ')
-    const lista = itens.slice(0, 10).map((i) => `${exigirLinha('cliente', i.cliente_id, 'o cliente').nome}, ${emReais(Number(i.valor_centavos))}, vence ${dataCurta(vence(i))}`).join('; ')
-    const vencimentos = `Vencimentos: ${datas}. Boleto que sair a menos de ${PRAZO_MINIMO} dias do vencimento vence ${PRAZO_MINIMO} dias depois de sair. ${lista}${itens.length > 10 ? `; e mais ${itens.length - 10}, na lista do lote` : ''}`
+    // Dez cabem no cartão: as de maior valor, que são as que mais custam erradas. As outras estão na lista do lote, com a mesma data.
+    const maiores = [...itens].sort((a, b) => Number(b.valor_centavos) - Number(a.valor_centavos) || (a.id < b.id ? -1 : 1)).slice(0, 10)
+    const lista = maiores.map((i) => `${exigirLinha('cliente', i.cliente_id, 'o cliente').nome}, ${emReais(Number(i.valor_centavos))}, vence ${dataCurta(vence(i))}`).join('; ')
+    const vencimentos = `Vencimentos: ${datas}. Boleto que sair a menos de ${PRAZO_MINIMO} dias do vencimento vence ${PRAZO_MINIMO} dias depois de sair. ${itens.length > 10 ? 'As 10 maiores: ' : ''}${lista}${itens.length > 10 ? `; e mais ${itens.length - 10}, na lista do lote` : ''}`
     exigirCartao({ ferramenta: 'aprovacao.decidir_lote', papel: 'financeiro', registro: { tabela: 'lote_faturamento', id: l.id }, resumo: `Faturamento de ${l.competencia}: ${l.quantidade} cobranças, ${emReais(deReais(l.total))}, com as NFS-e. ${vencimentos}. ${(l.excecoes as unknown[]).length} exceções ficam de fora${conferir.length ? `. Atenção, ${conferir.length} para conferir antes: ${avisos}${conferir.length > 10 ? ` E mais ${conferir.length - 10}, na lista do lote.` : ''}` : ''}` })
     pedir(FILAS_FIN.lote, { lote_id: l.id })
     // Aprovado dias depois de preparado: nenhum boleto sai vencido, nem em cima da hora.

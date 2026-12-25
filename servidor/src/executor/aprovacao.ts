@@ -268,7 +268,13 @@ async function conferirCartaoDoSistema(tx: Tx, s: Sessao, c: Registro & Record<s
   // Fora da assinatura, o cartão do sistema só guarda o que se pode editar: nada mais chega à tela por ali.
   if (Object.keys((c.extras as object | null) ?? {}).some((k) => k !== 'edicao')) throw outro('extras')
   const bs = new BancoServidor(s.claims.escritorio_id)
-  const e = await rodar(tx, bs, p).then(() => null, (x: unknown) => x)
+  let naoSai: string | undefined
+  const e = await rodar(tx, bs, p).then((r) => ((naoSai = (r as { nao_sai?: string } | null)?.nao_sai), null), (x: unknown) => x)
+  // O que ele faria não se faz mais, nem aprovado: a operação já derrubou o cartão e deu ao pedido o caminho de quem escreve.
+  if (!e && naoSai) {
+    await aplicar(tx, bs, p)
+    return erroComCommit(new ErroApi('REGRA_DE_NEGOCIO', { mensagem: `Este cartão foi cancelado: ${naoSai}.` }))
+  }
   // Recusada pela regra (paga, em pausa): a decisão diz o porquê, como sempre.
   if (e && !(e instanceof ErroAprovacao)) throw e
   if (!(e instanceof ErroAlcada) || e.ferramenta !== c.ferramenta) throw outro('operacao')

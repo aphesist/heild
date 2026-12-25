@@ -1,7 +1,7 @@
 import { contextoAtual, ErroPermissao, ErroRegra } from '@heild/dominio'
 import { agora, dataCurta, deReais, dia, diasEntre, emReais, hoje, paraReais, percentual, ratear, somar, somarDias, somarDiasUteis, somarMeses, atrasadoAntesDe, type Centavos, vencimentoNoCartao, PRAZO_MINIMO } from '../dinheiro.ts'
 import { aprovadores, autorizado, avisoDaGestao, banco, congelado, primeiroMesAberto, exigirCartao, exigirLinha, exigirMesAberto, mesFechado, FILAS_FIN, encerrarPausa, gravar, historico, novoId, pausasDe, pedir, pessoaAtual, politica, quem, recusar, type Reg } from '../banco-pedido.ts'
-import { cobrirLacunas, separarAsDela, restoDaDevolvida, parteLivre, parteQueOProvedorDevolveu, devolvidaAqui, repartirRetido, textoDaFalta, avisoDoQueFaltou, aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, CANAL_DO_CRM, esperaDaGestao, pausasQueValem, retidoDe, mesmasLinhas, partesDaResposta, paraQuemRecebe, primeiroNome, semDinheiro, repeteHonorario, avisoFormal, canalDe, comoEra, guardarBaixa, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Lacuna, type Linha, type PlanoBaixa, type ParcelaBaixa, type Resposta } from '../regras.ts'
+import { cobrirLacunas, separarAsDela, restoDaDevolvida, parteLivre, parteQueOProvedorDevolveu, devolvidaAqui, repartirRetido, textoDaFalta, avisoDoQueFaltou, aceitaPagamento, ajustarPartes, comDadosParaPagar, concessaoAntiga, creditoLivre, esperaAviso, ehAcordo, esperaDaGestao, pausasQueValem, retidoDe, mesmasLinhas, partesDaResposta, lembreteNaoSai, textoDoPasso, primeiroNome, semDinheiro, repeteHonorario, avisoFormal, canalDe, comoEra, guardarBaixa, CATEGORIA_COBRANCA, chaveDeEmissao, deQuemEOAviso, descontosDaDivida, descontosDoCliente, DIAS_PARECIDOS, encargos, estornarComOutros, gruposDeNota, MESES_DO_ACUMULADO, NOTA, grupoDe, outrosPagamentos, passaDoLimite, pctTexto, perguntaDaBaixa, perguntaDeDevolvido, planejarBaixa, planejarDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, totalDasLinhas, type EntrouPor, type Lacuna, type Linha, type PlanoBaixa, type ParcelaBaixa, type Resposta } from '../regras.ts'
 import type { E } from '../entradas.ts'
 
 /* ---------- Peças ---------- */
@@ -756,14 +756,30 @@ export const cobrancas = {
     if (passo.situacao !== 'cartao') recusar('Este lembrete já foi tratado.', 'JA_DECIDIDO')
     exigirSemPausa(c)
     exigirSaldoCerto(c)
-    const cv = conversaDe(c.cliente_id) ?? recusar('O cliente não tem conversa no CRM.')
-    if (cv.canal_id) recusar(`A conversa de ${nomeDoCliente(c)} é por ${CANAL_DO_CRM}`)
+    const cv = conversaDe(c.cliente_id)
+    // O nome da saudação é de quem recebe agora, e só se escreve ao preparar o cartão, a partir do texto da política. O que a pessoa aprovou, editado ou não, sai letra por letra.
+    const preparando = contextoAtual().ator.tipo === 'sistema'
+    const texto = preparando && passo.extras?.modelo ? textoDoPasso({ texto: String(passo.extras.modelo), contato: primeiroNome((cv?.pessoa_id && banco().obter('pessoa', cv.pessoa_id)?.nome) || nomeDoCliente(c)), competencia: c.competencia, vencimento: dia(passo.vencimento) }) : e.texto
+    const naoSai = lembreteNaoSai(cv)
+    if (naoSai || !cv) {
+      const { situacao, porque } = naoSai!
+      if (!preparando || !passo.cartao_id) return recusar(`O lembrete a ${nomeDoCliente(c)} não sai: ${porque}.`)
+      // A conversa ganhou canal depois do pedido: este cartão nunca mais poderia ser aprovado. Ele cai, e o lembrete fica com uma pessoa, como o de quem já tinha canal.
+      banco().cancelamentos.push({ cartao_ids: [passo.cartao_id], motivo: `O lembrete não sai mais por aqui: ${porque}.` })
+      gravar(
+        [
+          ['passo_regua', { ...passo, situacao, extras: { ...passo.extras, ...(situacao === 'a_escrever' ? { tipo: 'lembrete', texto, porque } : {}) } }],
+          avisoDaGestao({ id: `fin-regua-${passo.id}`, cliente_id: c.cliente_id, titulo: `Lembrete de cobrança não enviado a ${nomeDoCliente(c)}`, corpo: `${c.numero}: ${porque}.`, acao: { modulo: 'financeiro', cobranca_id: c.id } }),
+        ],
+        { nome: 'cobranca.regua', ferramenta: 'cobranca.pausar_regua', cliente_id: c.cliente_id, ref: c.id, texto: `Régua de ${c.numero}: o lembrete que esperava aprovação não sai (${porque})`, dados: { passo_id: passo.id } },
+      )
+      return { id: passo.id, nao_sai: porque }
+    }
     const via = viaQueVale(c.id)
     // Um pagamento em parte tirou o boleto que o cartão mostrava: sem outro a caminho, o lembrete vai com o valor de agora, e quem aprova lê que ele sai sem boleto.
     if (!via && viaACaminho(c.id)) recusar('O boleto ou o Pix desta cobrança está sendo trocado agora: aprove de novo em instantes.')
     const pagar = via ?? {}
     // O cartão mostra a mensagem inteira, com o boleto e o Pix, e para quem vai: é isso que sai.
-    const texto = paraQuemRecebe(e.texto, passo.extras?.contato, primeiroNome((cv.pessoa_id && banco().obter('pessoa', cv.pessoa_id)?.nome) || nomeDoCliente(c)))
     const envio = envioLido(cv, comDadosParaPagar('', pagar))
     exigirCartao({ ferramenta: 'cobranca.pausar_regua', papel: 'financeiro', cliente_id: c.cliente_id, registro: { tabela: 'cobranca', id: c.id }, congelado: envio, ...(texto === e.texto ? {} : { entrada: { ...e, texto } }), resumo: `Enviar a ${nomeDoCliente(c)}, ${destinoDe(cv)} (${c.numero}, ${emReais(deReais(c.valor) - deReais(c.valor_pago))} em aberto${via ? '' : '; sem boleto nem Pix valendo: para mandar com eles, emita a 2ª via antes'}): ${comDadosParaPagar(texto, pagar)}` })
     exigirOLido('cobranca.pausar_regua', envio)
@@ -1120,7 +1136,7 @@ function eODevolvido(r: Reg, m: Reg, antigas: ReturnType<typeof cobrirLacunas>, 
     const parte: Reg = { id: novoId('rc'), parte_de: m.id, cobranca_id: null, sugestao_cobranca_id: dela.id, cliente_id: dela.cliente_id, valor: paraReais(credito), moeda: 'BRL', pago_em: dia(m.pago_em), meio: m.meio, tarifa: 0, pagador: m.pagador, origem: m.origem, situacao: 'nao_localizado', entrou_por: devolvido.entrou_por }
     linhas.push(...(temAberta(dela) ? baixa(dela, { parcela_id: null, valor: credito, pago_em: dia(m.pago_em), meio: m.meio, pagador: m.pagador, origem: m.origem }, parte).linhas : [['recebimento', parte] as [string, Reg], creditoDoCliente(dela, parte)]))
   }
-  if (pelaMesma) linhas.push(avisoDaGestao({ id: `fin-devolucao-dupla-${m.id}`, cliente_id: dela.cliente_id, titulo: 'Devolução anotada aqui e no provedor', corpo: `${dela.numero}: o escritório anotou a devolução de ${emReais(saiu)}, e o provedor avisou que devolveu ${emReais(deReais(r.valor))} em ${dataCurta(dia(r.estornado_em))}. Contamos uma só. Confira no banco se o dinheiro não saiu duas vezes.${pagavam(caidas)}`, acao: { modulo: 'financeiro', recebimento_id: m.id } }))
+  if (pelaMesma) linhas.push(avisoDaGestao({ id: `fin-devolucao-dupla-${m.id}`, cliente_id: dela.cliente_id, titulo: 'Devolução anotada aqui e no provedor', corpo: `${dela.numero}: o escritório anotou a devolução de ${emReais(saiu)}, e o provedor avisou que devolveu ${emReais(deReais(r.valor))} em ${dataCurta(dia(r.estornado_em))}. Contamos uma só${x.falta ? `, pelo que saiu daqui: foram ${emReais(x.falta)} a mais do que entrou, e o caixa mostra essa diferença` : ''}. Confira no banco se o dinheiro não saiu duas vezes.${pagavam(caidas)}`, acao: { modulo: 'financeiro', recebimento_id: m.id } }))
   if (x.falta && !pelaMesma) linhas.push(avisoDaGestao({ id: `fin-devolvido-a-mais-${m.id}`, cliente_id: dela.cliente_id, titulo: 'Devolvido mais do que entrou', corpo: `${dela.numero}: o escritório devolveu ${emReais(saiu)}, e o provedor avisou ${cobre ? `${emReais(deReais(r.valor))}, dos quais ${emReais(cobre)} são do que ${[...new Set(antigas.cobre.map((y) => y.numero))].join(' e ')} já tinha como pago` : `só ${emReais(deReais(r.valor))}`}. Saíram ${emReais(x.falta)} a mais: decida como cobrar.`, acao: { modulo: 'financeiro', recebimento_id: m.id } }))
   gravar(linhas, ev(`os ${emReais(deReais(r.valor))} que o provedor avisou são o recebimento de ${dela.numero} já devolvido ao cliente${!credito && !pelaMesma && x.sobra ? `; os ${emReais(x.sobra)} que não voltaram são a tarifa` : ''}`, m.id, { valor_centavos: x.valor, devolvido_centavos: saiu, ...(credito ? { credito_centavos: credito } : {}) }))
   reabrirSemPartes(caidas, motivo, ev)

@@ -736,9 +736,9 @@ export function textoDoPasso(o: { texto: string; contato: string; competencia: s
 export const semDinheiro = (centavos: Centavos) => `Ficou sem recebimento: ${emReais(centavos)} do que esta cobrança tem como pago voltaram ou foram desfeitos no provedor`
 /** Como se chama quem recebe: o contato da conversa; sem contato, o cliente. */
 export const primeiroNome = (nome: unknown) => String(nome ?? '').trim().split(/\s+/)[0] ?? ''
-/** O texto escrito para `de`, quando quem recebe agora é `para`: troca o nome da saudação, e só ele. */
-export const paraQuemRecebe = (texto: string, de: string | undefined, para: string) =>
-  !de || de === para ? texto : texto.replace(new RegExp(`(?<![\\p{L}\\p{N}])${de.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u'), () => para)
+/** Por que o lembrete não sai por esta conversa, e em que situação fica o passo até uma pessoa escrever. Nulo: sai. */
+export const lembreteNaoSai = (cv: Record<string, unknown> | undefined) =>
+  !cv ? { situacao: 'sem_conversa', porque: 'o cliente não tem conversa no CRM' } : cv.canal_id ? { situacao: 'a_escrever', porque: `a conversa dele é por ${CANAL_DO_CRM.replace(/\.$/, '')}` } : null
 /** A mensagem com o que o cliente precisa para pagar, da via que vale agora. */
 export const comDadosParaPagar = (texto: string, v: { linha_digitavel?: string | null; pix_copia_cola?: string | null; url?: string | null }) =>
   [texto, v.linha_digitavel && `Boleto: ${v.linha_digitavel}`, v.pix_copia_cola && `Pix copia e cola: ${v.pix_copia_cola}`, v.url && `Fatura: ${v.url}`].filter(Boolean).join('\n')

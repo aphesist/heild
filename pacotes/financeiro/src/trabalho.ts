@@ -4,7 +4,7 @@ import { FILAS_FIN, novoId } from './banco-pedido.ts'
 import { agora, comPrazo, vencimentoAoSair, diaLocal, diasEntre, diaUtil, dataCurta, deReais, dia, atrasadoAntesDe, emReais, hoje, paraReais, somar, somarDias, somarDiasUteis, type Centavos } from './dinheiro.ts'
 import type { PortaCartoes, PortaConectores, PortaNotas } from './portas.ts'
 import { Achado, NAO_CONFIRMADO, provedores, Titulo, type AvisoPagamento } from './provedores/index.ts'
-import { cobrirLacunas, separarAsDela, restoDaDevolvida, parteLivre, parteQueOProvedorDevolveu, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, esperaDaGestao, etapaDoLembrete, SEM_RESPOSTA, partesDaResposta, primeiroNome, semDinheiro, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, CANAL_DO_CRM, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
+import { cobrirLacunas, separarAsDela, restoDaDevolvida, parteLivre, parteQueOProvedorDevolveu, repartirRetido, textoDaFalta, type Lacuna, avisoDoQueFaltou, aceitaPagamento, ordemDaMarca, retidoDe, esperaDaGestao, etapaDoLembrete, SEM_RESPOSTA, partesDaResposta, primeiroNome, semDinheiro, ajustarPartes, canalDe, comoEra, creditoDoCliente, creditoLivre, DIAS_PARECIDOS, comDadosParaPagar, ehAcordo, deQuemEOAviso, estornarComOutros, honorarioParecido, outrosPagamentos, perguntaDeDevolvido, planejarMesmo, recebimentoUsado, refazBaixa, repeteHonorario, lembreteNaoSai, CATEGORIA_COBRANCA, chaveDeEmissao, documentoServe, emDemonstracao, gruposDeNota, hashDasLinhas, montarFatura, normalizarDocumento, oQueOlhar, passoDeHoje, planejarBaixa, SETOR, textoDoPasso, type EntrouPor, type Linha, type PassoRegua, type PlanoBaixa } from './regras.ts'
 import { agrupar, aprovadoresSql, avisar, centavos, inserir, mudar, paraParcela, type L } from './sql.ts'
 
 /**
@@ -591,6 +591,9 @@ async function desfazerRecebimento(b: Base, tx: Tx, esc: string, o: { antes: L |
   } else {
     const [f] = await tx`select public.mes_financeiro_fechado(${esc}, ${antes.competencia_caixa}) as fechado`
     const motivo = `Recebimento em dinheiro desfeito no provedor (${o.detalhe})`
+    // O crédito que ele tinha criado, e que já voltou ao cliente, saiu do caixa de verdade: nada entrou para cobrir, e a gestão lê quanto.
+    const [saiu] = await tx`select coalesce(sum(round(valor * 100)), 0)::int as c from recebimento where parte_de = ${antes.id} and situacao = 'estornado' and arquivado_em is null`
+    volta = { voltou: true, passou: saiu!.c }
     await mudar(tx, 'recebimento', antes.id, f?.fechado ? { ...SEM_PROVEDOR, situacao: 'estornado', estornado_em: hoje(), motivo, extras } : { arquivado_em: agora().toISOString(), motivo })
     const { alvo, coberta, outras } = await derrubar(tx, antes, encargosDe((await tx`select juros_mes, multa from politica_financeira where arquivado_em is null limit 1`)[0]), motivo, 'desfeito')
     corpo = `${nome}: desmarcaram no painel do provedor o recebimento em dinheiro de ${valor}, e ele deixou de contar${f?.fechado ? ', neste mês, porque o dele já fechou' : ''}. ${!alvo ? '' : coberta ? 'Outro pagamento da cobrança ficou no lugar.' : refazBaixa(alvo as never) ? 'A cobrança está em aberto de novo.' : `${alvo.numero} já saiu do contas a receber.`}${outras.length ? ` O que tinha sobrado dele pagava ${outras.join(' e ')}: confira.` : ''}`.trim()
@@ -1283,12 +1286,13 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   // Sozinha, só para os clientes-piloto: para os outros, vale o cartão.
   const daCategoria = await modoDeEnvioPara(tx, CATEGORIA_COBRANCA, c.cliente_id)
   const modo = p.quem === 'gestor' && daCategoria === 'automatico' ? 'cartao' : daCategoria
-  const parado = modo === 'desligado' ? 'desligado' : !cv ? 'sem_conversa' : cv.canal_id || !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'a_escrever' : null
+  const naoSai = lembreteNaoSai(cv)
+  const parado = modo === 'desligado' ? 'desligado' : naoSai ? naoSai.situacao : !(pc?.linha_digitavel || pc?.pix_copia_cola || pc?.url) ? 'a_escrever' : null
   const [pessoa] = cv?.pessoa_id ? await tx`select nome from pessoa where id = ${cv.pessoa_id}` : []
   const contato = primeiroNome(pessoa?.nome ?? c.cliente_nome)
   const texto = textoDoPasso({ texto: p.texto, contato, competencia: c.competencia, vencimento })
   if (parado) {
-    const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : parado === 'sem_conversa' ? 'o cliente não tem conversa no CRM' : cv!.canal_id ? `a conversa dele é por ${CANAL_DO_CRM.replace(/\.$/, '')}` : 'ainda não há boleto nem Pix emitido'
+    const porque = parado === 'desligado' ? 'o envio desta categoria está desligado' : naoSai ? naoSai.porque : 'ainda não há boleto nem Pix emitido'
     // O cliente não foi avisado: o passo guarda o texto, e a cobrança o mostra até alguém escrever ou dispensar.
     await contar(parado, parado === 'a_escrever' ? { extras: { tipo: 'lembrete', texto, porque } } : {})
     await aviso(`Lembrete de cobrança não enviado a ${c.cliente_nome}`, `${c.numero}: ${porque}.`)
@@ -1297,8 +1301,8 @@ async function darPasso(b: Base, tx: Tx, esc: string, cobranca_id: string, d: st
   }
   if (modo === 'cartao') {
     // O cartão mostra a mensagem com o boleto e o Pix de agora; se uma 2ª via os trocar antes da decisão, nasce outro cartão.
-    // Se a conversa mudar até a decisão, é por este nome que se troca a saudação.
-    await contar('cartao', { extras: { contato } })
+    // Se quem recebe mudar até a decisão, a saudação se refaz deste texto, no cartão novo: nunca no que já foi aprovado.
+    await contar('cartao', { extras: { modelo: p.texto } })
     const cartao = await pedirCartao('cobranca.enviar_lembrete', { cobranca_id: c.id, passo_id: passo.id, texto })
     await registrar('mensagem esperando aprovação', { cartao_id: cartao })
     return 1

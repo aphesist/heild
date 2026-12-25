@@ -282,6 +282,10 @@ Pedem cartão, mas quem pediu pode aprovar se tiver alçada: `cobranca.criar`, `
 - O fracionamento não vê contas do mesmo fornecedor a mais de 15 dias uma da outra, nem nomes diferentes sem CPF ou CNPJ. A janela de 15 dias foi confirmada pela coordenação.
 - As consultas de confirmação (Efí e Inter) seguem o formato que se conhece da API; conferir no ensaio, como o resto desses dois.
 - O extrato entra por arquivo OFX. Open Finance fica para a trilha dos conectores.
+- **Cartão de aviso formal ou de pausa pedido antes da contestação** segue aberto depois dela. Aprovar é recusado, com o motivo; ele não cai sozinho.
+- Trocar e destrocar a resposta sobre um boleto já devolvido deixa o recebimento sem `cobranca_id`. O caixa e o crédito estão certos; falta a ligação na ficha.
+- Conversa por e-mail: o caminho da régua só é exercitado pelo `canal_id`, como o do WhatsApp. Não há teste com um canal de e-mail de verdade.
+- O `c4c1c5d6` (Efí e Inter) não foi testado contra o cofre.
 - O orçado e realizado só responde com 6 meses fechados e um orçamento aprovado.
 
 ## 8. Testes
@@ -792,7 +796,7 @@ Regressões: "com o CRM: sozinha, só para o cliente-piloto" e "cliente só com 
 
 ## 23. Leitura independente do `77c6df3c`: item → o que foi feito
 
-As regressões têm o nome "11ª", em `servidor/test/financeiro.test.ts`. Tirando cada correção, a regressão dela cai. A exceção é uma guarda em `voltarAoQueEra` (a sobra da baixa é zerada antes de ela se desfazer): a correção de 90060/76 passou a cobrir a entrada dela, e nenhum cenário a alcança hoje.
+As regressões têm o nome "11ª", em `servidor/test/financeiro.test.ts`. Tirando cada correção, a regressão dela cai. Isso inclui a guarda de `voltarAoQueEra` (a sobra da baixa é zerada antes de ela se desfazer), que antes se dizia aqui inalcançável: a releitura achou o caminho, e sem ela o crédito passa de R$ 500,00 a R$ 800,00 (regressão "13ª, 2").
 
 | Item | O que foi feito |
 |---|---|
@@ -819,9 +823,9 @@ O vencimento chega ao cliente, e o sistema o empurrava sem dizer. Agora o cartã
 | Do lote, e a que substitui uma do lote | A do contrato, ou hoje mais 5 dias, a maior | A menos de 5 dias do vencimento, vence 5 dias depois de sair |
 | Avulsa, acordo e a que substitui uma avulsa | A que a pessoa escolheu | Só muda depois do próprio dia: vence 5 dias depois de sair |
 
-O cartão do lote traz quantas cobranças vencem em cada data, e o cliente, o valor e o vencimento das 10 primeiras. As outras estão na lista do lote. O selo dessa regra e a conferência pelo cofre ficam para o PR da prova de decisão (BE-E4A).
+O cartão do lote traz quantas cobranças vencem em cada data, e o cliente, o valor e o vencimento das 10 de maior valor. As outras estão na lista do lote (`lote_faturamento.obter`), que mostra, por cliente, o valor e a data que vão ao provedor, pela mesma conta e no mesmo instante. **Pendência da trilha da tela:** mostrar essa lista por cliente antes de aprovar. O selo dessa regra e a conferência pelo cofre ficam para o PR da prova de decisão (BE-E4A).
 
-Regressões: "11ª. o vencimento do cartão…", que comparam o texto do cartão com o corpo do pedido ao provedor simulado, inclusive com a data empurrada.
+Regressões: "11ª. o vencimento do cartão…", que comparam o texto do cartão com o corpo do pedido ao provedor simulado, inclusive com a data empurrada, e "13ª, 4", para as 10 maiores e a lista.
 
 ### C. De onde vem a verdade
 
@@ -877,3 +881,37 @@ Regressões: "11ª. o vencimento do cartão…", que comparam o texto do cartão
 | 90060/76 e 90066/0 | A sobra que pagava a própria cobrança contava como usada em outra | Volta para dentro da baixa antes de refazer a conta |
 
 Do livro do próprio modelo, onde o sistema estava certo: 41002/77, 90016/94, 90018/75, 90072/90 e 90082/26.
+
+## 24. Releitura do `6f2dd739`: item → o que foi feito
+
+As regressões têm o nome "13ª".
+
+| Item | O que foi feito |
+|---|---|
+| **1.** O texto aprovado mudava no envio | O nome de quem recebe só se escreve ao **preparar** o cartão, a partir do texto da política guardado no passo. O que a pessoa aprovou, editado ou não, sai letra por letra: não há mais função que troque palavra no texto (`paraQuemRecebe` saiu). Irmão achado: na **segunda** troca de contato a saudação ficava com o nome antigo. O aviso formal já saía do texto congelado no cartão, e o boleto anexado é o que o cartão mostrou, conferido na hora |
+| **2.** A guarda alcançável | Regressão com o roteiro da releitura |
+| **3.** O modelo | Abaixo |
+| **4.** O cartão do lote | As 10 de maior valor, o total e as contagens por data; a lista do lote com a data de agora |
+| **5.** Cartão preso | A conversa ganhou canal (ou deixou de existir) depois do pedido: o cartão cai com o motivo, o passo fica `a_escrever` (ou `sem_conversa`) com o texto, e a gestão é avisada, como em quem já tinha canal |
+| **6.** `valor_pago` do que já estava pago | A migração preenche: a cobrança e a parcela pagas, pelo valor delas; a que recebeu em parte ou virou acordo, pelos recebimentos confirmados. Vem antes dos gatilhos do mês, e vale também em mês fechado. Conferido com a migração aplicada a um banco com as cobranças antigas dentro. A semente da demonstração, que entra depois da migração, faz a mesma conta (`servidor/src/banco/semear.ts`) |
+| Achado aqui, pelo livro novo do modelo | A marca em dinheiro sem baixa criava crédito, ele voltava ao cliente, e a marca caía. O caixa ficava certo, negativo, mas o aviso não dizia que saiu dinheiro que nunca entrou. Agora diz quanto ("13ª, 3") |
+
+### O modelo
+
+- **A baixa já devolvida.** Quatro roteiros em cada 50 da marca devolvem a baixa inteira, juntam a ela um boleto maior, usam ou não o crédito que nasce, e trocam a resposta. O teste exige um mínimo de vezes com o crédito já devolvido e a troca recusada.
+- **64001/109.** A conta do prejuízo contava uma parte arquivada. Era do modelo; o sistema estava certo.
+- **Livro do usado.** O que pagou outra cobrança, o que voltou e o que ficou retido se contam no roteiro. Quando uma cobrança sai do contas a receber, o que ela tinha como pago, e por quem, passa ao livro: dali em diante ele não muda (M18), e o que o dinheiro de pé não cobre é falta, e não crédito. O crédito esperado não usa mais `extras.ficou_pago`, nem a soma das faltas, nem as notificações.
+- **M17.** Se voltou ao cliente mais do que entrou, pelo livro, a gestão leu o valor. É o que acusa o crédito que nasce de novo depois de devolvido.
+
+**O que ainda se lê do sistema, linha por linha:**
+
+| Onde | O que se lê | O que o segura |
+|---|---|---|
+| M3, `nasAbertas` | O `valor_pago` das cobranças que ainda se refazem | M15 compara cada uma com o que o roteiro pôs nela; M2, com os recebimentos dela |
+| `levouAoSair` | Quem pagava o quê, uma vez, no passo em que a cobrança sai do contas a receber | O total dela já foi conferido pelo M15 enquanto se refazia, e depois não muda (M18) |
+| `onde` | Em que registro está o pagamento do provedor | M13: um só, com o valor que ele disse |
+| M1 e M11 | `ficou_pago`, partes e avisos | São conferências do sistema com ele mesmo, e não entram mais na conta do crédito |
+| Primeiro modelo, `doSistema` | O prejuízo e a tarifa, **só** nos roteiros em que a pessoa errou: o dinheiro pode estar ligado ao movimento errado, e o livro não diz em que registro está | Sem erro da pessoa, tudo sai do livro |
+| Primeiro modelo, `regua` | O que abateu a segunda cobrança, do `valor_pago` dela | A régua também é conferida pelo segundo modelo (M8) |
+
+**O lembrete em conversa arquivada ou transferida não está no modelo**, que é do dinheiro e tem uma conversa só por cliente. Fica nos testes fixos "11ª, D", "12ª" e "13ª", na fila e na API.

@@ -1272,6 +1272,34 @@ describe('revisão independente: um cenário por achado', () => {
       expect(await enviado(cs[0]!)).toBe('2027-07-03')
     })
   })
+  it('13ª, 6. o que já estava pago antes da coluna fica com o valor pago de verdade, na migração e na semente', async () => {
+    const ler = async (sql: any) => ({
+      cobrancas: await sql`select id, valor_pago::float8 as pago from cobranca where escritorio_id = ${ESC} and id in ('cb-c1-10','cb-c2-10','cb-c3-10','cb-c5-10','cb-c8-11','cb-c1-11') order by id`,
+      parcelas: await sql`select id, valor_pago::float8 as pago from parcela where escritorio_id = ${ESC} and id like 'pc-c2-10-%' order by id`,
+    })
+    const certo = {
+      cobrancas: [['cb-c1-10', 7500], ['cb-c1-11', 0], ['cb-c2-10', 1675], ['cb-c3-10', 5780], ['cb-c5-10', 14800], ['cb-c8-11', 3200]].map(([id, pago]) => ({ id, pago })),
+      parcelas: [{ id: 'pc-c2-10-1', pago: 1675 }, { id: 'pc-c2-10-2', pago: 0 }],
+    }
+    const texto = readFileSync(new URL('../../app/supabase/migrations/20261224130000_e7b_financeiro.sql', import.meta.url), 'utf8')
+    const [de, ate] = [texto.indexOf('-- O que já estava pago antes desta coluna'), texto.indexOf('-- Fim do valor pago.')]
+    expect(de > 0 && ate > de && ate < texto.indexOf('create trigger mes_aberto before insert or update on public.cobranca')).toBe(true)
+    class Voltar extends Error {}
+    await adm.begin(async (tx) => {
+      // Como estava antes dela: a semente do app, sem a coluna preenchida.
+      const { semearEscritorio } = await import('../src/banco/semear.ts')
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: 'semente', role: 'authenticated', app_metadata: { escritorio_id: ESC } })}, true)`
+      await semearEscritorio(tx as never, ESC)
+      expect(await ler(tx)).toEqual(certo)
+      await tx`update cobranca set valor_pago = 0 where escritorio_id = ${ESC}`
+      await tx`update parcela set valor_pago = 0 where escritorio_id = ${ESC}`
+      await tx.unsafe(texto.slice(de, ate))
+      expect(await ler(tx)).toEqual(certo)
+      throw new Voltar()
+    }).catch((e: unknown) => {
+      if (!(e instanceof Voltar)) throw e
+    })
+  })
   it('5. acima do limite do Gestor só contam Administradores, nas duas aprovações', async () => {
     await adm`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${ESC}, 'u-adm2', 'p-adm2', 'Rui Prado', 'administrador', 'rui@teste.invalid', 'ativo')`
     try {
@@ -5035,6 +5063,43 @@ describe('sexta leitura: um cenário por item', () => {
       expect(await passos(nova)).toHaveLength(0)
     })
 
+    it('13ª, 4. o cartão do lote lista os dez maiores por valor, e a lista do lote mostra a data que sai agora', async () => {
+      const valor = (i: number) => (i * 7 % 13 + 1) * 1_000_000 + i
+      dia('2027-08-02')
+      const lote = ok(await f(fabia, 'faturamento.preparar_lote', { competencia: '2027-08' })).lote_id as string
+      // Treze clientes a mais, fora da ordem do valor, com o vencimento de quando o lote foi preparado.
+      const ks: string[] = []
+      for (let i = 0; i < 13; i++) {
+        const k = await cliente()
+        ks.push(k)
+        await adm`update cliente set nome = ${`Lote ${String(i).padStart(2, '0')} ${k}`} where escritorio_id = ${ESC} and id = ${k}`
+        await adm`insert into lote_item select (jsonb_populate_record(x, ${adm.json({ id: `li-${k}`, cliente_id: k, valor_centavos: valor(i), vencimento: '2027-08-07' })})).* from lote_item x where escritorio_id = ${ESC} and lote_id = ${lote} and situacao = 'incluido' order by id limit 1`
+      }
+      try {
+        dia('2027-08-12')
+        const r = await f(fabia, 'faturamento.aprovar_lote', { lote_id: lote })
+        expect(r.status, JSON.stringify(r.corpo)).toBe(202)
+        const { resumo_humano } = await um(adm`select resumo_humano from cartao_aprovacao where id = ${r.corpo.cartao_id}`)
+        const nomes = [...resumo_humano.matchAll(/(Lote \d\d [^,;]+), R\$/g)].map((m: RegExpMatchArray) => m[1])
+        const maiores = ks.map((k, i) => ({ nome: `Lote ${String(i).padStart(2, '0')} ${k}`, v: valor(i) })).sort((a, b) => b.v - a.v).slice(0, 10).map((x) => x.nome)
+        expect(nomes).toEqual(maiores)
+        expect(resumo_humano).toContain('As 10 maiores: ')
+        // A lista que o cartão cita mostra, de cada cliente, o valor e a data que vão ao provedor.
+        const itens: Record<string, any>[] = []
+        for (let cursor: string | null = null, primeira = true; primeira || cursor; primeira = false) {
+          const p: Record<string, any> = ok(await f(fabia, 'lote_faturamento.obter', { lote_id: lote, situacao: 'incluido', limite: 10, ...(cursor ? { cursor } : {}) }))
+          itens.push(...p.itens)
+          cursor = p.proximo ?? null
+        }
+        const datas = itens.map((i) => i.vencimento).sort()
+        expect(itens.filter((i) => ks.includes(i.cliente_id)).map((i) => [i.valor_centavos, i.vencimento]).sort()).toEqual(ks.map((_k, i) => [valor(i), '2027-08-17']).sort())
+        for (const d of new Set(datas)) expect(resumo_humano).toContain(`${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)} (${datas.filter((x) => x === d).length})`)
+        ok(await f(fernanda, 'aprovacao.decidir', { cartao_id: r.corpo.cartao_id, decisao: 'recusado', comentario: 'Só para ler' }))
+      } finally {
+        await adm`update lote_faturamento set arquivado_em = now() where escritorio_id = ${ESC} and id = ${lote}`
+      }
+    })
+
     /** Com um passo que pede cartão no dia do vencimento, e o cliente com as conversas dadas, da mais antiga para a mais nova. */
     const comLembrete = async (nomes: string[], fazer: (x: { k: string; c: Awaited<ReturnType<typeof cobrar>>; conversas: string[]; cartao: () => Promise<Record<string, any>>; aprovar: (id: string) => Promise<Chamada>; saiu: () => Promise<Record<string, any>[]> }) => Promise<void>) => {
       const { regua } = await um(adm`select regua from politica_financeira where escritorio_id = ${ESC}`)
@@ -5058,13 +5123,13 @@ describe('sexta leitura: um cenário por item', () => {
       }
     }
     it('11ª, D. o lembrete vai à conversa mais recente não arquivada, com o nome do contato dela', async () =>
-      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, c, cartao, aprovar, saiu }) => {
+      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, cartao, aprovar, saiu }) => {
         await adm`update conversa set arquivado_em = now() where escritorio_id = ${ESC} and id = ${conversas[1]!}`
         await andarEm('2026-11-23')
-        // Já no pedido, e não só no cartão: na categoria automática não há cartão.
-        expect((await um(adm`select extras->>'contato' as nome from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`)).nome).toBe('Lucas')
         const k = await cartao()
         expect([k.argumentos.congelado.conversa_id, k.resumo_humano]).toEqual([conversas[0], expect.stringMatching(/na conversa com Lucas Prado[^]*Olá, Lucas\./)])
+        // Já no pedido da fila, e não só no que a operação mostra: na categoria automática não há cartão.
+        expect(k.argumentos.entrada.texto).toBe('Olá, Lucas. Segue o lembrete.')
         ok(await aprovar(k.id))
         expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
       }))
@@ -5080,6 +5145,60 @@ describe('sexta leitura: um cenário por item', () => {
         expect([segundo.id, segundo.resumo_humano.includes('Marina'), segundo.resumo_humano]).toEqual([r.corpo.detalhes.cartao_novo, false, expect.stringMatching(/na conversa com Lucas Prado[^]*Olá, Lucas\./)])
         ok(await aprovar(segundo.id))
         expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
+      }))
+    /** Quem recebe pela conversa passa a ser outra pessoa. */
+    const trocarContato = async (conversa: string, k: string, nome: string) => {
+      const id = `ps-${k}-${nome}`
+      await adm`insert into pessoa select (jsonb_populate_record(p, ${adm.json({ id, nome })})).* from pessoa p where escritorio_id = ${ESC} and id = (select pessoa_id from conversa where escritorio_id = ${ESC} and id = 'cv9')`
+      await adm`update conversa set pessoa_id = ${id} where escritorio_id = ${ESC} and id = ${conversa}`
+    }
+    const editar = (id: string, texto: string) => f(fabia, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado', argumentos_editados: { texto } })
+    it('13ª, 1. o que a pessoa aprovou sai letra por letra, também com o nome do contato antigo no texto que ela escreveu', async () =>
+      comLembrete(['Lucas Prado'], async ({ k, conversas, cartao, aprovar, saiu }) => {
+        await andarEm('2026-11-23')
+        await trocarContato(conversas[0]!, k, 'Marina Reis')
+        const r = await aprovar((await cartao()).id)
+        expect(r.status).toBe(409)
+        const novo = await cartao()
+        expect(novo.argumentos.entrada.texto).toBe('Olá, Marina. Segue o lembrete.')
+        const escrito = 'Olá Marina, o Lucas saiu; segue a cobrança'
+        ok(await editar(novo.id, escrito))
+        const [m] = await saiu()
+        expect(m!.corpo.split('\nBoleto:')[0]).toBe(escrito)
+      }))
+    it('13ª, 1. o contato muda duas vezes antes da aprovação: a saudação de cada cartão é a de quem recebe', async () =>
+      comLembrete(['Lucas Prado'], async ({ k, conversas, cartao, aprovar, saiu }) => {
+        await andarEm('2026-11-23')
+        for (const nome of ['Marina Reis', 'Otávio Luz']) {
+          await trocarContato(conversas[0]!, k, nome)
+          expect((await aprovar((await cartao()).id)).status).toBe(409)
+          expect((await cartao()).argumentos.entrada.texto).toBe(`Olá, ${nome.split(' ')[0]}. Segue o lembrete.`)
+        }
+        ok(await aprovar((await cartao()).id))
+        expect((await saiu()).map((m) => m.corpo.split('\n')[0])).toEqual(['Olá, Otávio. Segue o lembrete.'])
+      }))
+    it.each([['ganhou canal', 'a_escrever'], ['foi arquivada, e era a única', 'sem_conversa']])('13ª, 5. a conversa %s depois do cartão: ele cai com o motivo, o passo fica %s, e a gestão é avisada', async (_caso, situacao) =>
+      comLembrete(['Lucas Prado'], async ({ k, c, conversas, cartao, aprovar, saiu }) => {
+        await andarEm('2026-11-23')
+        const { id } = await cartao()
+        const canal = `cn-${k}`
+        if (situacao === 'a_escrever') {
+          await adm`insert into canal (escritorio_id, id, conector, nome, endereco, ref_externa, situacao, setores_atendidos, conectado_em) values (${ESC}, ${canal}, 'whatsapp_web', 'Financeiro', '554133330078', ${canal}, 'conectado', '{gestao_atendimento}', now())`
+          await adm`update conversa set canal_id = ${canal} where escritorio_id = ${ESC} and id = ${conversas[0]!}`
+        } else await adm`update conversa set arquivado_em = now() where escritorio_id = ${ESC} and id = ${conversas[0]!}`
+        const r = await aprovar(id)
+        expect([r.status, r.corpo.codigo, r.corpo.mensagem]).toEqual([422, 'REGRA_DE_NEGOCIO', expect.stringMatching(/^Este cartão foi cancelado: /)])
+        expect(await um(adm`select status, comentario from cartao_aprovacao where escritorio_id = ${ESC} and id = ${id}`)).toEqual({ status: 'cancelado', comentario: expect.stringContaining('O lembrete não sai mais por aqui') })
+        const passo = await um(adm`select id, situacao, extras from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`)
+        expect(passo.situacao).toBe(situacao)
+        if (situacao === 'a_escrever') expect(passo.extras).toMatchObject({ tipo: 'lembrete', texto: 'Olá, Lucas. Segue o lembrete.', porque: expect.stringContaining('WhatsApp ou e-mail') })
+        const avisos = await adm`select titulo from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-${passo.id}%`}`
+        expect([avisos.length, avisos[0]!.titulo]).toEqual([1, expect.stringContaining('Lembrete de cobrança não enviado')])
+        // Decidir de novo não repete nada, e uma pessoa registra o que escreveu.
+        expect((await aprovar(id)).status).not.toBe(200)
+        expect(await adm`select 1 from notificacao where escritorio_id = ${ESC} and id like ${`fin-regua-${passo.id}%`}`).toHaveLength(1)
+        if (situacao === 'a_escrever') ok(await f(fernanda, 'cobranca.resolver_lembrete', { cobranca_id: c.id, passo_id: passo.id, desfecho: 'escrito' }))
+        expect(await saiu()).toEqual([])
       }))
     /** Transferida pela ferramenta do CRM. O aviso ao cliente é gravado na antiga, e pode ter hora depois da nova. */
     const transferir = async (id: string) => {
@@ -5099,13 +5218,12 @@ describe('sexta leitura: um cenário por item', () => {
         expect(await saiu()).toEqual([{ conversa_id: nova, corpo: expect.stringContaining('Olá, Marina.') }])
       }))
     it('12ª. transferida, e a que continua dela arquivada: o lembrete vai a outra conversa do cliente, com o nome certo já no pedido', async () =>
-      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, c, cartao, aprovar, saiu }) => {
+      comLembrete(['Lucas Prado', 'Marina Reis'], async ({ conversas, cartao, aprovar, saiu }) => {
         const nova = await transferir(conversas[1]!)
         await adm`update conversa set arquivado_em = now() where escritorio_id = ${ESC} and id = ${nova}`
         await andarEm('2026-11-23')
-        expect((await um(adm`select extras->>'contato' as nome from passo_regua where escritorio_id = ${ESC} and cobranca_id = ${c.id}`)).nome).toBe('Lucas')
         const k = await cartao()
-        expect(k.argumentos.congelado.conversa_id).toBe(conversas[0])
+        expect([k.argumentos.congelado.conversa_id, k.argumentos.entrada.texto]).toEqual([conversas[0], 'Olá, Lucas. Segue o lembrete.'])
         ok(await aprovar(k.id))
         expect(await saiu()).toEqual([{ conversa_id: conversas[0], corpo: expect.stringContaining('Olá, Lucas.') }])
       }))
@@ -5257,6 +5375,70 @@ describe('sexta leitura: um cenário por item', () => {
         recusada(await decidir(b, false), 'desfaça a marca no painel')
         ok(await decidir(b, true))
         expect([await saldo(k), (await recebimento(b)).valor]).toEqual([20_000, 1200])
+      } finally {
+        await reabrirNovembro()
+      }
+    })
+    it.each([['desfeita', false], ['desfeita, com o mês dela já fechado', true], ['trocada por outra', null]] as const)('13ª, 3. a marca sem baixa cria crédito, ele volta ao cliente, e ela é %s: a gestão lê quanto saiu a mais do que entrou', async (_n, fecha) => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      await AVISOS.dinheiro(c, '2026-11-23 09:00:00', 120_000)
+      const { id } = await um(adm`select id from recebimento where escritorio_id = ${ESC} and cobranca_id = ${c.id} and arquivado_em is null`)
+      await estornar(ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: id })).id)
+      try {
+        if (fecha) {
+          dia('2026-12-02')
+          await fecharNovembro()
+        }
+        if (fecha === null) await AVISOS.dinheiro(c, '2026-11-23 10:00:00', 100_000)
+        else await AVISOS.desfeito(c, '2026-11-23 09:30:00')
+        if (!fecha) expect([await mudou(), await saldo(k)]).toEqual([fecha === null ? 80_000 : -20_000, 0])
+        const lidos = (await avisosDe(k, `fin-%desfeito-${id}%`)).concat(await avisosDe(k, `fin-outra-marca-${id}%`))
+        expect(lidos.map((x) => x.corpo.replace(/\s/g, ' '))).toEqual([expect.stringContaining('voltaram ao cliente R$ 200,00 a mais do que entrou')])
+      } finally {
+        if (fecha) await reabrirNovembro()
+      }
+    })
+    it('13ª, 3. o escritório anotou uma devolução maior do que a do provedor, e é a mesma: a gestão lê a diferença', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const b = await baixa(c, 120_000, { entrou_por: 'provedor' })
+      await estornar(b)
+      await AVISOS.devolvido(c)
+      ok(await responder((await pendente(c)).id, 'mesmo'))
+      expect([await mudou(), await saldo(k)]).toEqual([-20_000, 0])
+      expect((await avisosDe(k, `fin-devolucao-dupla-${b}%`)).map((x) => x.corpo.replace(/\s/g, ' '))).toEqual([expect.stringContaining('R$ 200,00 a mais do que entrou')])
+    })
+    it('13ª, 2. a baixa volta inteira ao que era antes da marca, e a sobra que ela tinha não vira crédito duas vezes', async () => {
+      const k = await cliente()
+      const c = await cobrar({ cliente_id: k, valor: 100_000 })
+      const mudou = await marcar()
+      const menor = await baixa(c, 40_000)
+      const b = await baixa(c, 120_000, { entrou_por: 'provedor', confirmar_outro: 'É outro pagamento' })
+      /** A marca que vale agora é a baixa do provedor. */
+      const marcaMesma = async (hora: string, valor: number) => {
+        dia('2026-11-23')
+        await AVISOS.dinheiro(c, `2026-11-23 ${hora}:00:00`, valor)
+        const r = await pendente(c)
+        expect(r.talvez_igual_a).toBe(b)
+        ok(await responder(r.id, 'mesmo'))
+      }
+      try {
+        await marcaMesma('09', 150_000)
+        dia('2026-12-02')
+        await fecharNovembro()
+        await AVISOS.desfeito(c, '2026-11-23 09:30:00')
+        await reabrirNovembro()
+        await marcaMesma('10', 160_000)
+        const { id: sobra } = ok(await f(fabia, 'recebimento.separar_excedente', { recebimento_id: b }))
+        await estornar(menor)
+        const retido = await um(adm`select id from recebimento where escritorio_id = ${ESC} and (id = ${b} or parte_de = ${b}) and credito_retido > 0 and arquivado_em is null`)
+        expect([b, sobra]).toContain(retido.id)
+        ok(await decidir(retido.id, true))
+        await AVISOS.desfeito(c, '2026-11-23 10:30:00')
+        expect([await mudou(), (await cobranca(c.id)).valor_pago, await saldo(k)]).toEqual([150_000, 1000, 50_000])
       } finally {
         await reabrirNovembro()
       }
