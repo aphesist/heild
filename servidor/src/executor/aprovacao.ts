@@ -9,6 +9,7 @@ import { BancoServidor } from './banco-servidor.ts'
 import { assinaturaConfere } from './assinatura.ts'
 import { naDecisaoDoCartao } from './cartao.ts'
 import { erroDeEntrada, ErroApi } from './erro.ts'
+import { conferirPorta } from './recorte.ts'
 import { conferir, propostaDe, propostaDeFora, sessaoDaProposta } from './proposta.ts'
 import { aplicar, comoAContaVe, editaveisDoPedido, eventosQueLe, pedirAprovacao, type CartaoDeFora, restringirCusto, resumirRetorno, rodar, traduzir, type Aplicado, type Pedido, type Resultado } from './executor.ts'
 
@@ -152,6 +153,9 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     aprovacaoId: aprovadas.length ? String(c.id) : undefined,
   })
 
+  // A mesma porta de um pedido direto, antes até de pedir um cartão novo.
+  if (aprovar) conferirPorta(pedidoDoIntegrante(a.comando, []))
+
   // O estado mudou desde o cartão? Então o que a pessoa aprovaria não é mais o que o integrante viu.
   const mudou = aprovar ? await linhasQueMudaram(tx, a.versoes ?? {}) : []
   if (mudou.length) {
@@ -219,6 +223,7 @@ async function decidir(tx: Tx, s: Sessao, d: DecisaoExecutor): Promise<Resultado
     const bs = new BancoServidor(s.claims.escritorio_id)
     try {
       const retorno = await rodar(tx, bs, p)
+      // A aprovação libera a ferramenta, não as travas: `aplicar` confere as mesmas de um pedido direto.
       executado = { aplicado: await aplicar(tx, bs, p), retorno }
     } catch (e) {
       // O comando roda como quem pediu: a recusa do repositório fala dessa conta, não da de quem lê.
@@ -247,7 +252,7 @@ async function responder(
 ): Promise<Resultado> {
   const tudo = juntar(...r.aplicados)
   await restringirCusto(tx, s, tudo.linhas)
-  const juntas = { ...tudo, linhas: comoAContaVe({ sessao: s }, tudo.linhas), ...eventosQueLe({ sessao: s }, tudo) }
+  const juntas = { ...tudo, linhas: await comoAContaVe(tx, { sessao: s }, tudo.linhas), ...eventosQueLe({ sessao: s }, tudo) }
   const corpo = {
     resultado: 'ok' as const,
     dados: { cartao_id: c.id, status: r.status, executado: resumirRetorno(r.retorno), ...(r.outra ? { aguardando_aprovacao: r.outra.cartao_id } : {}), ...(r.diferenca ? { diferenca: r.diferenca } : {}) },

@@ -6,7 +6,8 @@ import type { Contexto, Perfil } from './perfil'
  * Quem pode decidir um cartão de aprovação (BE-SYNC). Vale para todo cartão, guarde ele uma ação
  * ou não:
  *  - com `pode_aprovar`, vale a lista: a conta (id), `administrador`, `gestor:<setor>` e, só para a
- *    pessoa do cliente, o nome dela num cartão do cliente dela (lote do BPO);
+ *    pessoa do cliente, o cadastro (`pessoa_id`), num cartão do cliente dela (lote do BPO). O nome só vale
+ *    na demonstração, sem acento e sem caixa;
  *  - sem lista, vale a autorização no alvo do cartão (papel, setor e carteira). Sem setor e sem
  *    cliente, só o Administrador;
  *  - com lista ou sem, a pessoa que pediu não decide o próprio pedido, salvo ferramenta que declare
@@ -26,6 +27,13 @@ export interface CartaoADecidir {
 }
 
 const FORA_DA_LISTA = 'Este cartão não é para você decidir: só quem está em "pode aprovar".'
+const chaveDoNome = (n: string) => n.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+/** A lista fala desta pessoa do cliente? Pelo cadastro; pelo nome, só na demonstração, e papel não é nome. */
+export function ehEstaPessoa(a: { nome: string; pessoa_id?: string | null; decide_por_nome?: boolean }, x: unknown): boolean {
+  if (typeof x !== 'string' || !x) return false
+  if (x === a.pessoa_id) return true
+  return a.decide_por_nome === true && x !== 'administrador' && !x.startsWith('gestor:') && chaveDoNome(x) === chaveDoNome(a.nome)
+}
 const texto = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
 /** As colunas "de agora" não são assinadas: fora do CRM, que as refaz ao decidir, não valem. */
@@ -56,7 +64,10 @@ export function motivoParaNaoDecidir(ctx: Contexto, c: CartaoADecidir): string |
   if (a.tipo === 'sistema' || a.tipo === 'integrante') return 'Aprovar é decisão de uma pessoa.'
   const lista = quemPodeAprovar(c)
   const alvo = alvoDoCartao(c)
-  if (a.tipo === 'pessoa_cliente') return a.cliente_id && alvo.cliente_id === a.cliente_id && lista.includes(a.nome) ? null : FORA_DA_LISTA
+  if (a.tipo === 'pessoa_cliente') {
+    const nomeada = lista.some((x) => ehEstaPessoa(a, x))
+    return a.cliente_id && alvo.cliente_id === a.cliente_id && nomeada ? null : FORA_DA_LISTA
+  }
   const p = a.perfil
   if (lista.length && !estaNaLista(p, lista)) return FORA_DA_LISTA
   if (c.pedido_por_tipo === 'usuario' && c.pedido_por_id === p.usuario_id && !confirmaOProprio(c)) return 'Quem pediu não decide o próprio pedido: outra pessoa precisa aprovar.'

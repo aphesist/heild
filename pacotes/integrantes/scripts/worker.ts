@@ -9,10 +9,12 @@
  */
 import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
 import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
+import { extensaoArquivos, recursosSeConfigurados } from '@heild/arquivos'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
 
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
 const real = fornecedorDoAmbiente()
+const arquivos = recursosSeConfigurados()
 const p = await criarProcessos({
   url,
   modo: 'worker',
@@ -20,7 +22,8 @@ const p = await criarProcessos({
   // Os contratos que o portão liberou para o Haiku (src/modelos.ts).
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
-  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos()],
+  // E2: conferência, leitura, varredura, entrega e e-mail dos documentos.
+  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), ...(arquivos ? [extensaoArquivos(arquivos)] : [])],
 })
 await p.iniciarWorkers()
 console.log(`Worker dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)

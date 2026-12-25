@@ -10,6 +10,7 @@ import './timesheet.ts'
 import { ferramentasDiretas } from '@heild/timesheet'
 // As operações de processo da B2 entram no catálogo na carga deste módulo (mesma fonte dos contratos).
 import { definicoesDoMotor } from './b2.ts'
+import { EntradasSemSessao } from './arquivos.ts'
 // As ferramentas do agente local (BE-E4B) entram no catálogo na carga deste módulo.
 import './agente.ts'
 
@@ -177,6 +178,7 @@ export function gerarOpenApi() {
   paths['/v1/equipe/acesso'] = postJson('equipe_acesso', 'Reenvia o convite por e-mail ou gera outro código (o anterior deixa de valer). Só antes do primeiro acesso.', EntradaAcesso)
   paths['/v1/equipe/acesso/revogar'] = postJson('equipe_acesso_revogar', 'Revoga o código de primeiro acesso ainda não usado.', EntradaRevogar)
   paths['/v1/auth/primeiro-acesso'] = postJson('auth_primeiro_acesso', 'Primeiro acesso por código (sem sessão): e-mail, código e a senha nova. Depois, a pessoa entra pelo Supabase Auth; Administrador e Gestor configuram o MFA.', EntradaPrimeiroAcesso, true)
+  for (const [p, r] of Object.entries(EntradasSemSessao)) paths[p] = postJson(r.operacao, r.resumo, r.entrada, true)
   // MCP aberto (E8): a gestão, com o login da Heild. O MCP e o OAuth se descrevem sozinhos (tools/list e .well-known).
   paths['/v1/mcp-aberto/ligar'] = postJson('mcp_aberto_ligar', 'Administrador liga o MCP aberto do escritório e aceita os fornecedores que receberão dados. Tirar um fornecedor revoga as conexões dele.', EntradaLigar)
   paths['/v1/mcp-aberto/desligar'] = postJson('mcp_aberto_desligar', 'Administrador desliga o MCP aberto: revoga todas as conexões do escritório.', EntradaDesligar)

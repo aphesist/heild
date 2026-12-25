@@ -373,7 +373,7 @@ describe('App do cliente: nada interno do escritório', () => {
     for (const e of f.tabelas.escritorio) expect(e.configuracao).toEqual({})
     expect(f.tabelas.integrante ?? []).toEqual([])
     for (const d of f.tabelas.documento ?? []) expect([d.caminho, d.backend_id]).toEqual([undefined, undefined])
-    for (const [t, linhas] of Object.entries(f.tabelas)) if (t !== 'tarefa') expect(linhas.filter((l) => l.extras), t).toEqual([])
+    for (const [t, linhas] of Object.entries(f.tabelas)) if (t !== 'tarefa') expect(linhas.filter((l) => l.extras && !Object.keys(l.extras).every((k) => ({ documento: ['area'], bpo_volume: ['extrato_enviado_em', 'prazo_contestacao'], bpo_alcada: ['modo_pagamento', 'teto_m2'] } as Record<string, string[]>)[t]?.includes(k))), t).toEqual([])
   })
 })
 

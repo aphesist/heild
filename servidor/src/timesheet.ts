@@ -33,6 +33,7 @@ import {
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
 import { config } from './config.ts'
 import { gravarNoEscritorio, noEscritorio, type Sql, type Tx } from './banco/pg.ts'
+import { ligarDispositivos } from './dispositivo.ts'
 import { BancoServidor } from './executor/banco-servidor.ts'
 import { gravarEventos } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
@@ -269,6 +270,8 @@ async function eventoDeReuso(tx: Tx, d: Dispositivo, pessoaNome: string) {
 }
 
 export function registrarRotasDoTimesheet(app: FastifyInstance, { sql, sessao, chaveDe, leituras }: Ligacoes) {
+  // A captura de downloads (BE-E2) recebe o token de dispositivo pelas mesmas travas.
+  ligarDispositivos({ sessao: sessaoDaExtensao, captura: async (tx, d) => (await configuracaoDaExtensao(tx as never, d.usuario_id)).captura_downloads })
   const quemChama = (req: FastifyRequest, nome: string) => sessaoDaExtensao(sql, req, nome, sessao)
 
   const corpoDe = (req: FastifyRequest): Record<string, unknown> => {

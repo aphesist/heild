@@ -58,7 +58,7 @@ export const FIN_QUALQUER_ABA = [FIN.visao, FIN.contratos, FIN.cobrancas, FIN.pa
 export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   // Escritório e contas: a lista da equipe é de toda a equipe (decisão do Enzo de 15/11/2026).
   escritorio: r('equipe', 'geral'),
-  assinatura: r('equipe', 'geral'),
+  assinatura: r('equipe'), // o plano do escritório não é assunto do cliente
   setor: r('equipe', 'geral'),
   usuario: r('equipe', 'geral'), // para o cliente, só nome e papel (`projetarLinha`)
   integrante: r('equipe'), // as instruções do integrante são internas
@@ -74,7 +74,7 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   versao_perfil: r(por('cliente.listar'), 'dele'),
   obrigacao: r(por('obrigacao.listar')),
   tarefa: r('linha', 'dele'),
-  documento: r(por('documento.listar'), 'dele'),
+  documento: r(por('documento.listar'), 'dele'), // folha e holerite, só quem `documentos.ts` diz
   registro_entrega: r(por('documento.listar')),
   nota_emitida: r('linha', 'dele'),
   evento: r('linha_ou_equipe'), // o das ferramentas do Financeiro segue a aba (`leitura.ts`)
@@ -134,11 +134,11 @@ export const REGRAS_DE_LEITURA: Record<NomeTabela, RegraDeLeitura> = {
   bpo_lote: r(por('bpo.ler'), 'dele'),
   bpo_alcada: r(por('bpo.ler'), 'dele'),
   bpo_item_fila: r(por('bpo.ler'), 'dele'),
-  bpo_rotina: r(por('bpo.ler'), 'dele'),
-  bpo_transacao: r(por('bpo.ler'), 'dele'),
+  bpo_rotina: r(por('bpo.ler')),
+  bpo_transacao: r(por('bpo.ler')),
   bpo_entrega: r(por('bpo.ler'), 'dele'),
   bpo_volume: r(por('bpo.ler'), 'dele'),
-  bpo_documento: r(por('bpo.ler'), 'dele'),
+  bpo_documento: r(por('bpo.ler')),
 }
 
 /**
@@ -179,6 +179,20 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // Documentos e app do cliente (BE-E2)
+  conexao_armazenamento: 'arquivos: conta do armazenamento do escritório (o segredo fica fora do banco)',
+  raiz_armazenamento: 'arquivos: pastas indexadas',
+  pasta_cliente: 'arquivos: pasta de cada cliente',
+  documento_arquivo: 'arquivos: índice, conferência e leitura do arquivo',
+  envio_arquivo: 'arquivos: envios em andamento',
+  pasta_visivel: 'lida por pasta.listar',
+  login_cliente: 'app do cliente: login da pessoa',
+  conta_cliente: 'app do cliente: empresa e áreas de cada login',
+  convite_cliente: 'app do cliente: convite (só o hash)',
+  pendencia_resposta: 'app do cliente: o que ele respondeu na pendência',
+  link_compartilhado: 'arquivos: link de fora (só o hash)',
+  pacote_documentos: 'arquivos: pacote para baixar',
+  email_enviado: 'e-mail: controle de envio',
   // CRM (BE-E6): lidas pelas ferramentas de conversa, canal, fluxo e modelo, com o setor e a carteira conferidos nelas
   contato_cliente: 'crm: por quais clientes a pessoa responde; lida por identidade.resolver',
   pessoa_nome_confirmado: 'crm: o nome de contato que alguém da equipe confirmou; dele o banco calcula o que o cliente lê',

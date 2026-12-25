@@ -13,7 +13,7 @@ import { fluxos as catalogoFluxos, nomeDoSetor, type FluxoSimulado, type PedidoA
 import type { SetorIntegrante } from '@/theme/tipos'
 import { banco } from '@/nucleo/banco'
 import { useSessaoBruta } from './sessao'
-import type { Escritorio, Id, Notificacao } from '@/nucleo/modelo/entidades'
+import type { Escritorio, Id, Mensagem as MensagemModelo, Notificacao } from '@/nucleo/modelo/entidades'
 import {
   avisoParaModelo,
   avisoParaTela,
@@ -27,12 +27,14 @@ import {
   horaCurta,
   idDaMensagem,
   itemParaMensagem,
+  mensagemParaItem,
   mensagemModeloParaTela,
   mensagemTelaParaModelo,
   notaParaModelo,
   notaParaTela,
   tarefaParaModelo,
   tarefaParaTela,
+  unicoComNome,
   trabalhoParaModelo,
   trabalhoParaTela,
   type Consulta,
@@ -318,6 +320,16 @@ const valorTela = <T,>(chave: string, padrao: T): T => (banco.obter('registro_te
 const consulta = (): Consulta => ({ clientes: banco.ler('cliente'), usuarios: banco.ler('usuario'), integrantes: banco.ler('integrante') })
 const menorOrdem = (t: 'tarefa' | 'conversa' | 'documento') => banco.ler(t).reduce((m, r) => Math.min(m, r.ordem ?? 0), 0) - 1
 const maiorOrdem = (t: 'notificacao' | 'mensagem' | 'mensagem_integrante') => banco.ler(t).reduce((m, r) => Math.max(m, r.ordem ?? 0), 0) + 1
+/** A mensagem que o servidor gravou, pelo id que ela tem lá (a da tela leva o da conversa na frente). */
+const doServidor = (b: { obter: typeof banco.obter }, conversa: Id, id: Id) => {
+  const m = b.obter('mensagem', id)
+  return m?.conversa_id === conversa ? m : undefined
+}
+/** O item como a tela o recebeu. */
+const itemDa = (m: MensagemModelo) => {
+  const c = banco.obter('conversa', m.conversa_id)
+  return c ? conversaParaTela(c, [m], consulta()).itens[0] : mensagemParaItem(m, consulta())
+}
 const statusDaDecisao = (d: string) => (d === 'recusar' ? 'recusado' : d === 'editar_e_aprovar' ? 'editado_e_aprovado' : 'aprovado')
 
 function atualizarEscritorio(patch: (e: Escritorio) => Partial<Escritorio>) {
@@ -380,9 +392,9 @@ function aplicar(a: Acao): void {
       return
     }
     case 'crmItemPatch': {
-      const m = banco.obter('mensagem', idDaMensagem(a.conversa, { id: a.id }))
+      const m = doServidor(banco, a.conversa, a.id) ?? banco.obter('mensagem', idDaMensagem(a.conversa, { id: a.id }))
       if (!m || m.conversa_id !== a.conversa) return
-      const item = { ...(m.extras?.item as object), ...a.patch } as ItemConversa
+      const item = { ...itemDa(m), ...a.patch } as ItemConversa
       const espelho = item.tipo === 'mensagem' ? { status_entrega: item.entrega ?? m.status_entrega, corpo: item.texto ?? m.corpo } : {}
       banco.transacao((tx) => tx.gravar('mensagem', { ...m, ...espelho, extras: { ...m.extras, item }, atualizado_em: agora() }))
       return
@@ -394,11 +406,18 @@ function aplicar(a: Acao): void {
     case 'crmSalvar': {
       const q = consulta()
       const existente = banco.obter('conversa', a.conversa.id)
-      const pessoa = banco.ler('pessoa').find((p) => p.nome === a.conversa.pessoa.nome)
-      const linha = { ...conversaParaModelo(a.conversa, q, pessoa?.id ?? existente?.pessoa_id ?? undefined), ordem: existente?.ordem ?? menorOrdem('conversa') }
+      // O nome só serve à conversa nova, e se for de um só: dois contatos podem ter o mesmo, e a de um passaria ao outro.
+      const pessoaId = existente ? existente.pessoa_id : unicoComNome(banco.ler('pessoa'), a.conversa.pessoa.nome)?.id
+      const linha = { ...conversaParaModelo(a.conversa, q, pessoaId, existente), ordem: existente?.ordem ?? menorOrdem('conversa') }
       banco.transacao((tx) => {
         tx.gravar('conversa', existente ? { ...existente, ...linha, atualizado_em: agora() } : linhaNova('conversa', linha))
         a.conversa.itens.forEach((item, i) => {
+          // A que o servidor gravou já está lá, com o id dele: só muda se a tela mudou o item (movida para outra conversa).
+          const dele = 'id' in item ? doServidor(tx, a.conversa.id, item.id) : undefined
+          if (dele) {
+            if (JSON.stringify(itemDa(dele)) !== JSON.stringify(item)) tx.gravar('mensagem', { ...dele, extras: { ...dele.extras, item }, atualizado_em: agora() })
+            return
+          }
           const nova = itemParaMensagem(a.conversa.id, item, i + 1)
           const antes = tx.obter('mensagem', nova.id)
           tx.gravar('mensagem', antes ? { ...antes, ...nova, atualizado_em: agora() } : linhaNova('mensagem', nova))
@@ -645,6 +664,8 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const tTarefa = useTabela('tarefa')
   const tConversa = useTabela('conversa')
   const tMensagem = useTabela('mensagem')
+  const tUsuario = useTabela('usuario')
+  const tIntegrante = useTabela('integrante')
   const tDocumento = useTabela('documento')
   const tNotificacao = useTabela('notificacao')
   const tEvento = useTabela('evento')
@@ -665,9 +686,10 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const conversas = useMemo(() => {
     const porConversa = new Map<Id, typeof tMensagem>()
     for (const m of tMensagem) porConversa.set(m.conversa_id, [...(porConversa.get(m.conversa_id) ?? []), m])
-    return repos.conversas.listar().map((c) => conversaParaTela(c, (porConversa.get(c.id) ?? []).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0))))
+    const quem = consulta()
+    return repos.conversas.listar().map((c) => conversaParaTela(c, porConversa.get(c.id) ?? [], quem))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tConversa, tMensagem])
+  }, [tConversa, tMensagem, tUsuario, tIntegrante, tCliente])
   const documentos = useMemo(() => repos.documentos.listar().map(documentoParaTela), [tDocumento]) // eslint-disable-line react-hooks/exhaustive-deps
   const mensagensDeSessao = useMemo(() => {
     const porSessao: Record<string, Mensagem[]> = {}

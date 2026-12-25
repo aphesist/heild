@@ -34,12 +34,11 @@ describe('toda tabela tem a leitura declarada', () => {
     expect(Object.keys(REGRAS_DE_LEITURA).sort()).toEqual([...nomesTabelas].sort())
   })
 
-  it('toda tabela que o app do cliente lê tem a lista do que vai, e as colunas da lista existem', async () => {
-    const lidas = nomesTabelas.filter((t) => REGRAS_DE_LEITURA[t].cliente !== 'nunca')
-    expect(lidas.filter((t) => !CAMPOS_DO_CLIENTE[t]), 'tabela do cliente sem lista: veja CAMPOS_DO_CLIENTE em leitura.ts').toEqual([])
-    expect(Object.keys(CAMPOS_DO_CLIENTE).filter((t) => !lidas.includes(t as NomeTabela))).toEqual([])
-    const colunas = new Set((await banco()`select table_name || '.' || column_name as c from information_schema.columns where table_schema = 'public'`).map((l) => String(l.c)))
-    expect(Object.entries(CAMPOS_DO_CLIENTE).flatMap(([t, cs]) => cs.map((c) => `${t}.${c}`)).filter((c) => !colunas.has(c))).toEqual([])
+  it('o que o cliente recebe tem a lista de campos dele, só com coluna que existe, e nada além disso', async () => {
+    expect(Object.keys(CAMPOS_DO_CLIENTE).sort()).toEqual(nomesTabelas.filter((t) => REGRAS_DE_LEITURA[t].cliente !== 'nunca').sort())
+    const colunas = new Set((await banco()`select table_name || '.' || column_name as c from information_schema.columns where table_schema = 'public'`).map((c) => String(c.c)))
+    expect(Object.entries(CAMPOS_DO_CLIENTE).flatMap(([t, campos]) => campos!.map((c) => `${t}.${c}`)).filter((c) => !colunas.has(c))).toEqual([])
+    expect(Object.entries(CAMPOS_DO_CLIENTE).filter(([, campos]) => campos!.includes('extras'))).toEqual([])
   })
 
   it('as ferramentas citadas são de leitura e estão no catálogo', () => {
@@ -71,6 +70,13 @@ describe('a declaração vale', () => {
       return q === 'equipe' || q === 'linha_ou_equipe' || (typeof q === 'object' && q.ferramentas.some((n) => ['geral', 'alvo'].includes(ferramentas.find((f) => f.nome === n)?.setor ?? '')))
     })
     expect(le.filter((t) => !abertas.includes(t))).toEqual([])
+  })
+
+  it('o holerite é do DP, do Gestor e do Administrador; o resto do cliente, de quem tem a carteira', () => {
+    const le = (p: Perfil, tipo: string) => podeLerLinha(pessoa(p), 'documento', { id: 'x', escritorio_id: 'e', cliente_id: 'c1', tipo } as never)
+    const [fiscal, dp] = ['fiscal', 'dp'].map((setor) => perfil('colaborador', [{ setor, modo: 'execucao' }])) as [Perfil, Perfil]
+    for (const tipo of ['holerite', 'folha']) expect([le(perfil('administrador'), tipo), le(dp, tipo), le(fiscal, tipo)], tipo).toEqual([true, true, false])
+    expect([le(dp, 'guia'), le(fiscal, 'guia')]).toEqual([true, true])
   })
 
   it('a pessoa do cliente não recebe a tabela declarada `nunca`, nem linha de outro cliente', () => {

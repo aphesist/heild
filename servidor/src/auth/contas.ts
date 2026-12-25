@@ -102,7 +102,7 @@ export function authAdminMemoria() {
 }
 
 let porta: AuthAdmin | null | undefined
-function authAdmin(): AuthAdmin {
+export function authAdmin(): AuthAdmin {
   if (porta === undefined) porta = config.supabaseUrl && config.supabaseChaveServico ? authAdminSupabase(config.supabaseUrl, config.supabaseChaveServico) : config.demonstracao ? authAdminMemoria() : null
   if (!porta) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'A API não tem a chave de serviço do Supabase (HEILD_SUPABASE_SERVICE_ROLE_KEY): não dá para criar o login.' })
   return porta
@@ -158,7 +158,7 @@ function exigirQuemGerenciaContas(s: Sessao) {
 }
 
 /** O id do login de uma conta: o mesmo a cada tentativa. */
-function idDoLogin(escritorioId: string, usuarioId: string): string {
+export function idDoLogin(escritorioId: string, usuarioId: string): string {
   const h = createHash('sha256').update(`heild:login:${escritorioId}:${usuarioId}`).digest('hex')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
@@ -350,7 +350,7 @@ export async function ativarNoPrimeiroAcesso(tx: Tx, o: { escritorio_id: string;
 }
 
 /** Evento na cadeia, na transação. */
-async function evento(tx: Tx, claims: { sub?: string; escritorio_id: string; sid?: string | null }, ctx: Contexto, e: { nome: string; texto: string; ref: string }) {
+export async function evento(tx: Tx, claims: { sub?: string; escritorio_id: string; sid?: string | null }, ctx: Contexto, e: { nome: string; texto: string; ref: string }) {
   const bs = new BancoServidor(claims.escritorio_id)
   comBanco(bs, () => bs.transacao((t) => registrarEvento(t, ctx, { nome: e.nome, ferramenta: 'conta.usuario.salvar', texto: e.texto, resultado_ref: e.ref })))
   const linhas = bs.escritas.filter((x) => x.tabela === 'evento' && x.linha).map((x) => x.linha!) as Registro[]

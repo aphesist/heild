@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { autorizar, comBanco, registrarEvento, registrarFerramentaTipada, type NomeTabela, type Registro, type Repositorio } from '@heild/dominio'
-import { codigoDe, ferramentasDoAgente, ligarConectorDoAgente, operacoesDoAgente, rotasDoAgente, type Portas } from '@heild/agente-servidor'
+import { codigoDe, ferramentasDoAgente, ligarConectorDoAgente, operacoesDoAgente, repassarPastas, rotasDoAgente, type Portas } from '@heild/agente-servidor'
+import { aoMudarPastas } from '@heild/arquivos'
 import type { Sessao } from './auth/sessao.ts'
 import { noEscritorio, type Sql } from './banco/pg.ts'
 import { config } from './config.ts'
@@ -32,6 +33,8 @@ export function segredoDoAgente(): string {
 for (const f of ferramentasDoAgente) registrarFerramentaTipada(f)
 const doAgente = operacoesDoAgente(segredoDoAgente)
 for (const o of doAgente.operacoes) operacoes.set(o.nome, { nome: o.nome, metodo: o.metodo, repositorio: doAgente.repositorio as unknown as Repositorio<NomeTabela> })
+// As pastas de `armazenamento.configurar` (BE-E2) chegam ao agente na mesma transação.
+aoMudarPastas(repassarPastas)
 
 /** Limites por minuto das rotas do agente (OWASP API4). */
 const LIMITES_AGENTE = {

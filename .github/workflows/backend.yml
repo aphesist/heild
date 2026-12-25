@@ -28,6 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/preparar
+        with:
+          leitor: 'true'
       - name: Typecheck (servidor, pacotes e o app)
         run: |
           npm run typecheck
@@ -40,12 +42,8 @@ jobs:
         run: npm test
       - name: Testes do motor (B2)
         run: npm run test:b2
-      - name: Testes das fontes abertas (respostas gravadas, sem rede)
-        run: npm run test:abertos
       - name: Testes dos integrantes (B3)
         run: npm run test:b3
-      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
-        run: npm run test:e4a
       - name: Testes do MCP aberto (BE-MCP)
         run: npm run test:mcp
 
@@ -59,3 +57,53 @@ jobs:
       - uses: ./.github/actions/preparar
       - name: Testes do CRM (E6)
         run: npm run test:e6
+
+  # O cofre, os conectores, as notas e as fontes abertas, ao lado do `verificar`: a soma encostava nos
+  # 30 minutos dele.
+  conectores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+      - name: Testes das fontes abertas (respostas gravadas, sem rede)
+        run: npm run test:abertos
+      - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
+        run: npm run test:e4a
+
+  # Os documentos e o leitor, ao lado do `verificar`: na mesma fila, a soma passava dos 30 minutos dele.
+  # O PR só está pronto com todos os trabalhos deste arquivo verdes.
+  leitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+        with:
+          leitor: 'true'
+      - name: Testes dos documentos e arquivos (E2)
+        run: npm run test:e2
+  # A mesma suíte do leitor, dentro da imagem. No mesmo trabalho as duas somavam de 23 a 30 minutos, conforme a máquina do CI.
+  leitor-imagem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEILD_DEMONSTRACAO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/preparar
+        with:
+          leitor: 'true'
+      # Em produção o leitor roda como root, sem espaços do Linux: um usuário descartável por leitura.
+      # Este passo constrói a imagem de verdade e testa dentro dela, com as capacidades do nuvem.yaml.
+      - name: Leitor de documentos na imagem de produção
+        run: bash trabalhadores/documentos/testes/conteiner.sh
+      - name: Modelo da nuvem do leitor (cfn-lint)
+        run: |
+          python -m venv "$RUNNER_TEMP/cfn"
+          "$RUNNER_TEMP/cfn/bin/pip" install -q cfn-lint==1.64.0
+          "$RUNNER_TEMP/cfn/bin/cfn-lint" trabalhadores/documentos/nuvem.yaml

@@ -23,7 +23,7 @@ export const prioridadePorOrigem: Record<Origem, number> = {
 export const idDoAtor = (a: Ator) => (a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? a.id : null)
 export const nomeDoAtor = (a: Ator) =>
   a.tipo === 'pessoa' ? a.perfil.nome : a.tipo === 'integrante' ? (a.nome ?? a.id) : a.tipo === 'pessoa_cliente' ? a.nome : (a.nome ?? 'Sistema')
-export const tipoDoAtor = (a: Ator): 'pessoa' | 'integrante' | 'sistema' => (a.tipo === 'pessoa' ? 'pessoa' : a.tipo === 'integrante' ? 'integrante' : 'sistema')
+export const tipoDoAtor = (a: Ator): 'pessoa' | 'integrante' | 'sistema' => (a.tipo === 'pessoa' || a.tipo === 'pessoa_cliente' ? 'pessoa' : a.tipo === 'integrante' ? 'integrante' : 'sistema')
 
 /**
  * Perfil materializado de uma pessoa (Fundações 3.2), lido do banco sob RLS.

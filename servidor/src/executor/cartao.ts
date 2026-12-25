@@ -21,7 +21,7 @@ const DA_ACAO = ['argumentos', 'resumo_humano', 'expira_em', 'opcoes', 'arquivad
 const DA_DECISAO = ['status', 'decidido_por', 'decidido_em']
 const LOTE_DO_BPO = 'pagamento_lote.aprovar'
 /** As operações que mudam o estado de um cartão. As do lote do BPO decidem, ou deixam vencer, o cartão dele. */
-const DECIDEM = new Set(['cartoes.decidir', 'bpo.lotes.aprovar', 'bpo.lotes.recusar', 'bpo.lotes.expirar'])
+const DECIDEM = new Set(['cartoes.decidir', 'bpo.lotes.aprovar', 'bpo.lotes.recusar', 'bpo.lotes.expirar', 'arquivos.pagamentoLoteAprovar', 'arquivos.pagamentoLoteRecusar'])
 export const decideCartao = (operacao: string) => DECIDEM.has(operacao)
 
 type Linha = Record<string, unknown>

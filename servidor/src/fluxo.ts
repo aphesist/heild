@@ -1,10 +1,12 @@
 import type { ServerResponse } from 'node:http'
-import { podeLerLinha, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { TABELAS_INTERNAS } from '@heild/arquivos'
+import { podeLerDocumento, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { abrirSessao, type Sessao } from './auth/sessao.ts'
 import { escritoriosComPerfil, invalidarEscritorio, TABELAS_DO_PERFIL, viradaDoDia } from './auth/cache-perfil.ts'
 import { config } from './config.ts'
 import { noEscritorio, paraJson, type Sql } from './banco/pg.ts'
 import { ErroApi } from './executor/erro.ts'
+import { podeLer } from './executor/recorte.ts'
 import { escopoDaSessao, marcaDaLinha, podeSaberDaSaida } from './executor/sincronizar.ts'
 
 /**
@@ -25,6 +27,9 @@ import { escopoDaSessao, marcaDaLinha, podeSaberDaSaida } from './executor/sincr
  * A versão de uma linha é dada na escrita e a transação pode confirmar fora de ordem; por
  * isso a leitura olha também os últimos segundos e descarta o que já mandou.
  */
+
+/** O que muda as tarefas do escopo da pessoa do cliente (`tarefasDoCliente`). */
+const DO_RECORTE_DA_TAREFA = new Set(['tarefa', 'documento', 'servico_avulso'])
 
 interface Conexao {
   sessao: Sessao
@@ -80,7 +85,9 @@ export class Fluxo {
   async conectar(sessao: Sessao, resposta: ServerResponse, integrante?: string) {
     const esc = sessao.claims.escritorio_id
     const e = this.escritorios.get(esc) ?? (await this.registrar(esc))
-    const daConta = [...e.conexoes].filter((c) => c.sessao.claims.sub === sessao.claims.sub).length
+    // No app do cliente a conta é o login: colegas da mesma empresa não disputam o teto.
+    const conta = (s: Sessao) => s.claims.login_id ?? s.claims.sub
+    const daConta = [...e.conexoes].filter((c) => conta(c.sessao) === conta(sessao)).length
     if (daConta >= config.fluxoPorConta) throw new ErroApi('LIMITE_TAXA', { mensagem: `No máximo ${config.fluxoPorConta} conexões de avisos abertas por conta.` })
     const escopo = await noEscritorio(this.sql, { sub: sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, sessao))
     const c: Conexao = { sessao, escopo, resposta, integrante, pulso: setInterval(() => escrever(resposta, ': pulso\n\n'), PULSO_MS) }
@@ -145,6 +152,9 @@ export class Fluxo {
       const porTabela = new Map<NomeTabela, string[]>()
       for (const m of novas) if (!('removida' in m)) porTabela.set(m.tabela, [...(porTabela.get(m.tabela) ?? []), m.id])
       for (const [t, ids] of porTabela) for (const l of await tx`select * from ${tx(t)} where id = any(${ids})`) linhas.set(`${t}\u0000${l.id}`, paraJson(l) as Registro & Record<string, unknown>)
+      // A linha de quem abriu não diz de que tipo é o documento, e é o tipo que diz quem a lê.
+      const abertos = [...new Set([...linhas].flatMap(([k, l]) => (k.startsWith('registro_entrega\u0000') ? [String(l.documento_id)] : [])))]
+      if (abertos.length) for (const d of await tx`select * from documento where id = any(${abertos})`) linhas.set(`documento\u0000${d.id}`, paraJson(d) as Registro & Record<string, unknown>)
       return { mudancas: novas, linhas }
     })
     const agora = Date.now()
@@ -161,13 +171,25 @@ export class Fluxo {
     } else if (mudancas.some((m) => m.tabela === 'participacao' || m.tabela === 'conversa_interna' || m.tabela === 'conversa' || m.tabela === 'integrante')) {
       for (const c of e.conexoes) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
     }
+    // Conta do app do cliente mudou (acesso dado, revogado): o evento avisa, e a conexão daquele login se refaz ou fecha.
+    const logins = new Set([...linhas.values()].filter((l) => String(l.nome).startsWith('conta_cliente.')).map((l) => String(l.resultado_ref)))
+    for (const c of e.conexoes) if (c.sessao.claims.login_id && logins.has(c.sessao.claims.login_id)) await this.remontar(c)
+    // O documento da pessoa do cliente segue a tarefa a que está ligado: o escopo dela leva as tarefas de agora.
+    const mexidos = new Set([...linhas].flatMap(([k, l]) => (DO_RECORTE_DA_TAREFA.has(k.split('\u0000')[0]) ? [l.cliente_id] : [])))
+    for (const c of e.conexoes) {
+      const a = c.sessao.ctx.ator
+      if (a.tipo === 'pessoa_cliente' && mexidos.has(a.cliente_id)) c.escopo = await noEscritorio(this.sql, { sub: c.sessao.claims.sub, escritorio_id: esc }, (tx) => escopoDaSessao(tx, c.sessao))
+    }
     for (const c of e.conexoes) {
       const porTabela = new Map<string, { ids: string[]; marcas?: { marca: string; versao: number }[]; versao: number }>()
       for (const m of mudancas) {
         // Linha excluída não diz mais de que setor era: vai a marca, que só reconhece quem tinha a linha.
         const removida = 'removida' in m
+        if (TABELAS_INTERNAS.has(m.tabela)) continue
         const l = linhas.get(`${m.tabela}\u0000${m.id}`)
-        if (removida ? !podeSaberDaSaida(c.sessao.ctx, m.tabela, m) : !l || !podeLerLinha(c.escopo, m.tabela, l)) continue
+        if (removida ? !podeSaberDaSaida(c.sessao.ctx, m.tabela, m) : !l || !podeLer(c.escopo, m.tabela, l)) continue
+        const aberto = m.tabela === 'registro_entrega' ? linhas.get(`documento\u0000${l?.documento_id}`) : undefined
+        if (aberto && !podeLerDocumento(c.sessao.ctx, aberto)) continue
         const chave = removida ? `${m.tabela}\u0000-` : m.tabela
         const g = porTabela.get(chave) ?? { ids: [], versao: 0, ...(removida ? { marcas: [] } : {}) }
         if (g.marcas) g.marcas.push({ marca: marcaDaLinha(m.tabela, m.id), versao: m.versao })

@@ -11,6 +11,7 @@ const FALTA = {
   'linhas FORA_DO_APP_CLIENTE': 'a linha do tempo (#68)',
   'linhas FORA_DO_APP_CLIENTE mensagem_integrante': 'a demonstração faz pelo escritório: o cartão no chat do integrante',
   'linhas FORA_DO_APP_CLIENTE item_fila': 'a demonstração faz pelo escritório: a fila do integrante',
+  'documentos.criar NEGADO': 'a demonstração faz pelo escritório: a declaração e o simulado que ele gera. Do cliente só entra o que ele enviou (#68)',
   'tarefa.iniciar NEGADO': 'o avulso autorizado começa o pedido: é da ferramenta do serviço avulso, que confere o sócio (#68)',
   'tela.lembrar NEGADO fin': 'a contestação da cobrança, estado de tela do Financeiro (#64)',
 }

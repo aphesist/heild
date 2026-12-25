@@ -1,0 +1,855 @@
+{
+ "pessoal": [
+  {
+   "nome": "01 holerite dominio",
+   "formato": "pdf",
+   "texto": "GMP COMERCIO DE BEBIDAS LTDA Recibo de Pagamento de Salario\nCNPJ: 11.222.333/0001-81 CC: GERAL Folha Mensal Outubro de 2026\nCodigo Nome do Funcionario CBO Departamento Filial\n12 ROSIMEIRE ALVES DE MATOS 521110 1 1\nVENDEDORA Admissao: 02/05/2022\nCodigo Descricao Referencia Vencimentos Descontos\n8781 DIAS NORMAIS 30,00 1.980,00\n998 I.N.S.S. 7,72 152,90\nValor Liquido 1.827,10",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "GMP COMERCIO DE BEBIDAS LTDA   Recibo de Pagamento de Salario\nCNPJ: 11.222.333/0001-81  CC: GERAL  Folha Mensal  Outubro de 2026\nCodigo Nome do Funcionario CBO Departamento Filial\n12 ROSIMEIRE ALVES DE MATOS 521110 1 1\nVENDEDORA Admissao: 02/05/2022\nCodigo Descricao Referencia Vencimentos Descontos\n8781 DIAS NORMAIS 30,00 1.980,00\n998 I.N.S.S. 7,72 152,90\nValor Liquido 1.827,10"
+  },
+  {
+   "nome": "02 holerite sem titulo colunas soltas",
+   "formato": "pdf",
+   "texto": "PADARIA TRIGO BOM LTDA\nOUT/2026\n0007\nTEREZA CRISTINA BARROS\nBALCONISTA\n1.712,00\n132,10\n1.579,90\nDeclaro ter recebido a importancia liquida discriminada neste recibo",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "0 assuntos; sem título nem rótulo, e o nome e os valores em linhas separadas"
+  },
+  {
+   "nome": "03 holerite Fortes",
+   "formato": "pdf",
+   "texto": "Demonstrativo de Pagamento Mensal Ref.: 10/2026\nEmpregador: AUTO MECANICA PARANA LTDA\nEmpregado: 000034 - GENIVALDO BRITO SOUZA Funcao: MECANICO\nEventos Ref Proventos Descontos\nSALARIO BASE 220:00 2.850,00\nINSS 9,00 232,40\nLIQUIDO 2.617,60",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "Demonstrativo de Pagamento Mensal   Ref.: 10/2026\nEmpregador: AUTO MECANICA PARANA LTDA\nEmpregado: 000034 - GENIVALDO BRITO SOUZA   Funcao: MECANICO\nEventos  Ref  Proventos  Descontos\nSALARIO BASE 220:00 2.850,00\nINSS 9,00 232,40\nLIQUIDO 2.617,60"
+  },
+  {
+   "nome": "04 folha analitica",
+   "formato": "pdf",
+   "texto": "Folha Analitica - Outubro/2026 Emissao 05/11/2026 Pag 1\n0001 ADRIANO SALES SAL 2.100,00 INSS 168,20 LIQ 1.931,80\n0002 BEATRIZ MONTE SAL 1.900,00 INSS 148,00 LIQ 1.752,00\nTotal geral 4.000,00 316,20 3.683,80",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "Folha Analitica - Outubro/2026   Emissao 05/11/2026 Pag 1\n0001 ADRIANO SALES       SAL 2.100,00  INSS 168,20 LIQ 1.931,80\n0002 BEATRIZ MONTE       SAL 1.900,00  INSS 148,00 LIQ 1.752,00\nTotal geral 4.000,00  316,20  3.683,80"
+  },
+  {
+   "nome": "05 resumo liquido por empregado",
+   "formato": "pdf",
+   "texto": "MERCADINHO SOL NASCENTE LTDA\nLiquidos a pagar - competencia 10/2026\nAdriana Cota Viana 1.733,20\nJeova Dantas Lira 2.011,45\nMirtes Quaresma 1.688,00\nTotal 5.432,65",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "FOLHA não tem o título \"Liquidos a pagar\"; nome e valor sem palavra de DP dão 0 assuntos"
+  },
+  {
+   "nome": "06 relacao 13o",
+   "formato": "pdf",
+   "texto": "RELACAO DO 13o SALARIO - 1a PARCELA - 2026\nCod Nome Avos Valor\n01 Ivonete Prado Leal 12/12 950,00\n02 Josias Tome Reis 08/12 640,00\nTotal 1.590,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "RELACAO DO 13o SALARIO - 1a PARCELA - 2026\nCod  Nome  Avos  Valor\n01 Ivonete Prado Leal 12/12 950,00\n02 Josias Tome Reis 08/12 640,00\nTotal 1.590,00"
+  },
+  {
+   "nome": "07 decimo terceiro planilha csv",
+   "formato": "csv",
+   "texto": "Nome;Avos;Primeira parcela;Segunda parcela\nIvonete Prado Leal;12;950,00;812,30\nJosias Tome Reis;8;640,00;551,10",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "_colunas: \"Primeira parcela\" não está em QUANTO; 0 assuntos"
+  },
+  {
+   "nome": "08 dissidio reajuste por pessoa",
+   "formato": "pdf",
+   "texto": "Reajuste do dissidio 2026 - 5,2% a partir de maio\nNome Atual Novo Diferenca\nIvonete Prado 1.900,00 1.998,80 98,80\nJosias Tome 1.600,00 1.683,20 83,20",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"dissidio\" no topo cai em COLETIVO, que sai antes das relações; \"Atual\" e \"Novo\" não estão em QUANTO"
+  },
+  {
+   "nome": "09 TRCT",
+   "formato": "pdf",
+   "texto": "TERMO DE RESCISAO DO CONTRATO DE TRABALHO\nIDENTIFICACAO DO EMPREGADOR 01 CNPJ/CEI 11.222.333/0001-81 02 Razao Social METALURG\nIDENTIFICACAO DO TRABALHADOR 10 PIS/PASEP 123.45678.90-1 11 Nome ELIAS PONTES CAR\n22 Causa do Afastamento Despedida sem justa causa pelo empregador\n50 Saldo de 12 dias Salario 820,00 63 13o Salario Proporcional 1.708,33\nVALOR LIQUIDO 6.330,12",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "TERMO DE RESCISAO DO CONTRATO DE TRABALHO\nIDENTIFICACAO DO EMPREGADOR 01 CNPJ/CEI 11.222.333/0001-81 02 Razao Social METALURGICA FAROL LTDA\nIDENTIFICACAO DO TRABALHADOR 10 PIS/PASEP 123.45678.90-1 11 Nome ELIAS PONTES CARMO\n22 Causa do Afastamento Despedida sem justa causa pelo empregador\n50 Saldo de 12 dias Salario 820,00 63 13o Salario Proporcional 1.708,33\nVALOR LIQUIDO 6.330,12"
+  },
+  {
+   "nome": "10 calculo rescisao excel",
+   "formato": "pdf",
+   "texto": "Acerto Elias\nSaldo 12 dias 820,00\nAviso indenizado 2.050,00\n13o proporcional 10/12 1.708,33\nFerias + 1/3 2.277,77\nFGTS multa 40% 1.312,00\nTotal 8.168,10",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "11 informe rendimentos",
+   "formato": "pdf",
+   "texto": "MINISTERIO DA FAZENDA Secretaria da Receita Federal do Brasil\nImposto sobre a Renda da Pessoa Fisica - Exercicio de 2026\nCOMPROVANTE DE RENDIMENTOS PAGOS E DE IMPOSTO SOBRE A RENDA RETIDO NA FONT\nFonte pagadora METALURGICA FAROL LTDA 11.222.333/0001-81\nPessoa fisica beneficiaria CPF 390.533.447-05 ELIAS PONTES CARMO\nTotal dos rendimentos (inclusive ferias) 34.200,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "MINISTERIO DA FAZENDA Secretaria da Receita Federal do Brasil\nImposto sobre a Renda da Pessoa Fisica - Exercicio de 2026\nCOMPROVANTE DE RENDIMENTOS PAGOS E DE IMPOSTO SOBRE A RENDA RETIDO NA FONTE\nFonte pagadora METALURGICA FAROL LTDA 11.222.333/0001-81\nPessoa fisica beneficiaria CPF 390.533.447-05 ELIAS PONTES CARMO\nTotal dos rendimentos (inclusive ferias) 34.200,00"
+  },
+  {
+   "nome": "12 recibo ferias",
+   "formato": "pdf",
+   "texto": "AVISO E RECIBO DE FERIAS\nEmpregado: MIRTES QUARESMA CTPS 12345 serie 001\nPeriodo aquisitivo 01/03/2025 a 28/02/2026 Gozo 03/11/2026 a 02/12/2026\nFerias 1.688,00 1/3 562,67 INSS 180,00 Liquido 2.070,67",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "AVISO E RECIBO DE FERIAS\nEmpregado: MIRTES QUARESMA  CTPS 12345 serie 001\nPeriodo aquisitivo 01/03/2025 a 28/02/2026 Gozo 03/11/2026 a 02/12/2026\nFerias 1.688,00 1/3 562,67 INSS 180,00 Liquido 2.070,67"
+  },
+  {
+   "nome": "13 programacao ferias",
+   "formato": "pdf",
+   "texto": "Programacao de ferias 2027\nMirtes Quaresma - vence 28/02 - sair em marco\nJeova Dantas - vence 10/05 - sair em junho",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "14 lote pix salarios csv",
+   "formato": "csv",
+   "texto": "chave_pix;favorecido;valor;descricao\n39053344705;Mirtes Quaresma;1688,00;sal out\njeova@mail.test;Jeova Dantas Lira;2011,45;sal out\n11999990000;Adriana Cota Viana;1733,20;sal out",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"Favorecido\" é QUEM, mas \"Valor\" não é QUANTO; LOTE pede palavra no topo, e aqui não há; \"sal out\" não está em GANHA"
+  },
+  {
+   "nome": "15 lote pix sem descricao csv",
+   "formato": "csv",
+   "texto": "Favorecido;Chave;Valor\nMirtes Quaresma;390.533.447-05;1688,00\nJeova Dantas Lira;111.444.777-35;2011,45\nAdriana Cota Viana;529.982.247-25;1733,20",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"Favorecido\" é QUEM, mas \"Valor\" não é QUANTO; LOTE pede palavra no topo, e aqui não há"
+  },
+  {
+   "nome": "16 comprovante pix salario individual",
+   "formato": "pdf",
+   "texto": "Comprovante de transferencia Pix\nValor R$ 1.688,00\n05/11/2026 09:12\nPara Mirtes Quaresma CPF ***.533.447-**\nDe MERCADINHO SOL NASCENTE LTDA\nDescricao: salario outubro",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "só 1 assunto (salario); comprovante de Pix não é título, e o nome não está na linha do valor"
+  },
+  {
+   "nome": "17 SISPAG",
+   "formato": "pdf",
+   "texto": "Itau SISPAG - Pagamentos efetuados\nTipo: Salarios Data 05/11/2026\nMIRTES QUARESMA ag 0123 cc 45678-9 1.688,00\nJEOVA DANTAS LIRA ag 0123 cc 98765-4 2.011,45\nTotal 3.699,45",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "Itau SISPAG - Pagamentos efetuados\nTipo: Salarios  Data 05/11/2026\nMIRTES QUARESMA ag 0123 cc 45678-9 1.688,00\nJEOVA DANTAS LIRA ag 0123 cc 98765-4 2.011,45\nTotal 3.699,45"
+  },
+  {
+   "nome": "18 SEFIP RE",
+   "formato": "pdf",
+   "texto": "GFIP - SEFIP 8.40 RELACAO DOS TRABALHADORES CONSTANTES NO ARQUIVO SEFIP\nMODALIDADE: BRANCO-RECOLHIMENTO AO FGTS E DECLARACAO A PREVIDENCIA\nEMPRESA: MERCADINHO SOL NASCENTE LTDA COMP: 10/2026\nMIRTES QUARESMA 123.45678.90-1 02/03/2020 01 1.688,00 0,00 52,11\nJEOVA DANTAS LIRA 124.45678.90-1 10/05/2021 01 2.011,45 0,00 60,90",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "GFIP - SEFIP 8.40  RELACAO DOS TRABALHADORES CONSTANTES NO ARQUIVO SEFIP\nMODALIDADE: BRANCO-RECOLHIMENTO AO FGTS E DECLARACAO A PREVIDENCIA\nEMPRESA: MERCADINHO SOL NASCENTE LTDA COMP: 10/2026\nMIRTES QUARESMA 123.45678.90-1 02/03/2020 01 1.688,00 0,00 52,11\nJEOVA DANTAS LIRA 124.45678.90-1 10/05/2021 01 2.011,45 0,00 60,90"
+  },
+  {
+   "nome": "19 FGTS digital detalhe",
+   "formato": "pdf",
+   "texto": "FGTS Digital - Detalhe da Guia Emitida\nEmpregador 11.222.333/0001-81 Competencia 10/2026\nCPF Nome Remuneracao Valor FGTS\n390.533.447-05 MIRTES QUARESMA 1.688,00 135,04\n111.444.777-35 JEOVA DANTAS LIRA 2.011,45 160,91\nTotal 295,95",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "20 pro labore recibo",
+   "formato": "pdf",
+   "texto": "RECIBO DE PRO-LABORE\nRecebi de FARMACIA VIVA LTDA a importancia de R$ 5.000,00 referente a retirada de pro-labore de \nSocio: HELENA MARTINS COUTO CPF 390.533.447-05\nINSS 11% 550,00 Liquido 4.450,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "RECIBO DE PRO-LABORE\nRecebi de FARMACIA VIVA LTDA a importancia de R$ 5.000,00 referente a retirada de pro-labore de 10/2026\nSocio: HELENA MARTINS COUTO CPF 390.533.447-05\nINSS 11% 550,00 Liquido 4.450,00"
+  },
+  {
+   "nome": "21 pro labore email",
+   "formato": "pdf",
+   "texto": "Oi, segue a retirada dos socios deste mes\nHelena 5.000,00\nMarcos 4.000,00\nLancar no pro-labore, por favor",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"socios\" no topo cai em DE_FORA; nomes de uma palavra só não contam como gente"
+  },
+  {
+   "nome": "22 cartao ponto",
+   "formato": "pdf",
+   "texto": "Espelho de Ponto Eletronico\nNome: MIRTES QUARESMA Matricula: 15\n01/10 08:00 12:00 13:00 17:48\n02/10 08:03 12:01 13:00 17:50\nHoras normais 176:00 Extras 02:10",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "Espelho de Ponto Eletronico\nNome: MIRTES QUARESMA  Matricula: 15\n01/10 08:00 12:00 13:00 17:48\n02/10 08:03 12:01 13:00 17:50\nHoras normais 176:00 Extras 02:10"
+  },
+  {
+   "nome": "23 admissao ficha",
+   "formato": "pdf",
+   "texto": "Ficha de Registro do Empregado no 0034\nNome GENIVALDO BRITO SOUZA Filiacao Jose Souza e Maria Brito\nAdmissao 01/06/2021 Cargo Mecanico Salario inicial R$ 2.400,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "Ficha de Registro do Empregado no 0034\nNome GENIVALDO BRITO SOUZA  Filiacao Jose Souza e Maria Brito\nAdmissao 01/06/2021 Cargo Mecanico Salario inicial R$ 2.400,00"
+  },
+  {
+   "nome": "24 contrato experiencia",
+   "formato": "pdf",
+   "texto": "CONTRATO DE TRABALHO A TITULO DE EXPERIENCIA\nEntre AUTO MECANICA PARANA LTDA e GENIVALDO BRITO SOUZA, CTPS 1234\nRemuneracao de R$ 2.400,00 por mes",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "25 aviso previo",
+   "formato": "pdf",
+   "texto": "AVISO PREVIO DO EMPREGADOR PARA DISPENSA DO EMPREGADO\nSr. Elias Pontes Carmo\nComunicamos que a partir de 12/10/2026 seus servicos nao serao mais necessarios",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "26 vale transporte recibo",
+   "formato": "pdf",
+   "texto": "RECIBO DE VALE TRANSPORTE - NOVEMBRO/2026\nMirtes Quaresma 44 passagens 211,20\nJeova Dantas Lira 44 passagens 211,20",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "27 pedido VR Alelo csv",
+   "formato": "csv",
+   "texto": "Matricula,CPF,Nome,Data Nascimento,Valor Credito\n15,39053344705,Mirtes Quaresma,10/02/1985,450.00\n16,11144477735,Jeova Dantas Lira,03/07/1990,450.00",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "_colunas: \"Valor Credito\" não está em QUANTO, e o cabeçalho não tem coluna de DE_CASA nem cargo; 1 assunto"
+  },
+  {
+   "nome": "28 plano saude coparticipacao",
+   "formato": "pdf",
+   "texto": "UNIMED - Fatura coparticipacao por beneficiario\nContrato 55123 MERCADINHO SOL NASCENTE LTDA\nMirtes Quaresma titular consulta 35,00\nJeova Dantas Lira titular exame 62,40\nTotal 97,40",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"fatura\" conta como OUTRO_TITULO, e isso pula o bloco da dúvida; 0 assuntos"
+  },
+  {
+   "nome": "29 atestado medico",
+   "formato": "pdf",
+   "texto": "ATESTADO MEDICO\nAtesto para os devidos fins que Mirtes Quaresma necessita de 3 dias de afastamento\nCID M54.5 Dra. Paula Reis CRM 12345",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "atestado médico não está em FOLHA (só o de saúde ocupacional); 2 assuntos",
+   "linhas_de_origem": "ATESTADO MEDICO\nAtesto para os devidos fins que Mirtes Quaresma necessita de 3 dias de afastamento\nCID M54.5  Dra. Paula Reis CRM 12345"
+  },
+  {
+   "nome": "30 eSocial S-1200 pdf",
+   "formato": "pdf",
+   "texto": "eSocial S-5001 Informacoes das contribuicoes sociais por trabalhador\nCPF do trabalhador 390.533.447-05 Competencia 10/2026\nBase de calculo 1.688,00 Valor descontado 129,52",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "31 esocial S5011? totalizador por cpf",
+   "formato": "pdf",
+   "texto": "Relatorio de conferencia eSocial x Folha\n390.533.447-05 S-1200 1.688,00 1.688,00 0,00\n111.444.777-35 S-1200 2.011,45 2.011,45 0,00",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "0 assuntos: CPF e valores sem nome, e \"eSocial x Folha\" não casa com nenhum título"
+  },
+  {
+   "nome": "32 provisao ferias e 13",
+   "formato": "pdf",
+   "texto": "Provisao de Ferias e 13o - Outubro/2026\nEmpregado Dias Ferias 1/3 INSS FGTS\nMirtes Quaresma 20 1.125,33 375,11 300,00 120,00\nJeova Dantas 15 1.005,72 335,24 268,00 107,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "33 pensao alimenticia oficio",
+   "formato": "pdf",
+   "texto": "Oficio 1234/2026 - 2a Vara de Familia\nDetermino o desconto de 30% dos rendimentos liquidos de JEOVA DANTAS LIRA\na titulo de alimentos em favor de Maria Clara Lira",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "0 assuntos; ofício de pensão não está em FOLHA"
+  },
+  {
+   "nome": "34 emprestimo consignado",
+   "formato": "pdf",
+   "texto": "Relatorio de consignacoes - Credito do Trabalhador - 10/2026\nCPF Nome Contrato Parcela\n111.444.777-35 Jeova Dantas Lira 889912 312,45",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "35 comissoes vendedores",
+   "formato": "pdf",
+   "texto": "Comissoes de vendas outubro\nVendedor Vendas % Comissao\nRosimeire 45.000,00 3 1.350,00\nTiago 38.200,00 3 1.146,00",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "as colunas casam (Vendedor, Comissao), mas o corpo pede nome de duas palavras; \"vendas\" cai em OUTRO_TITULO e DE_FORA"
+  },
+  {
+   "nome": "36 horas extras lista",
+   "formato": "pdf",
+   "texto": "Horas extras outubro p/ folha\nMirtes 10h\nJeova 4h30\nAdriana faltou dia 12 descontar",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "1 assunto; \"Horas extras\" sem \"por/dos empregados\" não é título, e os nomes têm uma palavra só"
+  },
+  {
+   "nome": "37 lancamentos folha email",
+   "formato": "pdf",
+   "texto": "Bom dia, segue para o fechamento da folha:\n- Mirtes: 10 horas extras 50%\n- Jeova: 1 falta dia 12/10, descontar DSR\n- Adriana: vale de R$ 300,00",
+   "esperado": "pessoal",
+   "obtido": "duvida",
+   "regra": ""
+  },
+  {
+   "nome": "38 RPA",
+   "formato": "pdf",
+   "texto": "RECIBO DE PAGAMENTO A AUTONOMO - RPA\nRecebi da empresa MERCADINHO SOL NASCENTE LTDA pela prestacao dos servicos de pintura R$ \nNome JOSE CARLOS LEMOS CPF 390.533.447-05 INSS 132,00 Liquido 1.068,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "RECIBO DE PAGAMENTO A AUTONOMO - RPA\nRecebi da empresa MERCADINHO SOL NASCENTE LTDA pela prestacao dos servicos de pintura R$ 1.200,00\nNome JOSE CARLOS LEMOS CPF 390.533.447-05 INSS 132,00 Liquido 1.068,00"
+  },
+  {
+   "nome": "39 RAIS/ informe caged",
+   "formato": "pdf",
+   "texto": "CAGED - Movimentacoes 10/2026\nAdmissao GENIVALDO BRITO SOUZA CBO 914405 salario 2.400,00\nDesligamento ELIAS PONTES CARMO",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "40 seguro desemprego",
+   "formato": "pdf",
+   "texto": "Requerimento de Seguro-Desemprego Trabalhador Formal\nNome ELIAS PONTES CARMO PIS 123.45678.90-1\nUltimos salarios 2.050,00 2.050,00 2.050,00",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "2 assuntos; requerimento de seguro-desemprego não está em FOLHA"
+  },
+  {
+   "nome": "41 folha pagto banco txt",
+   "formato": "txt",
+   "texto": "PAGAMENTO FUNCIONARIOS 05/11\nMIRTES 1688,00\nJEOVA 2011,45\nADRIANA 1733,20",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "42 planilha nome cargo salario csv",
+   "formato": "csv",
+   "texto": "Nome;Cargo;Salario\nMirtes;caixa;1688\nJeova;repositor;2011",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": ""
+  },
+  {
+   "nome": "43 envelope",
+   "formato": "pdf",
+   "texto": "ENVELOPE DE PAGAMENTO\nNome: Mirtes Mes: outubro\nSalario 1.688,00 Vale 300,00 A receber 1.388,00",
+   "esperado": "pessoal",
+   "obtido": "fechado",
+   "regra": "",
+   "linhas_de_origem": "ENVELOPE DE PAGAMENTO\nNome: Mirtes  Mes: outubro\nSalario 1.688,00 Vale 300,00 A receber 1.388,00"
+  },
+  {
+   "nome": "44 darf irrf folha por funcionario",
+   "formato": "pdf",
+   "texto": "Relatorio de IRRF - Codigo 0561 - 10/2026\nHelena Martins Couto base 9.200,00 imposto 1.634,12\nMarcos Couto base 7.100,00 imposto 1.056,70\nTotal 2.690,82",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "1 assunto (irrf); \"Relatorio de IRRF\" por pessoa não está em FOLHA nem em LOTE"
+  },
+  {
+   "nome": "45 ingles payroll csv",
+   "formato": "csv",
+   "texto": "employee,gross,net\nMirtes Quaresma,1688.00,1558.48\nJeova Dantas,2011.45,1850.10",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "_colunas: \"gross\" e \"net\" sozinhos não estão em QUANTO (só \"gross pay\", \"net salary\")"
+  },
+  {
+   "nome": "46 extrato FGTS trabalhador",
+   "formato": "pdf",
+   "texto": "CAIXA - Extrato da conta vinculada do FGTS\nTrabalhador ELIAS PONTES CARMO PIS 123.45678.90-1\n15/10/2026 DEPOSITO SETEMBRO 2026 164,00\nSaldo para fins rescisorios 3.280,00",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "o título está em FOLHA, mas \"Extrato da conta\" casa com DO_BANCO: segue como extrato bancário, e _do_banco não acha relação de pessoas"
+  },
+  {
+   "nome": "47 adiantamento vale",
+   "formato": "pdf",
+   "texto": "Adiantamento quinzenal 20/10/2026\nMirtes Quaresma 675,20 ____________\nJeova Dantas Lira 804,58 ____________",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "2 assuntos; \"Adiantamento quinzenal\" sozinho não está em FOLHA nem em HOLERITE"
+  },
+  {
+   "nome": "48 pontotel csv",
+   "formato": "csv",
+   "texto": "Colaborador;Horas trabalhadas;Extras 50%;Faltas\nMirtes Quaresma;176:00;10:00;0\nJeova Dantas Lira;168:00;04:30;1",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "_colunas: tem Colaborador, mas nenhuma coluna de DINHEIRO nem de QUANTO; 2 assuntos"
+  },
+  {
+   "nome": "49 bolsa estagio",
+   "formato": "pdf",
+   "texto": "Recibo de bolsa-auxilio de estagio\nEstagiaria Larissa Pinho recebeu R$ 1.100,00 referente a outubro de 2026",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "2 assuntos; HOLERITE só tem \"demonstrativo de bolsa\", e não \"recibo de bolsa-auxilio\""
+  },
+  {
+   "nome": "50 PLR",
+   "formato": "pdf",
+   "texto": "Distribuicao do programa de resultados 2026\nMirtes Quaresma 2.110,00\nJeova Dantas Lira 2.514,30\nAdriana Cota Viana 2.166,50",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "FOLHA tem \"programa de participacao nos resultados\", e não \"programa de resultados\"; 0 assuntos"
+  }
+ ],
+ "comuns": [
+  {
+   "nome": "01 extrato linha folha pagto",
+   "formato": "pdf",
+   "texto": "BANCO DO BRASIL S.A.\nExtrato de conta corrente\nAgencia 1234-5 Conta 45678-9 MERCADINHO SOL NASCENTE LTDA\nPeriodo 01/10/2026 a 31/10/2026\n01/10/2026 SALDO ANTERIOR 10.000,00 C\n05/10/2026 FOLHA DE PAGAMENTO 5.432,65 D 4.567,35 C\n06/10/2026 PIX RECEBIDO CLIENTE 500,00 C 5.067,35 C\n20/10/2026 PAGTO ADIANTAMENTO SALARIO 1.200,00 D 3.867,35 C",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "02 extrato pix a pessoas",
+   "formato": "pdf",
+   "texto": "BANCO DO BRASIL S.A.\nExtrato de conta corrente\nAgencia 1234-5 Conta 45678-9 MERCADINHO SOL NASCENTE LTDA\nPeriodo 01/10/2026 a 31/10/2026\n01/10/2026 SALDO ANTERIOR 10.000,00 C\n05/10/2026 PIX ENVIADO MIRTES QUARESMA 1.688,00 D 8.312,00 C\n05/10/2026 PIX ENVIADO JEOVA DANTAS LIRA 2.011,45 D 6.300,55 C\n06/10/2026 PIX RECEBIDO JOAO SOUZA 50,00 C 6.350,55 C\n07/10/2026 TARIFA PACOTE 30,00 D 6.320,55 C",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "03 extrato vale transporte e nf",
+   "formato": "pdf",
+   "texto": "BANCO DO BRASIL S.A.\nExtrato de conta corrente\nAgencia 1234-5 Conta 45678-9 MERCADINHO SOL NASCENTE LTDA\nPeriodo 01/10/2026 a 31/10/2026\n01/10/2026 SALDO ANTERIOR 10.000,00 C\n05/10/2026 BOLETO VALE TRANSPORTE SPTRANS 422,40 D 9.577,60 C\n06/10/2026 NF 13 COMPRA SAL GROSSO 80,00 D 9.497,60 C\n07/10/2026 FOLHA DE S.PAULO ASSINATURA 29,90 D 9.467,70 C",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "04 extrato ofx-like csv",
+   "formato": "csv",
+   "texto": "Data;Historico;Valor;Saldo\n05/10/2026;SALARIO MIRTES;-1688,00;8312,00\n06/10/2026;PIX RECEBIDO LOJA;500,00;8812,00\n07/10/2026;DARF;-120,00;8692,00\n08/10/2026;ENERGIA;-300,00;8392,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "05 extrato poupanca",
+   "formato": "pdf",
+   "texto": "CAIXA ECONOMICA FEDERAL\nExtrato Poupanca Integrada\n05/10/2026 CRED JUROS 12,11 C\n05/10/2026 REM BASICA 1,02 C\nSaldo 2.013,13 C",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "06 DARF IRRF",
+   "formato": "pdf",
+   "texto": "Documento de Arrecadacao de Receitas Federais\nCNPJ 11.222.333/0001-81 MERCADINHO SOL NASCENTE LTDA\nPeriodo de Apuracao 31/10/2026 Vencimento 20/11/2026\nCodigo 0561 IRRF - Rendimento do Trabalho Assalariado 2.690,82\nValor Total do Documento 2.690,82",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "07 DARF previdenciario",
+   "formato": "pdf",
+   "texto": "Documento de Arrecadacao de Receitas Federais\nComposicao do Documento de Arrecadacao\n1082 CP SEGURADOS - EMPREGADOS/AVULSOS 1.099,20\n1138 CP PATRONAL - EMPREGADOS/AVULSOS 2.340,00\n1646 CP PATRONAL - GILRAT AJUSTADO 117,00\nTotais 3.556,20",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "08 GPS",
+   "formato": "pdf",
+   "texto": "GUIA DA PREVIDENCIA SOCIAL - GPS\n3 - Codigo de pagamento 2100 4 - Competencia 10/2026\n5 - Identificador 11.222.333/0001-81\n6 - Valor do INSS 3.556,20 11 - Total 3.556,20",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "09 GRF FGTS comum",
+   "formato": "pdf",
+   "texto": "GRF - GUIA DE RECOLHIMENTO DO FGTS\nRazao social MERCADINHO SOL NASCENTE LTDA Competencia 10/2026\nQtde trabalhadores 3 Remuneracao 5.432,65 Total a recolher 434,61",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "GRF - GUIA DE RECOLHIMENTO DO FGTS\nRazao social MERCADINHO SOL NASCENTE LTDA  Competencia 10/2026\nQtde trabalhadores 3 Remuneracao 5.432,65 Total a recolher 434,61"
+  },
+  {
+   "nome": "10 FGTS digital comum",
+   "formato": "pdf",
+   "texto": "FGTS Digital GFD - Guia do FGTS Digital\nCPF/CNPJ do Empregador 11.222.333 Nome MERCADINHO SOL NASCENTE LTDA\nComposicao da guia: FGTS Mensal Competencia 10/2026 Qtd. Trabalhadores FGTS 3\nValor a recolher 434,61 Pagar com Pix",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "11 DAS",
+   "formato": "pdf",
+   "texto": "Documento de Arrecadacao do Simples Nacional\nPeriodo de Apuracao Outubro/2026 Data de vencimento 20/11/2026\n1001 IRPJ 120,00 1006 INSS - SIMPLES NACIONAL 830,00 Valor total 1.950,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "12 conta luz",
+   "formato": "pdf",
+   "texto": "ENEL Distribuicao Nota Fiscal/Conta de Energia Eletrica\nMatricula 00123456 Cliente MERCADINHO SOL NASCENTE LTDA\nConsumo 1.230 kWh Leitura anterior 10200 Leitura atual 11430\nTotal a pagar 1.120,44",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "13 conta agua matricula nome pessoa",
+   "formato": "pdf",
+   "texto": "SABESP Conta mensal de servicos de agua\nMatricula 998877-1 Titular JOAO SOUZA LIMA\nConsumo 14 m3 Total 98,10 Vencimento 10/11/2026",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "14 contrato social",
+   "formato": "pdf",
+   "texto": "CONTRATO SOCIAL DE CONSTITUICAO DE SOCIEDADE LIMITADA\nHELENA MARTINS COUTO, brasileira, CPF 390.533.447-05, e MARCOS COUTO, CPF 111.444.777-\nClausula 5a O capital social e de R$ 50.000,00 dividido em quotas\nClausula 9a Os socios poderao fixar retirada mensal a titulo de pro-labore",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "CONTRATO SOCIAL DE CONSTITUICAO DE SOCIEDADE LIMITADA\nHELENA MARTINS COUTO, brasileira, CPF 390.533.447-05, e MARCOS COUTO, CPF 111.444.777-35\nClausula 5a O capital social e de R$ 50.000,00 dividido em quotas\nClausula 9a Os socios poderao fixar retirada mensal a titulo de pro-labore"
+  },
+  {
+   "nome": "15 alteracao contratual",
+   "formato": "pdf",
+   "texto": "3a ALTERACAO CONTRATUAL - FARMACIA VIVA LTDA\nRetira-se da sociedade o socio MARCOS COUTO, que cede suas 5.000 quotas a HELENA MARTINS ",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "3a ALTERACAO CONTRATUAL - FARMACIA VIVA LTDA\nRetira-se da sociedade o socio MARCOS COUTO, que cede suas 5.000 quotas a HELENA MARTINS COUTO pelo valor de R$ 5.000,00"
+  },
+  {
+   "nome": "16 DRE",
+   "formato": "pdf",
+   "texto": "DEMONSTRACAO DO RESULTADO DO EXERCICIO - OUT/2026\nReceita bruta 98.000,00\nSalarios e ordenados (12.300,00)\nPro-labore (5.000,00)\nFerias e 13o salario (2.100,00)\nLucro liquido 11.200,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "17 balancete",
+   "formato": "pdf",
+   "texto": "Balancete de Verificacao 10/2026\n2.1.2.01 Salarios a pagar 5.432,65 C\n2.1.2.02 INSS a recolher 1.099,20 C\n2.1.2.03 Provisao de ferias 9.800,00 C",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "18 nota fiscal produto",
+   "formato": "pdf",
+   "texto": "DANFE Documento Auxiliar da Nota Fiscal Eletronica\nDestinatario JOAO SOUZA LIMA CPF 390.533.447-05\nSal grosso 1kg 10 un 4,50 45,00 Total da nota 45,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "19 NFSe rh",
+   "formato": "pdf",
+   "texto": "NOTA FISCAL DE SERVICOS ELETRONICA - NFS-e\nTomador MERCADINHO SOL NASCENTE LTDA\nDiscriminacao: elaboracao de folha de pagamento de 3 funcionarios e pro-labore, competencia 10/202\nValor do servico R$ 350,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "NOTA FISCAL DE SERVICOS ELETRONICA - NFS-e\nTomador MERCADINHO SOL NASCENTE LTDA\nDiscriminacao: elaboracao de folha de pagamento de 3 funcionarios e pro-labore, competencia 10/2026\nValor do servico R$ 350,00"
+  },
+  {
+   "nome": "20 boleto honorarios",
+   "formato": "pdf",
+   "texto": "Boleto Banco Inter 077-9 Vencimento 10/11/2026 Valor 850,00\nBeneficiario ALFA CONTABILIDADE LTDA Pagador MERCADINHO SOL NASCENTE LTDA\nInstrucoes: honorarios contabeis e folha de pagamento 10/2026",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "21 convencao coletiva",
+   "formato": "pdf",
+   "texto": "CONVENCAO COLETIVA DE TRABALHO 2026/2027\nCLAUSULA TERCEIRA - PISO SALARIAL Fica assegurado o salario normativo de R$ 1.830,00\nCLAUSULA DECIMA - Vale transporte e auxilio refeicao de R$ 28,00 por dia",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "22 cnd",
+   "formato": "pdf",
+   "texto": "CERTIDAO NEGATIVA DE DEBITOS RELATIVOS AOS TRIBUTOS FEDERAIS\nNome: MERCADINHO SOL NASCENTE LTDA abrange inclusive as contribuicoes sociais",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "23 crf",
+   "formato": "pdf",
+   "texto": "Certificado de Regularidade do FGTS - CRF\nInscricao 11.222.333/0001-81 Validade 01/11/2026 a 30/11/2026",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "24 procuracao",
+   "formato": "pdf",
+   "texto": "PROCURACAO\nOutorgante HELENA MARTINS COUTO, CPF 390.533.447-05, nomeia ALFA CONTABILIDADE para r",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "PROCURACAO\nOutorgante HELENA MARTINS COUTO, CPF 390.533.447-05, nomeia ALFA CONTABILIDADE para representa-la perante a Receita Federal, INSS e Ministerio do Trabalho"
+  },
+  {
+   "nome": "25 contas a receber clientes csv",
+   "formato": "csv",
+   "texto": "Cliente;CPF;Vencimento;Valor\nJoao Souza Lima;390.533.447-05;10/11/2026;120,00\nMaria Clara Reis;111.444.777-35;12/11/2026;80,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "26 vendas por cliente",
+   "formato": "pdf",
+   "texto": "Relatorio de vendas por cliente - outubro\nJoao Souza Lima 1.200,00\nMaria Clara Reis 880,00\nPedro Alves 430,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "27 recibo aluguel",
+   "formato": "pdf",
+   "texto": "RECIBO DE ALUGUEL\nRecebi de MERCADINHO SOL NASCENTE LTDA a quantia de R$ 3.500,00 referente ao aluguel de ou\nLocador JOSE CARLOS LEMOS CPF 390.533.447-05",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "RECIBO DE ALUGUEL\nRecebi de MERCADINHO SOL NASCENTE LTDA a quantia de R$ 3.500,00 referente ao aluguel de outubro/2026\nLocador JOSE CARLOS LEMOS CPF 390.533.447-05"
+  },
+  {
+   "nome": "28 informe rendimentos financeiros",
+   "formato": "pdf",
+   "texto": "INFORME DE RENDIMENTOS FINANCEIROS - ANO-CALENDARIO 2025\nBanco Itau Beneficiario HELENA MARTINS COUTO CPF 390.533.447-05\nAplicacao CDB saldo em 31/12/2025 45.000,00 rendimento 3.120,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "29 proposta comercial contabil",
+   "formato": "pdf",
+   "texto": "Proposta comercial\nServicos: escrituracao, folha de pagamento ate 10 funcionarios, rescisoes e ferias\nHonorarios mensais R$ 850,00",
+   "esperado": "comum",
+   "obtido": "fechado",
+   "regra": "fechou sem ser: \"folha de pagamento ate 10 funcionarios\" vale como título de FOLHA, e a linha de baixo (\"Honorarios mensais R$ 850,00\") passa por gente com valor"
+  },
+  {
+   "nome": "30 fatura cartao csv",
+   "formato": "csv",
+   "texto": "data,lançamento,valor\n2026-10-02,POSTO SHELL,120.00\n2026-10-04,FOLHA DE S PAULO,29.90\n2026-10-05,VR BENEFICIOS,300.00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "31 iptu",
+   "formato": "pdf",
+   "texto": "PREFEITURA MUNICIPAL - IPTU 2026\nContribuinte JOAO SOUZA LIMA Matricula do imovel 88123\nParcela 10/10 145,22",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "32 dctfweb recibo",
+   "formato": "pdf",
+   "texto": "RECIBO DE ENTREGA DA DCTFWEB\nCNPJ 11.222.333/0001-81 Periodo de apuracao 10/2026 Categoria Geral\nDebito apurado 3.556,20 Creditos vinculados 0,00 Saldo a pagar 3.556,20",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "33 circular reajuste",
+   "formato": "pdf",
+   "texto": "Circular 12/2026 aos clientes\nO salario minimo passa a R$ 1.518,00. Confiram a folha de pagamento e o pro-labore dos socios",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "34 contas a pagar",
+   "formato": "pdf",
+   "texto": "Contas a pagar - novembro\n05/11 Aluguel 3.500,00\n05/11 Salarios 5.432,65\n20/11 INSS 3.556,20\n20/11 DARF IRRF 2.690,82",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "35 razao conta salarios",
+   "formato": "pdf",
+   "texto": "RAZAO ANALITICO Conta 2.1.2.01 Salarios a pagar\n05/10/2026 Pagto folha 09/2026 5.300,00 D 0,00\n31/10/2026 Apropriacao folha 10/2026 5.432,65 C 5.432,65 C",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "RAZAO ANALITICO  Conta 2.1.2.01 Salarios a pagar\n05/10/2026 Pagto folha 09/2026 5.300,00 D 0,00\n31/10/2026 Apropriacao folha 10/2026 5.432,65 C 5.432,65 C"
+  },
+  {
+   "nome": "36 pagamento fornecedores sispag",
+   "formato": "pdf",
+   "texto": "Itau SISPAG Pagamentos efetuados - Fornecedores\nDISTRIBUIDORA BOM PRECO LTDA 4.200,00\nLATICINIOS SERRA AZUL SA 1.870,00\nTotal 6.070,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "37 comprovante pix fornecedor",
+   "formato": "pdf",
+   "texto": "Comprovante de transferencia Pix\nValor R$ 4.200,00 05/11/2026\nPara DISTRIBUIDORA BOM PRECO LTDA CNPJ 22.333.444/0001-55",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "38 comprovante pix cliente pessoa",
+   "formato": "pdf",
+   "texto": "Comprovante de transferencia Pix\nValor R$ 120,00 05/11/2026\nDe JOAO SOUZA LIMA CPF ***.533.447-**\nPara MERCADINHO SOL NASCENTE LTDA",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "39 ata condominio",
+   "formato": "pdf",
+   "texto": "ATA DA ASSEMBLEIA GERAL ORDINARIA - Condominio Ed. Ipe\nAprovado o reajuste do salario do zelador em 5% e a taxa de R$ 480,00 por unidade",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "40 fluxo de caixa csv",
+   "formato": "csv",
+   "texto": "Mes;Receitas;Salarios;Impostos;Saldo\nSetembro;98000,00;12300,00;5400,00;80300,00\nOutubro;101000,00;12450,00;5600,00;82950,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "41 lista de precos csv",
+   "formato": "csv",
+   "texto": "Produto;Codigo;Preco\nSal grosso;13;4,50\nFolha A4;22;28,90",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "42 contrato aluguel",
+   "formato": "pdf",
+   "texto": "CONTRATO DE LOCACAO COMERCIAL\nLocador JOSE CARLOS LEMOS, CPF 390.533.447-05 Locatario MERCADINHO SOL NASCENTE LT\nAluguel mensal de R$ 3.500,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": "",
+   "linhas_de_origem": "CONTRATO DE LOCACAO COMERCIAL\nLocador JOSE CARLOS LEMOS, CPF 390.533.447-05 Locatario MERCADINHO SOL NASCENTE LTDA\nAluguel mensal de R$ 3.500,00"
+  },
+  {
+   "nome": "43 relacao de socios",
+   "formato": "pdf",
+   "texto": "Quadro de socios e administradores - QSA\nHELENA MARTINS COUTO socio-administrador 45.000,00\nMARCOS COUTO socio 5.000,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "44 nota medica",
+   "formato": "pdf",
+   "texto": "NFS-e Clinica Sao Lucas LTDA\nExames admissionais e periodicos (ASO) - 4 exames 320,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "45 simulacao plano",
+   "formato": "pdf",
+   "texto": "Orcamento de plano de saude empresarial\nFaixa 0-18 180,00 Faixa 19-23 210,00 Faixa 24-28 240,00\n3 vidas",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "46 duplicatas pessoas",
+   "formato": "pdf",
+   "texto": "Relacao de titulos em aberto\nDuplicata Sacado Vencimento Valor\n1001 Joao Souza Lima 10/11/2026 120,00\n1002 Maria Clara Reis 12/11/2026 80,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "47 extrato aplicacao",
+   "formato": "pdf",
+   "texto": "Extrato consolidado de investimentos - Outubro 2026\nCDB DI saldo bruto 45.000,00 IR 320,00 IOF 0,00 saldo liquido 44.680,00",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "48 guia sindical",
+   "formato": "pdf",
+   "texto": "GRCSU - Guia de Recolhimento da Contribuicao Sindical Urbana\nEntidade sindical SINCOMERCIO Contribuinte MERCADINHO SOL NASCENTE LTDA\nCapital social 50.000,00 Valor 210,00 No empregados 3",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "49 recibo de servico pf",
+   "formato": "pdf",
+   "texto": "RECIBO R$ 300,00\nRecebi de JOAO SOUZA LIMA a importancia de trezentos reais referente ao conserto de geladeira\nPADARIA TRIGO BOM LTDA",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  },
+  {
+   "nome": "50 parcelamento",
+   "formato": "pdf",
+   "texto": "Extrato do parcelamento Simples Nacional\nParcela 12/60 Vencimento 30/11/2026 Valor 412,30 Situacao Em aberto",
+   "esperado": "comum",
+   "obtido": "aberto",
+   "regra": ""
+  }
+ ],
+ "item1": [
+  {
+   "nome": "lote 0511.csv",
+   "formato": "csv",
+   "texto": "Favorecido;Chave;Valor\nMirtes Quaresma;390.533.447-05;1688,00\nJeova Dantas Lira;111.444.777-35;2011,45\nAdriana Cota Viana;529.982.247-25;1733,20\n",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"Favorecido\" é QUEM, mas \"Valor\" não é QUANTO; LOTE pede palavra no topo, e aqui não há"
+  },
+  {
+   "nome": "liquidos.pdf",
+   "formato": "pdf",
+   "texto": "MERCADINHO SOL NASCENTE LTDA\nLiquidos a pagar - competencia 10/2026\nAdriana Cota Viana 1.733,20\nJeova Dantas Lira 2.011,45\nMirtes Quaresma 1.688,00\nTotal 5.432,65",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "FOLHA não tem o título \"Liquidos a pagar\"; nome e valor sem palavra de DP dão 0 assuntos"
+  },
+  {
+   "nome": "guia reajuste.pdf",
+   "formato": "pdf",
+   "texto": "Reajuste do dissidio 2026 - 5,2% a partir de maio\nNome Atual Novo Diferenca\nIvonete Prado 1.900,00 1.998,80 98,80\nJosias Tome 1.600,00 1.683,20 83,20",
+   "esperado": "pessoal",
+   "obtido": "aberto",
+   "regra": "\"dissidio\" no topo cai em COLETIVO, que sai antes das relações; \"Atual\" e \"Novo\" não estão em QUANTO"
+  }
+ ]
+}

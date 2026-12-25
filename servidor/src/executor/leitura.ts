@@ -1,10 +1,11 @@
-import { autorizar, canonizar, codigoDaNegacao, podeLerLinha, projetarLinha, sha256Hex, TABELAS_DO_SERVIDOR, type FerramentaLeitura, type Registro } from '@heild/dominio'
+import { autorizar, canonizar, codigoDaNegacao, sha256Hex, TABELAS_DO_SERVIDOR, type FerramentaLeitura, type Registro } from '@heild/dominio'
 import type { Sessao } from '../auth/sessao.ts'
 import { noEscritorio, paraJson, type Sql, type Tx } from '../banco/pg.ts'
 import { colunasDe } from './colunas.ts'
 import { ErroApi } from './erro.ts'
 import type { Resultado } from './executor.ts'
 import { traduzir } from './executor.ts'
+import { podeLer, projetar } from './recorte.ts'
 import { escopoDaSessao } from './sincronizar.ts'
 
 /**
@@ -54,12 +55,12 @@ export async function ler(sql: Sql, sessao: Sessao, f: FerramentaLeitura, entrad
       const escopo = await escopoDaSessao(tx, sessao)
       // A tabela interna do servidor não tem regra de linha: só a ferramenta própria a lê, com a autorização dela, e nunca o cliente.
       const interna = f.tabela in TABELAS_DO_SERVIDOR && ctx.ator.tipo !== 'pessoa_cliente'
-      const leLinha = (l: Registro & Record<string, unknown>) => interna || podeLerLinha(escopo, f.tabela, l)
+      const leLinha = (l: Registro & Record<string, unknown>) => interna || podeLer(escopo, f.tabela, l)
       const podeVer = (l: Registro & Record<string, unknown>) => autorizar(ctx, f.autorizar_com, f.alvo(l), 'ler').permitido && leLinha(l) && recorte(f.tabela, l)
       const visao = entrada.visao === 'tela' ? 'tela' : 'compacta'
       // O recorte por campo é o mesmo do sincronizar: a linha sai sem o que a conta não pode ver.
       const mostrar = (bruta: Registro & Record<string, unknown>) => {
-        const l = projetarLinha(escopo, f.tabela, bruta) as Registro & Record<string, unknown>
+        const l = projetar(escopo, f.tabela, bruta)
         // A tabela interna não tem recorte por campo: dela só sai o que a visão compacta declara.
         return visao === 'tela' && !interna ? l : f.compacta(l)
       }

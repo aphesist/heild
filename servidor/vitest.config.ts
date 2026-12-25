@@ -20,6 +20,7 @@ export default defineConfig({
       '@heild/timesheet': path.resolve(import.meta.dirname, '../pacotes/timesheet/src/index.ts'),
       '@heild/agente-servidor': path.resolve(import.meta.dirname, '../pacotes/agente-servidor/src/index.ts'),
       '@heild/arquivos/contrato': path.resolve(import.meta.dirname, '../pacotes/arquivos/src/armazenamento/contrato.ts'),
+      '@heild/arquivos': path.resolve(import.meta.dirname, '../pacotes/arquivos/src/index.ts'),
       '@heild/conectores-abertos': path.resolve(import.meta.dirname, '../pacotes/conectores-abertos/src/index.ts'),
       '@': path.resolve(import.meta.dirname, '../app/src'),
     },
@@ -29,7 +30,7 @@ export default defineConfig({
     globalSetup: ['./test/preparar.ts'],
     // Um banco por arquivo, copiado do que o preparo deixou pronto: nada passa de um para o outro.
     setupFiles: ['./test/banco-por-arquivo.ts'],
-    // E um arquivo por vez.
+    // E um arquivo por vez: o worker, o leitor e o OCR disputariam a mesma máquina.
     fileParallelism: false,
     // Contra o projeto de São Paulo (CI na nuvem), cada ida ao banco tem a latência do runner: teto maior.
     testTimeout: Number(process.env.HEILD_TESTE_TEMPO_MS ?? 30_000),

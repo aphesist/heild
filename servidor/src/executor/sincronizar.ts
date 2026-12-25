@@ -1,15 +1,17 @@
-import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerLinha, projetarLinha, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
+import { classeDaTabela, JANELA_DIAS, JANELA_FORA_DA_DEMO, nomesTabelas, podeLerDocumento, podeLerLinha, QUEM_LE_AREA, QUEM_LE_DOCUMENTO, REGRAS_DE_LEITURA, type Classe, type EscopoLeitura, type NomeTabela, type Registro } from '@heild/dominio'
 import { createHash } from 'node:crypto'
+import { atorCliente } from '@heild/arquivos'
 import type { Sessao } from '../auth/sessao.ts'
 import { paraJson, type Tx } from '../banco/pg.ts'
 import { config } from '../config.ts'
 import { colunasDe } from './colunas.ts'
 import { portaFechada } from './porta-generica.ts'
+import { podeLer, projetar, tarefasDoCliente, type Escopo } from './recorte.ts'
 
 /**
  * `GET /v1/sincronizar?desde=&classes=` (ARQUITETURA 6.3): as linhas das classes pedidas
  * (padrão 1 e 2; a classe 3 nunca vem, é por consulta), filtradas linha a linha pela regra
- * de leitura do domínio (`podeLerLinha`: setor, carteira, exceção por tela, o que é da
+ * de leitura do domínio (`podeLerLinha`, mais o recorte do app do cliente em `podeLer`: setor, carteira, exceção por tela, o que é da
  * pessoa e o que é do cliente). A classe 2 vem na janela do trabalho aberto.
  *
  * Com `desde`, só o que mudou depois da versão; a linha que mudou e saiu do escopo da
@@ -64,10 +66,10 @@ function soDoProprio(tx: Tx, t: NomeTabela, ctx: Sessao['ctx']) {
 const soAusente = (l: Record<string, unknown>) => ({ id: l.id, escritorio_id: l.escritorio_id, criado_em: l.criado_em, atualizado_em: l.atualizado_em, versao_linha: l.versao_linha, usuario_id: l.usuario_id, inicio: l.inicio, fim: l.fim, tipo: 'ausente' })
 
 /** O escopo de leitura da sessão: o contexto, as conversas internas de que a pessoa participa e as de cliente que ela lê. */
-export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<EscopoLeitura> {
+export async function escopoDaSessao(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<Escopo> {
   const a = sessao.ctx.ator
   const perfil = a.tipo === 'pessoa' ? a.perfil : a.tipo === 'integrante' ? a.dono : null
-  if (!perfil) return { ctx: sessao.ctx }
+  if (!perfil) return { ctx: sessao.ctx, ...(await tarefasDoCliente(tx, sessao.ctx)) }
   const geridos = perfil.papel === 'gestor' ? perfil.vinculos.filter((v) => v.modo === 'gestao').map((v) => String(v.setor)) : []
   const [part, canais, conversas, integrantes, escritorio, equipe] = await Promise.all([
     tx`select conversa_interna_id from participacao where usuario_id = ${perfil.usuario_id} and saiu_em is null`,
@@ -120,9 +122,15 @@ function comHistorico(todas: LinhaConversa[], pode: (c: LinhaConversa) => boolea
   return r
 }
 
+/** O documento `d` é de folha ou holerite, ou alguém suspeita que seja. */
+const dePessoal = (tx: Tx) => tx`(d.tipo = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or d.extras->>'tipo_sugerido' = any(${Object.keys(QUEM_LE_DOCUMENTO)}) or d.extras->>'area' = any(${Object.keys(QUEM_LE_AREA)}))`
+
 /** A versão da última mudança no acesso da pessoa. Exclusão não diz de quem era: na dúvida, conta. */
 async function versaoDoAcesso(tx: Tx, sessao: Pick<Sessao, 'ctx'>): Promise<number> {
   const a = sessao.ctx.ator
+  // Na pessoa do cliente, quem diz o que ela alcança é a conta do login: tirar uma área não mexe em documento nenhum.
+  const login = atorCliente(sessao.ctx)?.login_id
+  if (login) return Number((await tx`select coalesce(max(versao_linha), 0) as versao from conta_cliente where login_id = ${login}`)[0].versao)
   const eu = a.tipo === 'pessoa' ? a.perfil.usuario_id : a.tipo === 'integrante' ? a.dono?.usuario_id : undefined
   if (!eu) return 0
   const [r] = await tx`select greatest(
@@ -178,6 +186,7 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
   const cliente = sessao.ctx.ator.tipo === 'pessoa_cliente'
   const tabelas: Fotografia['tabelas'] = {}
   const removidas: Fotografia['removidas'] = []
+  const lePessoal = podeLerDocumento(sessao.ctx, { tipo: 'holerite' }) && podeLerDocumento(sessao.ctx, { tipo: 'folha' })
   // Sem o acesso na conta, a volta seguinte acharia a mesma mudança e leria tudo de novo, sem fim.
   let versao = Math.max(o.desde ?? 0, completa ? acesso : 0)
   // A versão que confirmou fora de ordem: menor que a última lida, e a leitura anterior ainda não a via.
@@ -204,12 +213,20 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
           : demonstracao
             ? tx``
             : janelaForaDaDemo(tx, t)
+    // Quem abriu o holerite, quando e com qual hash é de quem lê holerite.
+    const semPessoal =
+      t === 'registro_entrega' && !lePessoal
+        ? tx`and not exists (select 1 from documento d where d.escritorio_id = registro_entrega.escritorio_id and d.id = registro_entrega.documento_id
+            and ${dePessoal(tx)})`
+        : tx``
     // A conversa transferida leva o histórico ao setor novo, e a que trocou de setor sai de quem não a lê mais.
     const daConversa = !mexidas.length ? tx`` : t === 'conversa' ? tx`or id = any(${mexidas})` : REGRAS_DE_LEITURA[t].equipe === 'conversa' ? tx`or conversa_id = any(${mexidas})` : tx``
+    // O documento segue a tarefa: se ela mudou de setor, ele entra ou sai da vista do login sem ter mudado.
+    const daTarefa = cliente && t === 'documento' && o.desde != null ? tx`or tarefa_id in (select id from tarefa where versao_linha > ${o.desde} or id = any(${tardias.get('tarefa') ?? []}))` : tx``
     const atrasadas = tardias.has(t) ? tx`or id = any(${tardias.get(t)!})` : tx``
     return o.desde != null
-      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${atrasadas} ${daConversa}) ${janela} ${proprio} order by ordem nulls last, criado_em, id`
-      : tx`select * from ${tx(t)} where true ${janela} ${proprio} order by ordem nulls last, criado_em, id`
+      ? tx`select * from ${tx(t)} where (versao_linha > ${o.desde} ${atrasadas} ${daConversa} ${daTarefa}) ${janela} ${semPessoal} ${proprio} order by ordem nulls last, criado_em, id`
+      : tx`select * from ${tx(t)} where true ${janela} ${semPessoal} ${proprio} order by ordem nulls last, criado_em, id`
   }
   // Todas de uma vez: a conexão manda as consultas em fila, sem esperar uma ida e volta por tabela. A que leva a
   // data da janela vai por último: na primeira vez de cada conexão, um parâmetro novo faz a fila atrás dele esperar.
@@ -228,9 +245,14 @@ export async function sincronizar(tx: Tx, sessao: Pick<Sessao, 'ctx'>, o: { desd
     for (const bruta of linhas) {
       const l = paraJson(bruta) as Registro & Record<string, unknown>
       versao = Math.max(versao, Number(l.versao_linha ?? 0))
-      if (podeLerLinha(escopo, t, l)) visiveis.push(projetarLinha(escopo, t, l))
+      if (podeLer(escopo, t, l)) visiveis.push(projetar(escopo, t, l))
       else if (t === 'ausencia' && sessao.ctx.ator.tipo === 'pessoa' && !l.arquivado_em) visiveis.push(soAusente(l))
       else if (o.desde != null && podeSaberDaSaida(sessao.ctx, t, l)) removidas.push({ tabela: t, marca: marcaDaLinha(t, l.id), versao: Number(l.versao_linha ?? 0) })
+    }
+    // O documento virou de pessoal: quem não o lê também deixa de ver quem o abriu, e essa linha não mudou.
+    if (t === 'registro_entrega' && o.desde != null && !lePessoal && !cliente) {
+      const saem = await tx`select r.id, d.versao_linha from documento d join registro_entrega r on r.escritorio_id = d.escritorio_id and r.documento_id = d.id where d.versao_linha > ${o.desde} and ${dePessoal(tx)}`
+      for (const r of saem) removidas.push({ tabela: t, marca: marcaDaLinha(t, String(r.id)), versao: Number(r.versao_linha) })
     }
     tabelas[t] = visiveis
   }

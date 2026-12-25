@@ -25,6 +25,7 @@ import { comTls, type Sql, type Tx } from './banco/pg.ts'
 import { config } from './config.ts'
 import { operacoes } from './executor/operacoes.ts'
 import { ligarFila } from './executor/jobs.ts'
+import { definicoesDeArquivos, ligarArquivos, type OpcoesArquivos } from './arquivos.ts'
 
 /**
  * A B2 dentro da API (docs/backend/IMPLEMENTACAO.md, B2 › O encaixe com a B1).
@@ -64,8 +65,9 @@ export const crmDe = (p: Processos | null): ExtensaoCrm | null => (p ? (crms.get
  */
 export type ProcessosDaApi = Processos & { conectores: Conectores; fecharConectores: () => Promise<void> }
 
-export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<ProcessosDaApi> {
+export async function ligarProcessos(sql: Sql, url = config.pgApi, o: OpcoesArquivos = {}): Promise<ProcessosDaApi> {
   const crm = extensaoCrm({ assinatura })
+  const arquivos = ligarArquivos(o)
   // As leituras de Notas formatam datas, e a conexão da API as devolve como texto: elas têm a delas,
   // pequena. As travas (validade, prazo, posse) não dependem disto: aceitam as duas formas.
   const sqlConectores = conectarB2(comTls(url), 4)
@@ -78,14 +80,16 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     fornecedor: new FornecedorDemonstracao(),
     procedimentos,
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
+    // E2: as leituras de documentos e o que devolve URL pré-assinada.
     // E6: as ferramentas do CRM (conversa.*, mensagem.*, lead.*, canal.*, fluxo.*).
     // E4A: conexao.*, credencial.*, captura.* e nota.*.
-    extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
+    extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta }), ...(arquivos ? [arquivos.extensao] : [])],
     conectores: conectores.paraOMotor,
   }).catch(async (e) => {
     await sqlConectores.end({ timeout: 5 })
     throw e
   })
+  arquivos?.lembrar(p)
   crms.set(p, crm)
   ligarFila({
     enfileirar: async (tx: Tx, j) => {
@@ -112,6 +116,8 @@ export async function desligarProcessos(p: (Processos & Partial<ProcessosDaApi>)
 export const contextoDaSessao = (escritorio_id: string, ctx: { ator: ContextoExec['ator']; origem: string }): ContextoExec => ({
   escritorio_id,
   ator: ctx.ator,
+  // E2: o dispositivo da extensão, para o envio saber de quem é.
+  ...('dispositivo_id' in ctx ? { dispositivo_id: ctx.dispositivo_id } : {}),
   origem: ctx.origem === 'chat' || ctx.origem === 'job' || ctx.origem === 'evento' ? ctx.origem : ctx.origem === 'tela' ? 'tela' : 'mcp',
 })
 
@@ -132,5 +138,5 @@ export function definicoesDoMotor(): DefinicaoFerramenta[] {
   // O registro de verdade confere os nomes: dois pacotes com a mesma ferramenta param aqui e no CI.
   const registro = new RegistroFerramentas(vazio, vazio)
   const daVez = (l: DefinicaoFerramenta[], pacote?: string) => (l.forEach((f) => registro.registrar(f, pacote)), l)
-  return [...daVez(ferramentasDoMotor(vazio, vazio, vazio)), ...extensoes.flatMap((x) => daVez(x.ferramentas?.(semBanco) ?? [], x.nome))]
+  return [...daVez(ferramentasDoMotor(vazio, vazio, vazio)), ...extensoes.flatMap((x) => daVez(x.ferramentas?.(semBanco) ?? [], x.nome)), ...daVez(definicoesDeArquivos(base), 'arquivos')]
 }

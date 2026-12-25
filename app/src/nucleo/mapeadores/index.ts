@@ -48,7 +48,13 @@ export const horaCurta = (iso: string) => new Date(iso).toLocaleTimeString('pt-B
 export interface Consulta {
   clientes: Cliente[]
   usuarios: Usuario[]
-  integrantes: { id: Id; setor: string }[]
+  integrantes: { id: Id; setor: string; nome_exibido?: string }[]
+}
+
+/** Quem tem este nome, se for um só: o nome não distingue duas pessoas nem duas empresas, e ligar à errada é pior do que não ligar. */
+export function unicoComNome<T extends { nome: string }>(lista: T[], nome?: string): T | undefined {
+  const achados = lista.filter((x) => x.nome === nome)
+  return achados.length === 1 ? achados[0] : undefined
 }
 
 /* ---------- Cliente ---------- */
@@ -79,12 +85,15 @@ export function clienteParaTela(c: Cliente): ClienteTela {
 
 /* ---------- Tarefa ---------- */
 
+/** A tela só conhece o nome do cliente e do responsável, e o dia e o mês do prazo: o que ela não mudou fica com o que `base` já tinha. */
 export function tarefaParaModelo(t: TarefaTela, q: Consulta, base?: Tarefa): SemRegistro<Tarefa> {
-  const cliente = q.clientes.find((c) => c.nome === t.cliente)
+  const era = base && tarefaParaTela(base, q)
+  const clienteId = base && era!.cliente === t.cliente ? (base.cliente_id ?? null) : (unicoComNome(q.clientes, t.cliente)?.id ?? null)
   const r = t.responsavel
-  const responsavelId = r?.tipo === 'integrante' ? (q.integrantes.find((i) => i.setor === r.setor)?.id ?? null) : r ? (q.usuarios.find((u) => u.nome === r.nome)?.id ?? null) : null
+  const mesmo = base && r?.nome === era!.responsavel?.nome && r?.tipo === era!.responsavel?.tipo && r?.setor === era!.responsavel?.setor
+  const doNome = r?.tipo === 'integrante' ? q.integrantes.find((i) => i.setor === r.setor) : unicoComNome(q.usuarios, r?.nome)
   const extras: Record<string, unknown> = { ...base?.extras, atrasada: t.atrasada, dias_aguardando: t.diasAguardando, cartao_pendente: t.cartaoPendente, responsavel_nome: r?.nome, responsavel_setor: r?.setor, responsavel_tipo_tela: r?.tipo }
-  if (!cliente) extras.cliente_nome = t.cliente
+  if (!clienteId) extras.cliente_nome = t.cliente
   else delete extras.cliente_nome
   return {
     quem_conclui: 'pessoa',
@@ -94,16 +103,16 @@ export function tarefaParaModelo(t: TarefaTela, q: Consulta, base?: Tarefa): Sem
     status_desde: base?.status_desde ?? new Date().toISOString(),
     ...base,
     id: t.id,
-    cliente_id: cliente?.id ?? null,
+    cliente_id: clienteId,
     setor_id: t.setor,
     atividade_id: t.codigo,
     titulo: t.titulo,
     origem: t.origem ?? base?.origem ?? 'pessoa',
-    responsavel_tipo: r ? (r.tipo === 'integrante' ? 'integrante' : 'usuario') : null,
-    responsavel_id: responsavelId,
+    responsavel_tipo: mesmo ? base.responsavel_tipo : r ? (r.tipo === 'integrante' ? 'integrante' : 'usuario') : null,
+    responsavel_id: mesmo ? base.responsavel_id : (doNome?.id ?? null),
     status: t.status,
-    prazo_interno: dataDeDiaMes(t.prazo),
-    ...(t.prazoLegal ? { prazo_legal: dataDeDiaMes(t.prazoLegal) } : {}),
+    prazo_interno: base && era!.prazo === t.prazo ? base.prazo_interno : dataDeDiaMes(t.prazo),
+    ...(t.prazoLegal && t.prazoLegal !== era?.prazoLegal ? { prazo_legal: dataDeDiaMes(t.prazoLegal) } : {}),
     conversa_id: t.conversa ?? null,
     extras,
   }
@@ -137,18 +146,20 @@ export function tarefaParaTela(t: Tarefa, q: Pick<Consulta, 'clientes'>): Tarefa
 const canalModelo: Record<CanalCrm, CanalMensagem> = { whatsapp: 'whatsapp', email: 'email', app: 'chat_app' }
 const canalTela = (c: CanalMensagem): CanalCrm => (c === 'email' ? 'email' : c === 'chat_app' ? 'app' : 'whatsapp')
 
-export function conversaParaModelo(c: ConversaCrm, q: Consulta, pessoaId?: Id): SemRegistro<Conversa> {
+/** Como na tarefa: o responsável, o pedido e o lead que a tela não mudou ficam com o que `base` já tinha. */
+export function conversaParaModelo(c: ConversaCrm, q: Consulta, pessoaId?: Id | null, base?: Conversa): SemRegistro<Conversa> {
   const { itens: _itens, ...resto } = c
   void _itens
+  const era = base && conversaParaTela(base, [], q)
   return {
     id: c.id,
     cliente_id: c.clienteId ?? null,
-    lead_id: null,
+    lead_id: base?.lead_id ?? null,
     pessoa_id: pessoaId ?? null,
     setor_id: c.setor,
-    responsavel_id: q.usuarios.find((u) => u.nome === c.responsavel)?.id ?? null,
+    responsavel_id: base && era!.responsavel === c.responsavel ? (base.responsavel_id ?? null) : (unicoComNome(q.usuarios, c.responsavel)?.id ?? null),
     status: c.status,
-    tarefa_id: c.tarefaAguardada ?? null,
+    tarefa_id: base && era!.tarefaAguardada === c.tarefaAguardada ? (base.tarefa_id ?? null) : (c.tarefaAguardada ?? null),
     canal_resposta_atual: canalModelo[c.canal],
     etiquetas: c.etiquetas,
     resumo: c.resumo,
@@ -182,14 +193,48 @@ export function itemParaMensagem(conversaId: Id, item: ItemConversa, ordem: numb
   return { ...base, direcao: 'saida', canal: 'sistema', autor_tipo: 'sistema', corpo: 'texto' in item ? item.texto : item.tipo === 'cartao' ? item.titulo : undefined, origem_externa: false }
 }
 
-export function mensagemParaItem(m: Mensagem): ItemConversa {
-  const item = (m.extras?.item ?? { tipo: 'nota', id: m.id, autor: '', hora: '', texto: m.corpo ?? '' }) as ItemConversa
+/** Quem a tela sabe nomear: a mensagem que o servidor grava traz só o id de quem escreveu. */
+export type QuemFala = Partial<Consulta> & { /** A pessoa do outro lado da conversa. */ pessoa?: string }
+
+/** O nome de quem fala que o banco guarda na linha (BE-E6): `autor_nome` na mensagem, `pessoa_nome` na conversa. A que sai leva o prefixo entre asteriscos. */
+const doBanco = (x: object, campo: 'autor_nome' | 'pessoa_nome') => vazia((x as Record<string, unknown>)[campo])?.replaceAll('*', '')
+const vazia = (x: unknown) => (typeof x === 'string' && x ? x : undefined)
+
+/** A mensagem que o servidor gravou (app do cliente, WhatsApp, e-mail) não tem o item da tela: quem fala e por onde saem da linha. */
+function itemDoServidor(m: Mensagem, quem: QuemFala): ItemConversa {
+  const base = { id: m.id, hora: horaCurta(m.enviada_em ?? m.criado_em) }
+  const texto = m.corpo ?? ''
+  const integrante = m.autor_tipo === 'integrante' ? quem.integrantes?.find((i) => i.id === m.autor_id) : undefined
+  const autor = m.autor_tipo === 'integrante' ? (integrante?.nome_exibido ?? doBanco(m, 'autor_nome') ?? 'Integrante') : (quem.usuarios?.find((u) => u.id === m.autor_id)?.nome ?? doBanco(m, 'autor_nome') ?? 'equipe')
+  if (m.direcao === 'nota_interna') return { ...base, tipo: 'nota', autor, texto }
+  if (m.canal === 'sistema') return { ...base, tipo: 'marco', texto }
+  const x = (m.extras ?? {}) as { autor_nome?: unknown; assunto?: unknown; modelo?: { nome?: unknown }; anexos?: { nome?: string; tipo?: string }[] }
+  const anexos = (x.anexos ?? []).map((a) => ({ nome: a.nome ?? 'Anexo', tipo: a.tipo ?? a.nome?.split('.').pop() ?? 'arquivo' }))
+  const mensagem = { ...base, tipo: 'mensagem' as const, canal: canalTela(m.canal), texto, ...(vazia(x.assunto) ? { assunto: String(x.assunto) } : {}), ...(anexos.length ? { anexos } : {}), ...(m.status_entrega ? { entrega: m.status_entrega } : {}) }
+  if (m.direcao === 'entrada' || m.autor_tipo === 'pessoa') return { ...mensagem, de: 'cliente', autor: doBanco(m, 'autor_nome') ?? vazia(x.autor_nome) ?? vazia(quem.pessoa) ?? 'cliente' }
+  if (m.autor_tipo === 'integrante') return { ...mensagem, de: 'integrante', autor, ...(integrante ? { setor: integrante.setor as SetorIntegrante } : {}) }
+  if (m.autor_tipo === 'usuario') return { ...mensagem, de: 'atendente', autor }
+  return { ...mensagem, de: 'auto', ...(vazia(x.modelo?.nome) ? { modelo: String(x.modelo!.nome) } : {}) }
+}
+
+export function mensagemParaItem(m: Mensagem, quem: QuemFala = {}): ItemConversa {
+  if (!m.extras?.item) return itemDoServidor(m, quem)
+  const item = m.extras.item as ItemConversa
   if (item.tipo === 'mensagem') return { ...item, ...(m.corpo !== undefined ? { texto: m.corpo } : {}), ...(m.status_entrega ? { entrega: m.status_entrega } : {}) }
   if (item.tipo === 'nota') return { ...item, texto: m.corpo ?? item.texto }
   return item
 }
 
-export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCrm {
+/** As mensagens na ordem da conversa. A que o servidor gravou não tem `ordem`: entra pela data, depois da última que já existia. */
+export function emOrdem(mensagens: Mensagem[]): Mensagem[] {
+  const porData = (a: Mensagem, b: Mensagem) => a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id)
+  const semOrdem = (m: Mensagem) => m.ordem === undefined || m.ordem === null
+  const fila = mensagens.filter((m) => !semOrdem(m)).sort((a, b) => a.ordem! - b.ordem!)
+  for (const m of mensagens.filter(semOrdem).sort(porData)) fila.splice(fila.findLastIndex((x) => x.criado_em <= m.criado_em) + 1, 0, m)
+  return fila
+}
+
+export function conversaParaTela(c: Conversa, mensagens: Mensagem[], quem: QuemFala = {}): ConversaCrm {
   // À conta do cliente a conversa vem sem `extras` (a ficha é do escritório): a tela abre com o que há.
   const semFicha = { pessoa: { nome: String(c.pessoa_nome ?? c.extras?.pessoa_nome ?? ''), papel: '', contato: '' }, prazoMin: null, previa: '', janelaAberta: false }
   const tela = (c.extras?.tela ?? {}) as Omit<ConversaCrm, 'itens'>
@@ -197,13 +242,16 @@ export function conversaParaTela(c: Conversa, mensagens: Mensagem[]): ConversaCr
     ...semFicha,
     ...tela,
     id: c.id,
+    // A que nasceu no servidor não traz o nome da empresa: ele sai do cadastro.
+    cliente: tela.cliente ?? quem.clientes?.find((x) => x.id === c.cliente_id)?.nome,
+    responsavel: quem.usuarios?.find((x) => x.id === c.responsavel_id)?.nome ?? tela.responsavel,
     clienteId: c.cliente_id ?? undefined,
     setor: c.setor_id as SetorIntegrante,
     status: c.status,
     canal: tela.canal ?? canalTela(c.canal_resposta_atual),
     etiquetas: c.etiquetas,
     resumo: c.resumo ?? tela.resumo,
-    itens: mensagens.map(mensagemParaItem),
+    itens: emOrdem(mensagens).map((m) => mensagemParaItem(m, { pessoa: doBanco(c, 'pessoa_nome') ?? vazia(c.extras?.pessoa_nome), ...quem })),
   }
 }
 
