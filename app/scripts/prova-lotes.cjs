@@ -61,7 +61,7 @@ const pecas = (p) => {
 
 /**
  * Cliente da semente que encerra: para cada lote, quem está nele hoje. Encerrado antes do pedido, não entra; encerrado entre o
- * pedido e a aprovação, o cartão aprovado não o leva (`cartao`). `tocados` diz, pelo banco, quem o lote alcançou.
+ * pedido e a aprovação, o cartão aprovado não o leva (`cartao`). `fim` é o que a tela diz ao terminar um lote que vai um a um. `tocados` diz, pelo banco, quem o lote alcançou.
  */
 const doEvento = (re) => ({ le: (t) => t('evento'), tocados: (a, d) => d.filter((e) => re.test(e.texto) && !a.some((y) => y.id === e.id)).map((e) => e.cliente_id) })
 const mudou = (antes, depois, campo) => depois.filter((d) => campo(d) !== campo(antes.find((a) => a.id === d.id) ?? {}))
@@ -71,7 +71,7 @@ const LOTES = {
   'Societário, autorizações paradas': { sai: null, rota: '#/painel/societario?cliente=todos', botao: 'Pedir a todos', cartao: /^Pedir \d+ autoriza/, ...doEvento(/aprovou o pedido de .*\(lote\)/) },
   'Obrigações, cobrar pré-requisitos': { sai: null, rota: '#/painel/obrigacoes?cliente=todos', botao: 'Cobrar em lote', cartao: /^Cobrar \d+ pré-requisito/, le: (t) => t('tarefa'), tocados: (a, d) => mudou(a, d, (x) => x.status).filter((x) => x.status === 'aguardando_cliente').map((x) => x.cliente_id) },
   'Financeiro, lote de cobranças': { sai: null, rota: '#/financeiro/cobranca', acao: ({ p }) => p.locator('section').filter({ hasText: 'Lote de dez/26' }).getByRole('button', { name: 'Aprovar', exact: true }).click(), le: (t) => t('cobranca'), tocados: (a, d) => d.filter((x) => !a.some((y) => y.id === x.id)).map((x) => x.cliente_id) },
-  'Financeiro, convites do Pix Automático': { sai: null, rota: '#/financeiro/cobranca', botao: /^Convidar \d+ clientes? de boleto/, le: (t) => t('contrato_honorarios'), tocados: (a, d) => d.filter((x) => x.extras?.convite_pix_automatico).map((x) => x.cliente_id) },
+  'Financeiro, convites do Pix Automático': { sai: null, rota: '#/financeiro/cobranca', botao: /^Convidar \d+ clientes? de boleto/, fim: /\d+ convites? enviados? pelo app/, le: (t) => t('contrato_honorarios'), tocados: (a, d) => d.filter((x) => x.extras?.convite_pix_automatico).map((x) => x.cliente_id) },
   'Financeiro, cartas de reajuste': {
     sai: null, rota: '#/financeiro/contratos', cartao: /cartas de reajuste/, le: (t) => t('aditivo'),
     antes: (x) => x.preparar('contrato_honorarios', (l) => l.map((c) => ({ ...c, data_base: 1, faixa_estourada: null }))),
@@ -805,7 +805,12 @@ const casos = {
         const contratos = await x.tabela('contrato_honorarios')
         const tocados = async () => [...new Set(l.tocados(era, await l.le(x.tabela), contratos))]
         await x.ate(async () => (await tocados()).length > 0, sai ? 15000 : 40000)
-        await x.espera(sai ? 4000 : 6000)
+        // O lote que vai um a um só acabou quando a tela diz; e, em todos, a leitura vale depois de parar de mudar.
+        if (l.fim && !(await x.ate(async () => l.fim.test(await x.p.evaluate(() => document.body.innerText)), 60000))) throw new Error(`o lote não terminou: a tela não disse ${l.fim}`)
+        for (let era = '', desde = Date.now(); Date.now() - desde < (sai ? 4000 : 6000); await x.espera(250)) {
+          const agora = JSON.stringify(await tocados())
+          if (agora !== era) [era, desde] = [agora, Date.now()]
+        }
         return await tocados()
       } finally {
         await x.p.context().close()
