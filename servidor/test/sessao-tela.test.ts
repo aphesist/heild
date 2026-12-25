@@ -800,7 +800,11 @@ describe('decisão de cartão não vai depois', () => {
       expect(await ate(() => avisos.mock.calls.some((c) => /Pode ter sido gravado ou não: a resposta sobre a sua decisão não chegou/.test(c[0])))).toBe(true)
       voltar()
       expect(await ate(() => avisos.mock.calls.some((c) => c[0].includes(`Foi gravado: a sua decisão sobre ${CARTAO}`)), 9000)).toBe(true)
-      expect((avisos.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ certo: true })
+      // E o aviso novo diz de qual dúvida é a resposta: a tela tira o "pode ter sido gravado ou não".
+      const [duvida, resposta] = (avisos.mock.calls as unknown as [string, boolean, unknown, { certo: boolean; duvidas?: string[]; resolve?: string[] }][]).map((c) => c[3])
+      expect([duvida.certo, resposta.certo]).toEqual([false, true])
+      expect(duvida.duvidas).toHaveLength(1)
+      expect(resposta.resolve).toEqual(duvida.duvidas)
       expect(await ate(() => efeitos().length > 0)).toBe(true)
       expect(efeitos()).toEqual(['u1 efeito-a'])
       expect(await ate(() => !guardado().includes('decisão'))).toBe(true)

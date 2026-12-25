@@ -29,10 +29,15 @@ export interface Transacao {
  * pessoa teve tempo de ler (`LEITURA_MS` à vista, ou fechou). Até lá, o adaptador guarda o aviso.
  */
 type OuvinteErro = (mensagem: string, fica: boolean, mostrado?: () => void, mais?: MaisDoAviso) => void
-/** `destino`: onde a pessoa resolve. `certo`: não é erro, é a resposta que faltava. */
+/**
+ * `destino`: onde a pessoa resolve. `certo`: não é erro, é a resposta que faltava. `duvidas`: as decisões que este aviso
+ * diz que ninguém sabe se valeram. `resolve`: as que já se sabe, e o aviso da dúvida delas, se ainda está à vista, sai.
+ */
 export interface MaisDoAviso {
   destino?: OndeRefazer
   certo?: boolean
+  duvidas?: string[]
+  resolve?: string[]
 }
 export const LEITURA_MS = 2000
 type Ouvinte = (tabelas: ReadonlySet<NomeTabela>) => void
@@ -293,7 +298,7 @@ export class Banco {
       console.error('[heild] falha ao gravar:', mensagem)
       const aviso = e instanceof ErroAdaptador ? (e.paraPessoa ?? mensagem) : mensagem
       if (e instanceof ErroAdaptador && e.guardado && !this.temOuvinte) return
-      this.avisarErro(aviso, e instanceof ErroAdaptador && e.fica, e instanceof ErroAdaptador ? e.mostrado : undefined)
+      this.avisarErro(aviso, e instanceof ErroAdaptador && e.fica, e instanceof ErroAdaptador ? e.mostrado : undefined, e instanceof ErroAdaptador ? e.mais : undefined)
     }
   }
 

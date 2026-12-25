@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { banco } from './banco'
 import type { AdaptadorApi } from './banco/api'
 import type { Id, NomeTabela, Tabelas } from './modelo/entidades'
+import { algunsNomes } from './banco/recusa'
 import { contaGuardada } from './sessao-guardada'
 import { escritorioAtivoGuardado, escritorioDeExemplo, escritoriosDeExemplo, guardarEscritorioAtivo, type EscritorioDeExemplo } from './semente'
 
@@ -83,7 +84,7 @@ export function EnviandoOQueFalta({ outro = 'Abrindo o escritório', agora, onAg
   }
   const falta = useSyncExternalStore(aCada, () => (banco.adaptador as Partial<AdaptadorApi>).faltaEnviar?.() ?? 0)
   // O efeito de uma decisão que ainda espera um serviço: este não fica guardado, e a pessoa sabe antes de sair.
-  const porConcluir = useSyncExternalStore(aCada, () => [...new Set((banco.adaptador as Partial<AdaptadorApi>).efeitosPorConcluir?.() ?? [])].join('; '))
+  const porConcluir = useSyncExternalStore(aCada, () => algunsNomes([...new Set((banco.adaptador as Partial<AdaptadorApi>).efeitosPorConcluir?.() ?? [])]))
   const rotulo = falta ? `Enviando o que falta (${falta})` : outro
   if (!onAgora) return <Carregando className="min-h-dvh" rotulo={rotulo} />
   return (

@@ -40,6 +40,13 @@ export const decisaoNaoValeu = (oque = 'um cartão', quem?: { nome: string; recu
 export const decisaoSemResposta = (oque = 'um cartão') => `não consegui confirmar a sua decisão sobre ${oque}, e o que ela faria não foi feito. Veja o cartão e confira.`
 /** A decisão valeu, e algo que ela faria esperava um serviço quando a página fechou ou a pessoa saiu. */
 export const faltouDaDecisao = ({ nome, semEle }: { nome: string; semEle: string }) => `${nome.charAt(0).toUpperCase()}${nome.slice(1)} ${semEle}. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte. Toque para abrir e refazer.`
+/** Os três primeiros nomes e quantos são os outros. */
+export const algunsNomes = (nomes: string[]) => {
+  const citados = nomes.length > 4 ? [...nomes.slice(0, 3), `mais ${nomes.length - 3}`] : nomes
+  return [citados.slice(0, -1).join(', '), citados.at(-1)].filter(Boolean).join(' e ')
+}
+/** O mesmo, quando são vários da mesma tela. */
+export const faltaramDaDecisao = (nomes: string[]) => `Falta concluir ${algunsNomes(nomes)}. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte. Toque para abrir e refazer.`
 /** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
 export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
 /** Alguém apagou, na tela de entrada, o que esperava por ela. */

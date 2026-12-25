@@ -108,6 +108,9 @@ export interface Toast {
   fica?: boolean
   /** O aviso ainda está guardado no navegador, à espera de ser lido: chamar quando for (some depois da primeira vez). */
   mostrado?: () => void
+  /** Ver `MaisDoAviso`. */
+  duvidas?: string[]
+  resolve?: string[]
 }
 
 export interface AvisoSistema {
@@ -295,7 +298,8 @@ function reduzirVolatil(s: Volatil, a: Acao): Volatil {
   switch (a.t) {
     case 'toast':
       // O que a pessoa tem de ler não sai por causa dos avisos que vêm depois.
-      return { ...s, toasts: [...s.toasts.filter((x, i) => x.fica || i >= s.toasts.length - 2), a.toast] }
+      // O que dizia "pode ter sido gravado ou não" sai quando se sabe: os dois juntos se desmentem.
+      return { ...s, toasts: [...s.toasts.filter((x, i) => (x.fica || i >= s.toasts.length - 2) && !(x.duvidas?.length && x.duvidas.every((d) => a.toast.resolve?.includes(d)))), a.toast] }
     case 'fecharToast':
       return { ...s, toasts: s.toasts.filter((x) => x.id !== a.id) }
     case 'esvaziarToasts':
@@ -617,7 +621,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const [volatil, despacharVolatil] = useReducer(reduzirVolatil, { toasts: [], digitando: {} })
   const { restaurar } = useBanco()
 
-  const toast = useCallback((texto: string, destino?: Destino, rotuloDestino?: string, quem?: QuemToast, extra?: Pick<Toast, 'acao' | 'erro' | 'fica' | 'mostrado'>) => {
+  const toast = useCallback((texto: string, destino?: Destino, rotuloDestino?: string, quem?: QuemToast, extra?: Pick<Toast, 'acao' | 'erro' | 'fica' | 'mostrado' | 'duvidas' | 'resolve'>) => {
     const id = novoId('t')
     despacharVolatil({ t: 'toast', toast: { id, texto, destino, rotuloDestino, quem, em: Date.now(), ...extra } })
     // Quem traz pessoa (integrante, cliente) ou um desfazer fica um pouco mais: é para ler.
@@ -945,7 +949,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
             },
           },
         }),
-      toastErro: (texto, fica, mostrado, mais) => toast(texto, mais?.destino as Destino | undefined, mais?.destino && 'Abrir', undefined, { erro: !mais?.certo, fica, mostrado }),
+      toastErro: (texto, fica, mostrado, mais) => toast(texto, mais?.destino as Destino | undefined, mais?.destino && 'Abrir', undefined, { erro: !mais?.certo, fica, mostrado, duvidas: mais?.duvidas, resolve: mais?.resolve }),
       fecharToast: (id) => {
         // Quem fecha, leu.
         volatil.toasts.find((x) => x.id === id)?.mostrado?.()

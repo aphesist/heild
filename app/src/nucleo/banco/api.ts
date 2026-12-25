@@ -2,12 +2,12 @@ import type { Contexto } from '../permissoes/perfil'
 import { nomesTabelas, type Fotografia, type Id, type NomeTabela, type Registro } from '../modelo/entidades'
 import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
-import type { Banco, MarcaEscrita } from './banco'
+import type { Banco, MaisDoAviso, MarcaEscrita } from './banco'
 import { FOTO_POR_LER, fotografiaVazia } from './navegador'
 import { aoEsperarEfeito, comecarDecisao, decisaoEmCurso, type DecisaoEmCurso, type EfeitoQueFalta, type OndeRefazer } from '../continuar'
 import { concluirSaida, contaGuardada } from '../sessao-guardada'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoNaoValeu, decisaoParada, decisaoSemResposta, decisaoValeu, desistiu, faltouDaDecisao, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
+import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoNaoValeu, decisaoParada, decisaoSemResposta, decisaoValeu, desistiu, faltaramDaDecisao, faltouDaDecisao, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -109,7 +109,7 @@ interface ItemFila {
    * O servidor recusou (ou só fez uma parte), e a pessoa ainda não leu: não se manda mais, mas fica guardada na
    * fila até o aviso aparecer. Recarregar ou fechar a aba no meio não pode calar uma recusa.
    */
-  recusa?: { tecnica: string; pessoa: string; talvez?: boolean; valeu?: boolean; /** O efeito que faltou: onde se refaz. */ destino?: OndeRefazer; /** Lote: o motivo e o nome de cada item que ficou de fora. */ itens?: RecusaDita[] }
+  recusa?: { tecnica: string; pessoa: string; talvez?: boolean; valeu?: boolean; /** A decisão em dúvida que este aviso resolve (a chave dela). */ resolve?: string; /** O efeito que faltou: onde se refaz. */ destino?: OndeRefazer; /** Lote: o motivo e o nome de cada item que ficou de fora. */ itens?: RecusaDita[] }
   /** Saiu, e a resposta ainda não chegou. Continua marcado se a página fecha ou a rede cai no meio. */
   enviado?: boolean
   /** Já foi mandado alguma vez sem que a resposta chegasse: pode ter sido gravado. */
@@ -424,7 +424,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const tirarDaFila = (escritorio: Id, chaves: string[]) => guardarFila(escritorio, lerFila(escritorio).filter((x) => !chaves.includes(x.chave)))
   /** O comando não vai mais, e a pessoa tem de saber. O que ele levava sai: guardar o aviso não pode ocupar mais que a escrita. */
   const guardarAviso = (item: ItemFila, tecnica: string, dita: RecusaDita, itens?: RecusaDita[]) => {
-    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, ...(item.feita_em ? { feita_em: item.feita_em } : {}), comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(dita.valeu ? { valeu: true } : {}), ...(item.espera ? { destino: item.espera.destino } : {}), ...(itens ? { itens } : {}) } }
+    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, ...(item.feita_em ? { feita_em: item.feita_em } : {}), comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(dita.valeu ? { valeu: true } : {}), ...(ehPergunta(item) ? { resolve: item.decorre } : {}), ...(item.espera ? { destino: item.espera.destino } : {}), ...(itens ? { itens } : {}) } }
     trocarNaFila(aviso)
   }
   const recusar = (item: ItemFila, tecnica: string, dita: RecusaDita) => {
@@ -1055,7 +1055,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
    * A verdade é a do servidor: relê o escritório, desfaz o otimista recusado e devolve o que dizer à pessoa.
    * `lido`: quem chama já vai trocar, ou acabou de trocar, a tela inteira.
    */
-  const colherRecusas = async (escritorio: Id, lido = false): Promise<{ ditas: RecusaDita[]; tecnica: string; mostrado: () => void; aTempo: () => boolean } | null> => {
+  const colherRecusas = async (escritorio: Id, lido = false): Promise<{ ditas: RecusaDita[]; mais: MaisDoAviso; tecnica: string; mostrado: () => void; aTempo: () => boolean } | null> => {
     const tela = telaDosAvisos
     const falta = aReler.delete(escritorio)
     const achadas = lerFila(escritorio).filter((x) => x.recusa && !x.recusa.destino && !mostrando.has(x.chave) && !recusaDeOutra(x))
@@ -1076,7 +1076,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     achadas.filter((x) => !lista.includes(x)).forEach((x) => mostrando.delete(x.chave))
     if (!lista.length) return null
     const chaves = lista.map((x) => x.chave)
+    const duvidas = lista.filter((x) => x.recusa!.talvez).map((x) => x.chave)
     return {
+      mais: {
+        certo: lista.every((x) => x.recusa!.valeu),
+        // Com outra coisa junto, o aviso continua: ela ainda não foi lida.
+        ...(duvidas.length === lista.length ? { duvidas } : {}),
+        resolve: lista.flatMap((x) => (x.recusa!.resolve ? [x.recusa!.resolve] : [])),
+      },
       ditas: lista.flatMap((x) => x.recusa!.itens ?? [{ pessoa: x.recusa!.pessoa, talvez: x.recusa!.talvez, valeu: x.recusa!.valeu, oque: x.oque }]),
       tecnica: `A API recusou ${lista.length === 1 ? 'uma escrita' : `${lista.length} escritas`}: ${lista.map((x) => x.recusa!.tecnica).join(' | ')}`,
       // Só sai do navegador depois de mostrado: a página que está recarregando também chega até aqui, e o aviso que
@@ -1088,12 +1095,20 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       aTempo: () => tela === telaDosAvisos,
     }
   }
-  /** O efeito que faltou numa decisão que valeu: um aviso para cada, porque cada um abre o lugar de refazer o seu. */
+  /** O efeito que faltou numa decisão que valeu: o aviso abre o lugar de refazer. Vários da mesma tela (um lote) vão num só. */
   const mostrarFaltas = (escritorio: Id) => {
     if (!banco?.temOuvinte) return
+    const porTela = new Map<string, ItemFila[]>()
     for (const x of lerFila(escritorio).filter((x) => x.recusa?.destino && !mostrando.has(x.chave) && !recusaDeOutra(x))) {
+      const { modulo, aba } = x.recusa!.destino!
+      const tela = `${modulo} ${aba}`
+      porTela.set(tela, [...(porTela.get(tela) ?? []), x])
       mostrando.add(x.chave)
-      banco.avisarErro(x.recusa!.pessoa, true, () => (tirarDaFila(escritorio, [x.chave]), mostrando.delete(x.chave)), { destino: x.recusa!.destino })
+    }
+    for (const xs of porTela.values()) {
+      const { modulo, aba } = xs[0].recusa!.destino!
+      const so = xs.length === 1
+      banco.avisarErro(so ? xs[0].recusa!.pessoa : faltaramDaDecisao(xs.map((x) => x.oque ?? '')), true, () => (tirarDaFila(escritorio, xs.map((x) => x.chave)), xs.forEach((x) => mostrando.delete(x.chave))), { destino: so ? xs[0].recusa!.destino : { modulo, aba } })
     }
   }
   /** O mesmo, para a fila que saiu sem ninguém esperando por ela (ao abrir, ao reler, na nova tentativa). */
@@ -1103,9 +1118,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
     mostrarFaltas(escritorio)
     const r = await colherRecusas(escritorio, lido)
     if (!r?.aTempo()) return
-    const certo = r.ditas.every((d) => d.valeu)
-    console[certo ? 'warn' : 'error']('[heild]', r.tecnica)
-    banco?.avisarErro(avisoDeRecusa(r.ditas), true, r.mostrado, { certo })
+    console[r.mais.certo ? 'warn' : 'error']('[heild]', r.tecnica)
+    banco?.avisarErro(avisoDeRecusa(r.ditas), true, r.mostrado, r.mais)
   }
 
   /**
@@ -1599,7 +1613,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (presa && banco?.temOuvinte) jaDisse = true
       else if (presa) anotarQueNaoSaiu(presa)
       // Uma foi recusada e as de trás ficaram: "está guardado" sozinho seria falso para a recusada.
-      if (r?.aTempo()) throw new ErroAdaptador('api', r.tecnica, `${avisoDeRecusa(r.ditas)}${presa && porMandar(escritorioId).length ? ` ${O_RESTO_ESPERA}` : ''}`, { fica: true, guardado: true, mostrado: r.mostrado })
+      if (r?.aTempo()) throw new ErroAdaptador('api', r.tecnica, `${avisoDeRecusa(r.ditas)}${presa && porMandar(escritorioId).length ? ` ${O_RESTO_ESPERA}` : ''}`, { fica: true, guardado: true, mostrado: r.mostrado, mais: r.mais })
       if (presa) throw presa instanceof ErroAdaptador ? new ErroAdaptador('api', presa.message, presa.paraPessoa, { guardado: true }) : presa
     },
 

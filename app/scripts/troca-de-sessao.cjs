@@ -2,7 +2,7 @@
 // escritório, sempre com leituras e escritas a caminho, e olha a memória da página a cada mudança (pelo depurador do
 // Chromium, sem porta nova no app), o armazenamento e o texto da tela.
 // Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
-// PARTES=caminhos,acesso roda só estas (cartoes, caminhos, telas, portas, sair, rede, app, acesso, convite,
+// PARTES=caminhos,acesso roda só estas (cartoes, resposta, caminhos, telas, portas, sair, rede, app, acesso, convite,
 // confirmacao, escritorio, temporizador, assistente, recarregar, agora, abas, semrede, presa,
 // vinculo, decisao).
 // Nenhuma resposta volta por relógio: o roteiro solta as que segurou quando quem pediu não está mais na tela. Que o app
@@ -1185,6 +1185,130 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await trocarCanal('E-mail')
     await c.getByRole('button', { name: 'Aprovar com a correção' }).click()
     ok(await ate(async () => (await status(corrigido)).status === 'editado_e_aprovado' && (await status(corrigido)).canal === 'email'), 'corrige de novo com rede e aprova: vale o que ela escreveu')
+    await p.context().close()
+  }
+
+  // A decisão de um cartão cuja resposta se perde, o efeito que demora, e o que ainda espera um serviço na hora de sair.
+  if (parte('resposta')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    const ehDecisaoDe = (id) => (q) => q.method() === 'POST' && (/aprovacao\.decidir/.test(q.url()) || (q.postData() ?? '').includes('cartoes.decidir')) && (q.postData() ?? '').includes(id)
+    /** O servidor recebe a decisão e responde, e a resposta não chega à página. `antes`: o que acontece lá antes de ela chegar. */
+    const perderResposta = async (id, antes) => {
+      const eDela = ehDecisaoDe(id)
+      const foram = []
+      p.on('request', (q) => eDela(q) && foram.push(q.url()))
+      await p.route('**/v1/**', async (r) => {
+        if (!eDela(r.request())) return r.fallback()
+        await antes?.()
+        await r.fetch().catch(() => {})
+        await r.abort()
+      })
+      return foram
+    }
+    /** Segura os pedidos que casam, e devolve quem os solta. */
+    const segurar = async (serve) => {
+      let soltar
+      const solto = new Promise((r) => (soltar = r))
+      await p.route('**/v1/**', async (r) => {
+        if (serve(r.request())) await solto
+        await r.fallback().catch(() => {})
+      })
+      return () => soltar()
+    }
+    const fecharAvisos = () =>
+      ate(async () => {
+        for (const f of await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').all()) await f.click({ timeout: 1000 }).catch(() => {})
+        return !(await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').count())
+      })
+
+    // O lote de faturamento, no chat do Financeiro: uma decisão, uma cobrança por cliente e uma parcela por cobrança.
+    {
+      const foram = await perderResposta('fik1')
+      const perguntar = await segurar((q) => q.url().endsWith('/v1/pedidos/encerrar'))
+      const parcelar = await segurar((q) => (q.postData() ?? '').includes('parcelas.criar') || /parcela\.criar/.test(q.url()))
+      await p.goto(`${base}#/inicio/time?integrante=i-financeiro`)
+      const cartao = p.locator('div', { hasText: /Pede sua aprovação/ }).filter({ has: p.getByRole('button', { name: 'Aprovar', exact: true }) }).last()
+      await cartao.getByRole('button', { name: 'Aprovar', exact: true }).click()
+      const conferindo = p.locator('[data-estado-decisao="conferindo"]').filter({ visible: true }).first()
+      ok(await conferindo.waitFor({ state: 'visible' }).then(() => true, () => false), 'a resposta da decisão se perdeu: o cartão diz que o servidor ainda não respondeu, e não que está aprovado')
+      ok(!(await p.getByText('Aprovado por você agora').filter({ visible: true }).count()), 'e em nenhum lugar da tela ele se diz aprovado')
+      await p.screenshot({ path: `${out}/decisao-em-duvida.png` })
+      perguntar()
+      const falta = p.locator('[data-estado-decisao="falta"]').filter({ visible: true }).first()
+      ok(await falta.getByText(/A sua decisão está confirmada\. Falta enviar o resto/).waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false), 'o servidor diz que ela valeu: o cartão diz que está confirmada e que falta o resto')
+      await p.screenshot({ path: `${out}/decisao-falta-o-resto.png` })
+      parcelar()
+      ok(await p.getByText('Aprovado por você agora').filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false) && !(await falta.count()), 'e a frase some sozinha quando o resto chega')
+      const [n] = await sql`select count(distinct c.id)::int as cobrancas, count(p.id)::int as parcelas from cobranca c left join parcela p on p.escritorio_id = c.escritorio_id and p.cobranca_id = c.id where c.escritorio_id = 'esc-andrade' and c.lote_id = (select id from lote_faturamento where escritorio_id = 'esc-andrade' and cartao_id = 'fik1')`
+      ok(foram.length === 1 && n.cobrancas > 0 && n.parcelas === n.cobrancas, `uma decisão no servidor (${foram.length}), e cada efeito uma vez (${n.cobrancas} cobranças, ${n.parcelas} parcelas)`)
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      await fecharAvisos()
+    }
+
+    // Outra pessoa decide o mesmo cartão no instante anterior, e a recusa também se perde.
+    {
+      const id = `s02-resposta-${randomUUID().slice(0, 6)}`
+      const guia = `Guia ${randomUUID().slice(0, 6)}`
+      await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+        values ('esc-andrade', ${id}, 'documento.enviar_cliente', ${sql.json({ tipo: 'documento.enviar_cliente', docId: 'nenhum', nome: guia, cliente: 'Padaria', setor: 'fiscal', canal: 'app' })}, ${`Enviar ${guia} ao cliente`}, 'integrante', 'i-fiscal', ${['u1', 'u2']}, 'pendente', ${sql.json({ setor: 'fiscal' })})`
+      // Só o servidor decide um cartão: aqui, no lugar dele, sem os gatilhos.
+      const comoServidor = (f) => sql.begin(async (tx) => (await tx`set local session_replication_role = replica`, f(tx)))
+      const foram = await perderResposta(id, () => comoServidor((tx) => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = 'u2', decidido_em = now(), extras = extras || ${sql.json({ decidido_por_nome: 'João Pereira' })} where escritorio_id = 'esc-andrade' and id = ${id}`))
+      const central = p.getByRole('dialog', { name: 'Aprovações' })
+      await p.getByRole('button', { name: /^Aprovações \(/ }).click()
+      await central.locator(`[id="aprovacao-${id}"]`).getByRole('button', { name: 'Aprovar', exact: true }).click()
+      ok(await aviso(p, new RegExp(`João Pereira já tinha aprovado .*${guia}.*A sua decisão não valeu, e nada do que ela faria foi feito`), 60000), 'outra pessoa decidiu antes, e a resposta se perdeu: ela lê o nome de quem decidiu')
+      ok(await ate(async () => !(await p.getByText(/Pode ter sido gravado ou não/).count())), 'e o "pode ter sido gravado ou não" saiu da tela')
+      await p.screenshot({ path: `${out}/decidido-por-outra.png` })
+      await p.waitForTimeout(1500)
+      const efeitos = (await sql`select e::text as texto from evento e where escritorio_id = 'esc-andrade'`).filter((l) => l.texto.includes(`Aprovou o envio de ${guia}`))
+      ok(foram.length === 1 && !efeitos.length, `e o efeito da decisão dela não foi (${foram.length} decisão, ${efeitos.length} efeitos)`)
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      await p.keyboard.press('Escape')
+      await fecharAvisos()
+    }
+
+    // "Sair" com um efeito que ainda espera: a proposta aprovada, e o aceite do cliente (simulado) que leva 5 s.
+    const [{ cliente_id: cliente }] = await sql`select cliente_id from contrato_honorarios where escritorio_id = 'esc-andrade' and situacao = 'ativo' order by id limit 1`
+    const propor = async (nome) => {
+      const id = randomUUID().slice(0, 6)
+      await sql`insert into servico_avulso (escritorio_id, id, cliente_id, descricao, valor, origem, situacao) values ('esc-andrade', ${`sa-${id}`}, ${cliente}, ${nome}, 150, 'pedido', 'proposto')`
+      await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+        values ('esc-andrade', ${`s07-${id}`}, 'servico_avulso.propor', ${sql.json({ tipo: 'propor_avulso', avulso_id: `sa-${id}` })}, ${`Enviar a proposta de ${nome}`}, 'integrante', 'i-financeiro_escritorio', ${['u1']}, 'pendente', ${sql.json({ s07: true, aba: 'contratos', alcada: 'gestor', setor: 'financeiro_escritorio' })})`
+      await p.goto(`${base}#/financeiro/contratos`)
+      const cartoes = p.getByRole('region', { name: 'Cartões do integrante Financeiro' })
+      await cartoes.locator('> div', { hasText: nome }).getByRole('button', { name: 'Aprovar', exact: true }).click()
+      return { situacao: async () => (await sql`select situacao from servico_avulso where escritorio_id = 'esc-andrade' and id = ${`sa-${id}`}`)[0].situacao }
+    }
+    const alerta = (nome) => p.getByRole('alert').getByText(new RegExp(`Falta concluir o aceite do cliente em “${nome}”\\. Se sair agora, isso não será feito`))
+    {
+      const av = await propor('Certidão esperada')
+      await clicarEmSair(p)
+      ok(await alerta('Certidão esperada').waitFor({ state: 'visible' }).then(() => true, () => false), '"Sair" com um efeito por concluir: a tela diz qual é antes de sair')
+      await p.screenshot({ path: `${out}/sair-com-efeito-pendente.png` })
+      ok((await naEntrada(p)) && (await ate(async () => (await av.situacao()) === 'a_faturar')), 'ela espera: o efeito vai, e a saída termina sozinha')
+    }
+    {
+      await entrar(p, /Fernanda/, 'u1')
+      await pronta(p, 'u1')
+      const av = await propor('Certidão largada')
+      await clicarEmSair(p)
+      await alerta('Certidão largada').waitFor({ state: 'visible' })
+      await p.getByRole('button', { name: 'Sair agora' }).click()
+      ok(await naEntrada(p, 3000), '"Sair agora": sai na hora')
+      await p.waitForTimeout(6000)
+      await entrar(p, /Fernanda/, 'u1')
+      await pronta(p, 'u1')
+      const doQueFaltou = p.locator('[aria-label="Notificações"][aria-live]').getByText(/O aceite do cliente em “Certidão largada” não foi registrado\. A sua decisão valeu/).first()
+      ok(await doQueFaltou.waitFor({ state: 'visible' }).then(() => true, () => false), 'na volta, ela lê o que não foi feito, com nome')
+      await p.screenshot({ path: `${out}/faltou-da-decisao.png` })
+      await doQueFaltou.click()
+      ok(await ate(async () => (await p.evaluate(() => location.hash)).startsWith('#/financeiro/contratos')), 'e o aviso abre o lugar de refazer')
+      ok((await av.situacao()) === 'proposto' && (await p.getByText('Certidão largada').filter({ visible: true }).first().waitFor({ state: 'visible' }).then(() => true, () => false)), 'o serviço está lá, ainda sem aceite')
+      ok(await ate(async () => !(await naFila(p)).length), 'e nada sobra guardado')
+    }
     await p.context().close()
   }
 
