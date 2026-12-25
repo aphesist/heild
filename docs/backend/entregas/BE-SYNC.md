@@ -929,28 +929,28 @@ A coordenação conferiu o HEILD-BACKEND em 23/12: nenhum repetido.
 
 ### Resultado dos testes
 
-Contra o Postgres local, numa rodada só, sem falha, no `d2f8a504`, que já traz o `backend` em `73a62b33` (#96).
+Contra o Postgres local, numa rodada só, sem falha, no `94f14d72`, que já traz o `backend` em `2d5b3864` (#93). O que veio depois só muda este documento.
 
 | Conjunto | Resultado |
 | --- | --- |
-| Tela, modo `api` | 23 de 23 scripts, 1330 checagens |
+| Tela, modo `api` | 23 de 23 scripts, 1367 checagens |
 | Tela, modo local | 17 de 17 scripts, 817 checagens |
 | `qa-edicao.cjs` | 198 casos, 0 falhas |
-| Servidor | 760 passaram, 2 pulados (precisam da nuvem) |
-| B2 / B3 | 60 / 214 |
-| CRM (`test:e6`) | 528 |
+| Servidor | 879 passaram, 2 pulados (precisam da nuvem) |
+| B2 / B3 | 60 / 215 |
+| CRM (`test:e6`) | 628 |
 | MCP aberto (`test:mcp`) | 170 |
 | Cofre, conectores e notas (`test:e4a`) | 112, 90 e 158 |
 | Agente local (`test:e4b`) | 23 passaram, 1 pulado |
 | Fontes públicas (`test:abertos`) | 80 |
 
-Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80, s06b 24, s07 72, s08 51, s08a 76, s08b 63, s08c 37, s08d 69, s09 48, s09b 24, s10 52, `api-tela-ligada` 93, `fila-da-tela` 160, `troca-de-sessao` 164, `app-conta-do-cliente` 58, `identidade-da-sessao` 22 e `api-simulacao` 5. Typecheck, lint, `contratos:conferir`, `conferir:escrita` e as três regras de tela limpos.
+Por script, modo `api`: fumaça 26, s01 38, s02 30, s03 53, s04 43, s05 42, s06 80, s06b 24, s07 72, s08 51, s08a 76, s08b 63, s08c 37, s08d 69, s09 48, s09b 24, s10 52, `api-tela-ligada` 94, `fila-da-tela` 160, `troca-de-sessao` 200, `app-conta-do-cliente` 58, `identidade-da-sessao` 22 e `api-simulacao` 5. Typecheck, lint, `contratos:conferir`, `conferir:escrita` e as três regras de tela limpos.
 
 **Repetições no modo `api`:** fumaça 10 em 10. As de `troca-de-sessao`, `fila-da-tela` e `identidade-da-sessao`, 20 vezes cada, estão no PR.
 
 ### Fora de `app/`
 
-- **Na decisão sem resposta** (combinado com a coordenação; nada em `pacotes/`, sem migração):
+- **Na decisão sem resposta** (combinado com a coordenação; nesta parte, nada em `pacotes/` nem migração):
   - `servidor/src/executor/chaves.ts` (novo): ocupar a chave de um pedido, e dizer se ele gravou, encerrando a que não gravou. A chave de outra pessoa responde `NAO_ENCONTRADO`.
   - `servidor/src/app.ts` e `contratos.ts`: a rota `POST /v1/pedidos/encerrar`. `contratos/openapi.json` regenerado pelo script.
   - `servidor/src/executor/executor.ts`: usa `ocuparChave`, sem mudar o que faz.
