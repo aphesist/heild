@@ -608,21 +608,25 @@ O que fica de fora, por regra:
 
 **Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos e edições de lançamento (de horário, de cliente, de atividade e de descrição, seguidas da resposta de quem não viu), confirmações inteiras, parciais, pela sugestão e em lote, marcar, correções, descartes de item e de sessão, respostas de tela velha (de item, de sessão que andou 4, 5, 6 ou mais minutos no fim ou que ganhou minutos no começo, e de lançamento editado), "não era esta" (também sobre sessão que segue contando), contestações, revisão de anomalia, prazo que passa, e derivações dos dois dias ou de um só. Onde o sorteio não acha alvo (sugestão, lote, edição), o passo o cria antes. Cada passo de resposta **calcula antes** se ela entra ou é recusada, por regras escritas de novo no teste (inclusive a folga de 5 minutos no fim), exige esse status e só então anota o que a pessoa respondeu; no lote, só entram itens de desfecho conhecido e o servidor tem de confirmar exatamente esses. A exceção é a decisão do Gestor que aceita ajuste de tempo, cujo status não é exigido. Pergunta fechada fora disso é falha. Do banco vêm as horas gravadas e as perguntas que a tela mostraria. Depois de cada derivação, inclusive a que prepara o alvo de um passo, confere o invariante minuto a minuto, que item recalculado não segura chave e que nem ela nem o descarte de item mudam hora confirmada.
 
-Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`), cerca de 39 s nesta máquina; o teto do dia é 1, 3 ou 8. Com o defeito reposto, o padrão acusa (rodadas das 60):
+Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`), cerca de 35 s nesta máquina; o teto do dia é 1, 3 ou 8. Com o defeito reposto, o padrão acusa (rodadas das 60):
 
 | Defeito | Acusa |
 | --- | --- |
 | Fechar pergunta sem conferir a sessão | 56 |
-| Confirmado em parte fechando o intervalo inteiro | 44 |
-| Resposta pela sessão sem conferir o horário lido | 39 |
-| Resposta ao item sem conferir o período | 30 |
-| Sem folga nenhuma (recusa o que devia entrar) | 22 |
-| Recalculado que segura a chave | 19 |
-| Resposta que alcança a sessão ainda contando | 18 |
-| Resto de item que não é portal barrado pelo teto | 10 |
-| Folga também em lançamento encerrado | 10 |
+| Resposta pela sessão sem conferir o que foi lido | 45 |
+| Confirmado em parte fechando o intervalo inteiro | 40 |
+| Resposta ao item sem conferir o período | 38 |
+| Sem folga nenhuma (recusa o que devia entrar) | 25 |
+| Edição do lançamento que não aposenta a pergunta (na regra, ou só na ferramenta do servidor) | 19 |
+| Recalculado que segura a chave | 17 |
+| Resposta que alcança a sessão ainda contando | 15 |
+| Folga também em lançamento encerrado | 15 |
+| Folga também no início | 12 |
+| Aposentar a pergunta mesmo quando o horário muda junto (some a pergunta do que sobrou) | 12 |
+| Resposta pela sessão sem conferir o cliente e a atividade | 9 |
+| Resto de item que não é portal barrado pelo teto | 8 |
 
-O teste também exige um mínimo de aceites de cada ação (partes, sugestão, lote de 2 ou mais, lançamento editado, resposta pela sessão, aceite com folga) e de cada recusa (tela velha, sessão que andou): passo que só colhe recusa, ou só aceite, não testa nada. Os roteiros das releituras são casos com nome em `timesheet-perguntas.test.ts`.
+O teste também exige um mínimo de aceites de cada ação (partes, sugestão, lote de 2 ou mais, lançamento editado, resposta pela sessão, aceite com folga) e de cada recusa (tela velha, sessão que andou, início que andou, 6 minutos no fim, cliente ou atividade trocados, pergunta aposentada pela edição): passo que só colhe recusa, ou só aceite, não testa nada. Os roteiros das releituras são casos com nome em `timesheet-perguntas.test.ts`.
 
 ## Mês fechado e a migração
 
