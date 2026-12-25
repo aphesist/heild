@@ -619,6 +619,11 @@ O caso `aceito`, da `prova-lotes`, faz o caminho inteiro na tela: cadastra pelo 
 
 **Aviso de sucesso só quando aconteceu.** Sem lucro no mês, "Antecipar lucros" fica desligado e a tela diz por quê; a gaveta recusa do mesmo jeito. Os irmãos que diziam "feito" depois de uma recusa: novo contrato com itens, conciliação pela regra, aprovação de contas que esperam o segundo sócio, cartas e reajuste sem ninguém, trazer o financeiro atual, conectar ERP ou banco no BPO e "ficou pausada" na ficha da tarefa.
 
+**Dois enganos dos roteiros, achados na medição deste código.** Nenhum era da tela.
+
+- A régua acusou "0 NFS-e" em Cobranças, no cenário de 15 itens, como zero que sobra no código. É a contagem de uma cobrança ainda sem nota emitida. O detector agora separa o "0" sozinho, que é sobra, do "0 " escrito antes da palavra; a `prova-regua` ganhou os três casos.
+- O `qa-edicao` parou em três pares do fluxo do chatbot. Ao tirar o contador `versao` do texto da linha, o roteiro deixava uma vírgula sobrando quando ele era o último campo, e a comparação não podia ser lida. Corrigido, os 59 casos do fluxo passam.
+
 **Escape cancela.** No campo que grava ao sair, Escape devolve o valor guardado, e sair depois não grava nada. Está na `prova-numeros` (com número, vazio, letra e valor inválido) e no `qa-edicao`, pela ficha "Campo de número" do Lab.
 
 **Ao soltar um arrasto**, o cartão levantado some onde está. A `prova-movimento` acompanha o cartão depois de soltar: com a animação antiga, acusa que ele desliza por 9 quadros. O foco do teclado já ficava no cartão movido, pelo menu e pela alça; a prova agora confere.

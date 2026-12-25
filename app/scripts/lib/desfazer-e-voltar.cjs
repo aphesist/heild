@@ -42,7 +42,7 @@ const comecou = Date.now()
 const semHora = (banco) => Object.fromEntries(Object.entries(banco).map(([k, v]) => [k, v.replace(/"(\d{4}-\d\d-\d\dT[\d:.]+Z)"/g, (t, d) => (Date.parse(d) >= comecou ? '"agora"' : t))]))
 
 /** O contador de versão não volta: é da linha, não da edição. */
-const semVersao = (banco) => Object.fromEntries(Object.entries(banco).map(([k, v]) => [k, v.replace(/"versao":\d+,?/g, '')]))
+const semVersao = (banco) => Object.fromEntries(Object.entries(banco).map(([k, v]) => [k, v.replace(/,"versao":\d+(?=})|"versao":\d+,?/g, '')]))
 const semCarimbos = (banco) => semVersao(semHora(banco))
 
 /** Guarda e repõe o que o navegador tem: cada caso parte do mesmo ponto. */

@@ -25,6 +25,10 @@ const casos = [
   // Trabalhos de mesmo nome que terminam: a linha nova entra em cima, a mais antiga sai embaixo.
   ['linha do tempo viva, com linhas de mesmo texto', casca(`<ol id="l">${linhas(6, () => 'Terminou: Capturar as notas')}</ol>`, `let n = 0; const q = () => { l.insertAdjacentHTML('afterbegin', '<li>Terminou: Capturar as notas</li>'); l.lastElementChild.remove(); if (++n < 60) requestAnimationFrame(q) }; q()`), null],
   ['rodapé que entra e sai sem parar', casca(`<ol>${linhas(4)}</ol><div id="r"></div>`, `let n = 0; setInterval(() => { if (n++ % 2) r.replaceChildren(); else r.innerHTML = '<button style="min-height:44px">Ver tudo</button>' }, 16)`), 'pisca'],
+  // O zero que sobra de uma condição do React vem sozinho no nó; a contagem escrita traz o espaço que a liga à palavra.
+  ['zero solto entre dois elementos', casca('<p><b>Itaú</b>0<b>Bradesco</b></p>'), 'dado-cru'],
+  ['zero solto antes de um elemento', casca('<p>0<b>NFS-e</b></p>'), 'dado-cru'],
+  ['contagem zero antes de uma sigla que não quebra', casca('<p>1 serviço, <span>0 <span style="white-space:nowrap">NFS-e</span></span></p>'), null],
 ]
 
 ;(async () => {
@@ -37,7 +41,7 @@ const casos = [
       const p = await (await b.newContext({ viewport: { width: 1024, height: 768 } })).newPage()
       await p.setContent(pagina)
       if (!/enquanto a régua mede/.test(nome)) await assentar(p)
-      const achados = (await medirParado(p, {})).filter((a) => ['sobreposicao', 'pisca'].includes(a.regra))
+      const achados = (await medirParado(p, {})).filter((a) => ['sobreposicao', 'pisca', 'dado-cru'].includes(a.regra))
       vistos.push([...new Set(achados.map((a) => a.regra))].join('+') || 'nada')
       await p.context().close()
     }

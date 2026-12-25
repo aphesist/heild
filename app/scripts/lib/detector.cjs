@@ -676,6 +676,8 @@ function detectar(opcoes) {
     if (el.childNodes.length < 2 || !visivel(el)) continue
     for (const n of el.childNodes) {
       if (n.nodeType !== 3 || !/^\s*(?:0|NaN)\s*$/.test(n.textContent)) continue
+      // A sobra vem do React sozinha no nó ("0"). Com o espaço junto ("0 " antes de "NFS-e", que é um elemento para não quebrar), é contagem escrita.
+      if (/^\s*0\s+$/.test(n.textContent) && n.nextSibling?.nodeType === 1 && /^\p{L}/u.test(n.nextSibling.textContent)) continue
       const vizinho = (dir) => {
         let v = n[dir]
         while (v && (v.nodeType === 8 || (v.nodeType === 3 && !v.textContent) || (v.nodeType === 1 && (cs(v).display === 'none' || v.matches('.sr-only'))))) v = v[dir]
