@@ -1175,6 +1175,57 @@ describe('decisão de cartão não vai depois', () => {
       }
     })
 
+    it.each([
+      ['gravou', true, 80, /Foi gravado: a sua correção/],
+      ['não gravou', false, 100, /Não foi gravado: a sua correção/],
+    ])('a resposta se perdeu (%s): o cartão não aceita decisão até mostrar o que o servidor tem', async (_, gravou, vale, le) => {
+      const original = globalThis.fetch
+      let leitura: (() => void) | null = null
+      let prender = false
+      vi.stubGlobal('fetch', async (url: string, o: { headers: Record<string, string> }) => {
+        // O servidor acaba de gravar entre a releitura da tela e a pergunta: só a leitura de depois dela traz o que vale.
+        if (url.endsWith('/v1/pedidos/encerrar')) {
+          doServidor = { cartao_aprovacao: [cartao('ct-1', { argumentos: { valor: vale } })] }
+          prender = true
+        }
+        // A pergunta já foi respondida, e a leitura do cartão ainda não chegou.
+        if (prender && url.includes('classes=1,2')) await new Promise<void>((ok) => (leitura = ok))
+        const r = await original(url, o as never)
+        if (!url.includes('cartao.atualizar')) return r
+        if (!gravou) chavesGravadas.delete(o.headers['idempotency-key'])
+        throw new TypeError('caiu na volta')
+      })
+      const avisos = vi.fn((_m: string, _f: boolean, mostrado?: () => void) => mostrado?.())
+      banco.aoErro(avisos as never)
+      const decidirAgora = () => repos.cartoes.decidir('ct-1', 'aprovado')
+      try {
+        doServidor = { cartao_aprovacao: [cartao('ct-1', { argumentos: { valor: 100 } })] }
+        corrigir(80)
+        expect(await ate(() => api.estadoDoCartao('ct-1') === 'corrigindo' && valorNaTela() === 100)).toBe(true)
+        let aoSoltar: number | null = null
+        const parar = api.aoMudarFila(() => {
+          if (aoSoltar === null && api.estadoDoCartao('ct-1') === null) aoSoltar = valorNaTela()
+        })
+        expect(decidirAgora).toThrow(/ainda não respondeu sobre este cartão/)
+        expect(await ate(() => !!leitura, 9000)).toBe(true)
+        expect(valorNaTela()).toBe(100)
+        // O servidor já disse se gravou, mas a tela ainda não mostra: o botão espera a leitura.
+        expect(decidirAgora).toThrow(/ainda não respondeu sobre este cartão/)
+        prender = false
+        leitura!()
+        expect(await ate(() => api.estadoDoCartao('ct-1') === null, 9000)).toBe(true)
+        parar()
+        expect(aoSoltar, 'o que a tela mostra no instante em que os botões voltam').toBe(vale)
+        expect(decisoes()).toEqual([])
+        decidirAgora()
+        expect(await ate(() => decisoes().length === 1)).toBe(true)
+        expect(correcoes()).toHaveLength(1)
+        expect(avisos.mock.calls.map((c) => c[0]).join(' ')).toMatch(le)
+      } finally {
+        vi.stubGlobal('fetch', original)
+      }
+    }, 25_000)
+
     it('a pessoa sai com a correção presa: não vai nem quando ela volta', async () => {
       segurar = (p) => (p.caminho.endsWith('tela.lembrar') ? { json: { resultado: 'ok', dados: {} } } : null)
       repos.telas.lembrar('na-frente', 1)
@@ -1187,6 +1238,112 @@ describe('decisão de cartão não vai depois', () => {
       passar('u1')
       await pausa(1200)
       expect(correcoes()).toEqual([])
+    }, 15_000)
+  })
+
+  describe('o efeito guardado de uma decisão que valeu', () => {
+    const conta = (mais: Record<string, unknown> = {}) => linha('cp-1', { titular_tipo: 'escritorio', fornecedor: 'Energia', vencimento: '2026-12-20', competencia: '2026-12', origem: 'manual', categoria: 'outros', situacao: 'aguardando_aprovacao', valor: 100, ...mais })
+    const agendar = () => repos.contasPagar.atualizar('cp-1', { situacao: 'agendada' }, { texto: 'agendou Energia' })
+    /** O que a tela mandou para a conta a pagar: a mudança e a versão que ela disse ter visto. */
+    const daConta = () =>
+      pedidos
+        .filter((p) => JSON.stringify(p.corpo).includes('"cp-1"') && !p.caminho.endsWith('aprovacao.decidir'))
+        .map((p) => ((p.corpo.vistas ?? (p.corpo.heild_tela as { vistas?: unknown } | undefined)?.vistas) as Record<string, Record<string, number>> | undefined)?.conta_pagar?.['cp-1'] ?? null)
+    const responderA = (qual: (corpo: string) => Response | null) => {
+      const original = globalThis.fetch
+      vi.stubGlobal('fetch', async (url: string, o: { body?: string }) => {
+        const r = await original(url, o as never)
+        return (o.body?.includes('"cp-1"') && qual(o.body)) || r
+      })
+    }
+    afterEach(() => void vi.stubGlobal('fetch', fetchSurdo))
+    let vista = 0
+    beforeEach(() => {
+      const l = conta()
+      vista = l.versao_linha
+      banco.aplicarDoServidor([{ tabela: 'conta_pagar', linha: l as never }])
+    })
+
+    it('leva a versão que a decisão viu, mesmo que a linha mude antes de ele sair; o que não é efeito não leva', async () => {
+      const { efeitoDaDecisao } = await import('../../app/src/nucleo/continuar')
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      const depois = efeitoDaDecisao(agendar)
+      // Outra pessoa paga a conta, e a leitura traz a mudança dela à tela antes de o efeito ficar pronto.
+      banco.aplicarDoServidor([{ tabela: 'conta_pagar', linha: conta({ situacao: 'paga' }) as never }])
+      depois()
+      expect(await ate(() => daConta().length === 1)).toBe(true)
+      expect(daConta()).toEqual([vista])
+      await pausa(50)
+      agendar()
+      expect(await ate(() => daConta().length === 2)).toBe(true)
+      expect(daConta()[1]).toBeNull()
+    })
+
+    it('dois efeitos na mesma linha: o segundo parte de onde o primeiro a deixou', async () => {
+      responderA((corpo) => new Response(JSON.stringify({ resultado: 'ok', dados: {}, linhas: { conta_pagar: [{ ...conta({ situacao: 'agendada' }), versao_linha: corpo.includes('de novo') ? 9002 : 9001 }] } }), { status: 200 }))
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      agendar()
+      repos.contasPagar.atualizar('cp-1', { alerta: 'de novo' }, { texto: 'de novo' })
+      expect(await ate(() => daConta().length === 2)).toBe(true)
+      expect(daConta()).toEqual([vista, 9001])
+    })
+
+    it('outra pessoa mudou a linha: quem decidiu lê quem foi, o que fez e o que não foi feito', async () => {
+      responderA(() => new Response(JSON.stringify({ codigo: 'VERSAO_DESATUALIZADA', mensagem: 'mudou', detalhes: { tabela: 'conta_pagar', id: 'cp-1', quem: 'João Lima', fez: 'João Lima pagou Energia' } }), { status: 409 }))
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      agendar()
+      expect(await ate(() => avisos.mock.calls.length > 0)).toBe(true)
+      const dito = avisos.mock.calls.flat().join(' ')
+      expect(dito).toMatch(/João Lima já tinha mudado .*Energia.*\(“João Lima pagou Energia”\)/)
+      expect(dito).toMatch(/a sua decisão sobre o cartão “Enviar o DAS à Padaria” faria ali não foi feito\. A decisão valeu/)
+      await pausa(300)
+      expect(daConta()).toHaveLength(1)
+    })
+
+    it.each([
+      ['23 horas depois, ainda vai', 23, true],
+      ['25 horas depois, não vai, e o aviso diz de que cartão era', 25, false],
+    ])('%s', async (_, horas, vai) => {
+      const original = globalThis.fetch
+      vi.stubGlobal('fetch', (url: string, o: { body?: string }) => (o.body?.includes('"cp-1"') ? Promise.reject(new TypeError('caiu')) : original(url, o as never)))
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      agendar()
+      expect(await ate(() => decisoes().length === 1 && !guardado().includes('aprovacao.decidir') && guardado().includes('cp-1'))).toBe(true)
+      await pausa(300)
+      pedidos = []
+      const avisos = vi.fn()
+      banco.aoErro(avisos)
+      const agora = Date.now()
+      const relogio = vi.spyOn(Date, 'now').mockImplementation(() => agora + horas * 3_600_000)
+      try {
+        vi.stubGlobal('fetch', original)
+        repos.telas.lembrar('a-fila-anda', 1)
+        if (vai) {
+          for (let i = 0; i < 500 && !daConta().length; i++) await pausa(10)
+          expect(daConta()).toEqual([vista])
+        } else {
+          for (let i = 0; i < 800 && !/24 horas/.test(avisos.mock.calls.flat().join(' ')); i++) await pausa(10)
+          expect(daConta()).toEqual([])
+          expect(avisos.mock.calls.flat().join(' ')).toMatch(/era efeito da sua decisão de \d\d\/\d\d sobre o cartão “Enviar o DAS à Padaria”, passou de 24 horas/)
+          expect(avisos.mock.calls.flat().join(' ')).toContain('Energia')
+        }
+      } finally {
+        relogio.mockRestore()
+      }
+    }, 20_000)
+
+    it('"Apagar agora" na entrada: o aviso diz o que faltava enviar, pelo nome', async () => {
+      const original = globalThis.fetch
+      vi.stubGlobal('fetch', (url: string, o: { body?: string }) => (o.body?.includes('"cp-1"') ? Promise.reject(new TypeError('caiu')) : original(url, o as never)))
+      repos.cartoes.decidir('ct-1', 'aprovado')
+      agendar()
+      expect(await ate(() => decisoes().length === 1 && !guardado().includes('aprovacao.decidir'))).toBe(true)
+      await pausa(300)
+      await api.apagarGuardadas()
+      expect(guardado()).toMatch(/Energia.*faltava enviar isto de decisões suas, e foi apagado nesta máquina/)
+      expect(guardado()).not.toContain('agendada')
     }, 15_000)
   })
 

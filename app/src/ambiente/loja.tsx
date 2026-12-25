@@ -40,9 +40,9 @@ import {
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
 import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
-import { adiar, aoEncerrarContinuacoes, comDecisao, repetir, sessaoDaTela } from '@/nucleo/continuar'
+import { adiar, aoEncerrarContinuacoes, repetir, sessaoDaTela } from '@/nucleo/continuar'
 import { trabalhoParou } from '@/nucleo/banco/recusa'
-import { anotarTrabalho, darPorParado, ehDaConta, entregarTrabalho, interrompidos, podeConcluir, trabalhoEntregue } from './trabalhos-daqui'
+import { anotarTrabalho, concluirProntos, darPorParado, ehDaConta, entregarTrabalho, interrompidos, trabalhoEntregue } from './trabalhos-daqui'
 
 /**
  * Loja do escritório de demonstração: o que as ações mudam e que outros
@@ -672,6 +672,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tConversa, tMensagem])
   const documentos = useMemo(() => repos.documentos.listar().map(documentoParaTela), [tDocumento]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [relidas, relerMensagens] = useState(0)
   const mensagensDeSessao = useMemo(() => {
     const porSessao: Record<string, Mensagem[]> = {}
     const limite = Date.now() - PENSANDO_MAX_MS
@@ -682,7 +683,15 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
       ;(porSessao[r.sessao_chave] ??= []).push(m)
     }
     return porSessao
-  }, [tMsgIntegrante, quemEsta])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tMsgIntegrante, quemEsta, relidas])
+  // Sem isto, o "pensando" que ficou para trás só sairia quando chegasse outra mensagem.
+  const pensando = Object.values(mensagensDeSessao).some((ms) => ms.some((m) => m.pendente))
+  useEffect(() => {
+    if (!pensando) return
+    const id = repetir(() => relerMensagens((n) => n + 1), PENSANDO_MAX_MS / 4)
+    return () => window.clearInterval(id)
+  }, [pensando])
   const conversasTime = useMemo(() => {
     const r: Record<string, Mensagem[]> = {}
     for (const [k, v] of Object.entries(mensagensDeSessao)) if (k.startsWith('time:')) r[k.slice(5)] = v
@@ -904,10 +913,9 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     if (!chaveRodando) return
     const id = repetir(() => {
       if (!simulacaoLigada()) return
-      for (const t of rodandoRef.current) {
-        const pode = adaptadorDaApi() ? podeConcluir(t.uid, quemEstava.current) : { decisao: null }
-        if (pode && Date.now() - t.inicioEm >= duracaoTrabalho(t)) comDecisao(pode.decisao, () => concluirTrabalho(t))
-      }
+      const prontos = rodandoRef.current.filter((t) => Date.now() - t.inicioEm >= duracaoTrabalho(t))
+      if (adaptadorDaApi()) concluirProntos(prontos, quemEstava.current, concluirTrabalho)
+      else prontos.forEach(concluirTrabalho)
     }, 400)
     return () => window.clearInterval(id)
   }, [chaveRodando, concluirTrabalho])

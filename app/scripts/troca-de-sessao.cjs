@@ -4,7 +4,7 @@
 // Uso: node scripts/suite-tela.cjs --modo=api --so=troca-de-sessao
 // PARTES=caminhos,acesso roda só estas (cartoes, resposta, caminhos, telas, portas, sair, rede, app, acesso, convite,
 // confirmacao, escritorio, temporizador, assistente, recarregar, agora, abas, semrede, presa,
-// vinculo, decisao).
+// vinculo, decisao, guardado, chat, trabalho).
 // Nenhuma resposta volta por relógio: o roteiro solta as que segurou quando quem pediu não está mais na tela. Que o app
 // larga a resposta que chega apesar do cancelamento, quem prova é `servidor/test/sessao-tela.test.ts`.
 const { chromium } = require('playwright')
@@ -1185,6 +1185,177 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     await trocarCanal('E-mail')
     await c.getByRole('button', { name: 'Aprovar com a correção' }).click()
     ok(await ate(async () => (await status(corrigido)).status === 'editado_e_aprovado' && (await status(corrigido)).canal === 'email'), 'corrige de novo com rede e aprova: vale o que ela escreveu')
+    await p.context().close()
+  }
+
+  /* ---------- O efeito guardado, o cartão que fica aberto no chat e o trabalho simulado ---------- */
+  const fecharTodos = (p) =>
+    ate(async () => {
+      for (const f of await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').all()) await f.click({ timeout: 1000 }).catch(() => {})
+      return !(await p.locator('[aria-label="Notificações"][aria-live] button[aria-label="Fechar notificação"]').count())
+    })
+  /** Segura os pedidos que casam até `soltar`. */
+  const segurarEm = async (p, serve) => {
+    let soltar
+    const solto = new Promise((r) => (soltar = r))
+    const presos = []
+    await p.route('**/v1/**', async (r) => {
+      if (serve(r.request())) {
+        presos.push(r.request().url())
+        await solto
+      }
+      await r.fallback().catch(() => {})
+    })
+    return { presos, soltar: () => soltar() }
+  }
+  // A decisão de agendar duas contas valeu, e os efeitos demoram. Nesse meio-tempo, João paga uma delas.
+  if (parte('guardado')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    const m = randomUUID().slice(0, 6)
+    const contas = [`Energia ${m}`, `Aluguel ${m}`].map((fornecedor, i) => ({ id: `cp-${m}-${i}`, fornecedor }))
+    for (const c of contas) await sql`insert into conta_pagar (escritorio_id, id, titular_tipo, fornecedor, vencimento, competencia, origem, categoria, valor, situacao) values ('esc-andrade', ${c.id}, 'escritorio', ${c.fornecedor}, '2026-12-20', '2026-12', 'manual', 'Aluguel e condomínio', 100, 'aguardando_aprovacao')`
+    await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+      values ('esc-andrade', ${`s07-${m}`}, 'conta_pagar.aprovar', ${sql.json({ tipo: 'aprovar_contas', ids: contas.map((c) => c.id) })}, ${`Agendar as contas ${m}`}, 'integrante', 'i-financeiro_escritorio', ${['u1']}, 'pendente', ${sql.json({ s07: true, aba: 'pagar', alcada: 'gestor', setor: 'financeiro_escritorio' })})`
+    const naTela = () => p.evaluate((ids) => window.__banco.foto.conta_pagar.filter((c) => ids.includes(c.id)).length === 2, contas.map((c) => c.id))
+    await ate(naTela)
+    const presa = await segurarEm(p, (q) => q.method() === 'POST' && (q.postData() ?? '').includes(`cp-${m}-`) && !/cartoes\.decidir/.test(q.postData() ?? ''))
+    await p.getByRole('button', { name: /^Aprovações \(/ }).click()
+    await p.getByRole('dialog', { name: 'Aprovações' }).locator(`[id="aprovacao-s07-${m}"]`).getByRole('button', { name: 'Aprovar', exact: true }).click()
+    ok(await ate(() => presa.presos.length > 0), 'a decisão foi, e o primeiro efeito está a caminho')
+    const doJoao = async (caminho, corpo, token) => (await fetch(api + caminho, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}`, 'idempotency-key': randomUUID() } : {}) }, body: JSON.stringify(corpo) })).json()
+    // Só a administradora vê o Financeiro nos dados de exemplo: aqui, João também cuida dele.
+    await sql`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values ('esc-andrade', ${`vs-${m}`}, 'u2', 'financeiro_escritorio', 'gestao', '2026-11-01')`
+    const { token } = await doJoao('/v1/auth/demonstracao', { escritorio_id: 'esc-andrade', usuario_id: 'u2' })
+    const pagou = await doJoao('/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'contasPagar.atualizar', argumentos: [contas[0].id, { situacao: 'paga' }, { texto: `João Pereira pagou ${contas[0].fornecedor}` }], ids: [] } }, token)
+    ok(pagou.resultado === 'ok', `João paga uma delas no servidor (${pagou.resultado} ${pagou.mensagem ?? ''})`)
+    presa.soltar()
+    const situacoes = async () => (await sql`select situacao from conta_pagar where escritorio_id = 'esc-andrade' and id in ${sql(contas.map((c) => c.id))} order by id`).map((l) => l.situacao).join(', ')
+    ok(await aviso(p, new RegExp(`João Pereira já tinha mudado .*Energia ${m}.*João Pereira pagou Energia ${m}.*A decisão valeu`), 60000), 'quem decidiu lê quem mudou a conta, o que fez, e que o efeito não foi')
+    ok(await ate(async () => (await situacoes()) === 'paga, agendada'), `a conta paga continua paga, e a outra foi agendada (${await situacoes()})`)
+    await p.screenshot({ path: `${out}/efeito-por-cima.png` })
+    await sql`delete from vinculo_setor where escritorio_id = 'esc-andrade' and id = ${`vs-${m}`}`
+    await p.context().close()
+  }
+
+  // No chat o cartão não sai da tela quando é decidido: o que ele lembra tem de voltar quando nada valeu.
+  if (parte('chat')) {
+    const p = await abrir()
+    const m = randomUUID().slice(0, 6)
+    const id = `s02-chat-${m}`
+    const canais = [['app', 'App do cliente'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail']].map(([valor, rotulo]) => ({ valor, rotulo }))
+    const argumentos = [{ rotulo: 'Arquivo', valor: `Guia ${m}` }, { rotulo: 'Canal', valor: 'App do cliente', campo: 'canal', bruto: 'app', editavel: { tipo: 'escolha', opcoes: canais, outra: false } }]
+    const resumo = `Enviar Guia ${m} ao cliente`
+    await sql`insert into cartao_aprovacao (escritorio_id, id, ferramenta, argumentos, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, extras)
+      values ('esc-andrade', ${id}, 'documento.enviar_cliente', ${sql.json({ tipo: 'documento.enviar_cliente', docId: 'nenhum', nome: `Guia ${m}`, cliente: 'Padaria', setor: 'fiscal', canal: 'app' })}, ${resumo}, 'integrante', 'i-fiscal', ${['u1']}, 'pendente', ${sql.json({ setor: 'fiscal', argumentos_exibidos: argumentos })})`
+    await sql`insert into mensagem_integrante (escritorio_id, id, ordem, sessao_chave, autor_tipo, autor_id, corpo, extras)
+      values ('esc-andrade', ${`mt-${m}`}, ${Date.now()}, 'time:i-fiscal', 'integrante', 'fiscal', 'Posso mandar?', ${sql.json({ mensagem: { id: `mt-${m}`, autor: { tipo: 'integrante', setor: 'fiscal' }, hora: '10:00', texto: 'Posso mandar?', cartoes: [{ tipo: 'aprovacao', id, resumo, argumentos }] } })})`
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    await p.goto(`${base}#/inicio/time?integrante=i-fiscal`)
+    // O cartão inteiro, decidido ou não: três níveis acima do resumo dele.
+    const cartao = p.getByText(resumo, { exact: true }).filter({ visible: true }).last().locator('xpath=../../..')
+    await cartao.waitFor()
+    const texto = async () => (await cartao.innerText()).replace(/\s+/g, ' ')
+    const aprovar = cartao.getByRole('button', { name: /^Aprovar/ })
+    const trocarCanal = async (para) => {
+      await cartao.getByRole('button', { name: /Canal/ }).first().click()
+      await p.getByRole('option', { name: para }).or(p.getByRole('menuitemradio', { name: para })).or(p.getByRole('radio', { name: para })).first().click()
+    }
+    await p.context().setOffline(true)
+    await trocarCanal('WhatsApp')
+    ok(await aviso(p, /sua correção não foi enviada/), 'no chat, corrige sem rede: a Heild diz que não foi')
+    ok(await ate(async () => /Canal App do cliente/.test(await texto()) && !/Você corrigiu/.test(await texto())), `e o cartão, que continua na tela, volta ao valor que seria aprovado (${await texto()})`)
+    await fecharTodos(p)
+    await aprovar.click()
+    ok(await aviso(p, /sua decisão sobre .* não foi enviada/), 'aprova sem rede: a decisão também não foi')
+    await p.context().setOffline(false)
+    ok(await aprovar.waitFor({ state: 'visible', timeout: 70000 }).then(() => true, () => false) && !/Aprovado/.test(await texto()), `e o cartão não fica dizendo que foi aprovado: pede a decisão de novo (${await texto()})`)
+    await fecharTodos(p)
+
+    // Agora a correção chega ao servidor, e a resposta se perde.
+    const decisoes = []
+    p.on('request', (q) => /aprovacao\.decidir|cartoes\.decidir/.test(q.url() + (q.postData() ?? '')) && (q.postData() ?? '').includes(id) && decisoes.push(q.url()))
+    const perguntar = await segurarEm(p, (q) => q.url().endsWith('/v1/pedidos/encerrar'))
+    await p.route('**/v1/ferramentas/cartao.atualizar', async (r) => {
+      await r.fetch().catch(() => {})
+      await r.abort()
+    })
+    await trocarCanal('WhatsApp')
+    const esperando = cartao.locator('[data-estado-decisao="corrigindo"]')
+    ok(await esperando.getByText(/ainda não respondeu à sua correção/).waitFor({ state: 'visible' }).then(() => true, () => false), 'a resposta da correção se perdeu: o cartão diz que espera o servidor')
+    ok(!(await cartao.getByRole('button', { name: /Aprovar|Recusar|Canal/ }).count()), 'e enquanto isso não se decide nem se corrige')
+    await p.screenshot({ path: `${out}/correcao-em-duvida.png` })
+    await p.unroute('**/v1/ferramentas/cartao.atualizar')
+    perguntar.soltar()
+    ok(await aprovar.waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false) && /Canal WhatsApp/.test(await texto()), `o servidor responde: os botões voltam com o valor que ele tem (${await texto()})`)
+    ok(!decisoes.length, 'nenhuma decisão foi nesse intervalo')
+    await aprovar.click()
+    ok(await ate(async () => { const [l] = await sql`select status, argumentos->>'canal' as canal from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = ${id}`; return /aprovado/.test(l.status) && l.canal === 'whatsapp' }), 'e a aprovação é do valor que ela viu')
+    await p.context().close()
+  }
+
+  // O trabalho simulado é de quem o pôs para andar: outra conta na mesma aba não o termina nem grava nada dele.
+  if (parte('trabalho')) {
+    const p = await abrir()
+    await entrar(p, /Fernanda/, 'u1')
+    await pronta(p, 'u1')
+    const pedir = async () => {
+      await p.goto(`${base}#/inicio/time?integrante=i-fiscal`)
+      const caixa = p.locator('textarea').filter({ visible: true }).last()
+      await caixa.fill('Leia a caixa postal do e-CAC')
+      await caixa.press('Enter')
+      let uid
+      await ate(async () => (uid = (await sql`select id from item_fila where escritorio_id = 'esc-andrade' and status = 'em_execucao' and extras->'trabalho'->>'id' = 'fis-ecac' order by criado_em desc limit 1`)[0]?.id))
+      return uid
+    }
+    const trabalho = async (uid) => (await sql`select status, coalesce(extras->>'interrompido', '') as parou from item_fila where escritorio_id = 'esc-andrade' and id = ${uid}`)[0]
+    const tarefas = async () => Number((await sql`select count(*)::int as n from tarefa where escritorio_id = 'esc-andrade' and titulo = 'Responder divergência da DCTFWeb 09/2026'`)[0].n)
+    const deFernandaParaJoao = async () => {
+      await clicarEmSair(p)
+      await naEntrada(p)
+      await entrar(p, /João Pereira/, 'u2')
+      await pronta(p, 'u2')
+      await p.goto(`${base}#/inicio/time?integrante=i-fiscal`)
+    }
+    const deJoaoParaFernanda = async () => {
+      await clicarEmSair(p)
+      await naEntrada(p)
+      await entrar(p, /Fernanda/, 'u1')
+      await pronta(p, 'u1')
+      await p.goto(`${base}#/inicio/time?integrante=i-fiscal`)
+    }
+    const eram = await tarefas()
+    {
+      const uid = await pedir()
+      ok(!!uid, 'Fernanda pede, e o integrante começa')
+      await deFernandaParaJoao()
+      await p.waitForTimeout(14000)
+      ok((await trabalho(uid)).status === 'em_execucao' && (await tarefas()) === eram, `João fica na mesma aba até passar da hora: o trabalho dela não termina por ele, e a tarefa não nasce (${JSON.stringify(await trabalho(uid))}, ${(await tarefas()) - eram} tarefas)`)
+      await deJoaoParaFernanda()
+      ok(await ate(async () => (await trabalho(uid)).status === 'concluido' && (await tarefas()) === eram + 1, 60000), 'ela volta: o trabalho segue, e a tarefa nasce uma vez')
+      ok((await trabalho(uid)).parou === '', 'e não aparece como interrompido')
+    }
+    {
+      const uid = await pedir()
+      // Já escrevendo o resultado: o que ele faria no fim se perde com a sessão.
+      await ate(async () => (await trabalho(uid)).status === 'concluido', 40000)
+      const antes = await tarefas()
+      await clicarEmSair(p)
+      await naEntrada(p)
+      await entrar(p, /João Pereira/, 'u2')
+      await pronta(p, 'u2')
+      await p.waitForTimeout(3000)
+      ok(!(await p.getByText(/Parou no meio: Ler a caixa postal/).filter({ visible: true }).count()), 'a sessão acaba com ele escrevendo o resultado: João não lê nada sobre isso')
+      await deJoaoParaFernanda()
+      if ((await tarefas()) === antes) {
+        ok(await aviso(p, /Parou no meio: Ler a caixa postal do e-CAC da Metalúrgica.*Confira o que falta e peça de novo/), 'ela volta, e lê que ele parou no meio')
+        ok(await ate(async () => (await trabalho(uid)).parou === 'true'), 'e o trabalho fica como interrompido')
+        await p.screenshot({ path: `${out}/trabalho-interrompido.png` })
+        ok(await ate(async () => !(await p.getByText('pensando', { exact: false }).filter({ visible: true }).count()), 90000), 'e o "pensando" que ele deixou sai da conversa sozinho')
+      } else ok(false, 'a sessão tinha de acabar antes de o trabalho entregar o resultado')
+    }
     await p.context().close()
   }
 

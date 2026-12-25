@@ -1,4 +1,4 @@
-import { adiar, decisaoEmCurso, type DecisaoEmCurso, sessaoDaTela } from '@/nucleo/continuar'
+import { adiar, comDecisao, decisaoEmCurso, type DecisaoEmCurso, sessaoDaTela } from '@/nucleo/continuar'
 
 /**
  * Os trabalhos simulados que esta aba começou, e de quem são. No modo `api` o banco é de todos, e na mesma aba podem
@@ -56,6 +56,13 @@ export function podeConcluir(uid: string, conta: string | null): { decisao: Deci
   const v = vivo(uid)
   if (!v) return x.decisao ? false : { decisao: null }
   return v.decisao?.parou ? false : { decisao: v.decisao }
+}
+/** Termina os que esta conta pode terminar, cada um como efeito da decisão que o pôs para andar. */
+export function concluirProntos<T extends { uid: string }>(prontos: T[], conta: string | null, concluir: (t: T) => void) {
+  for (const t of prontos) {
+    const pode = podeConcluir(t.uid, conta)
+    if (pode) comDecisao(pode.decisao, () => concluir(t))
+  }
 }
 /** Ele terminou e vai escrever o resultado, o que leva um tempo: se a sessão acabar antes de `trabalhoEntregue`, a dona fica sabendo. */
 export function entregarTrabalho(uid: string) {
