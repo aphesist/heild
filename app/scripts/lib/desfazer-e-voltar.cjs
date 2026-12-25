@@ -135,16 +135,30 @@ const editaveis = (p) =>
     return window.__editaveis().map((e) => e.getAttribute('aria-label').replace(/\s+/g, ' ').trim())
   })
 
+/** A tela montou: os botões dela existem e a quantidade parou de mudar. Tempo fixo não serve, a máquina pode estar ocupada. */
+async function assentar(p) {
+  const quantos = () => p.evaluate(() => document.querySelectorAll('main button, main [role=tab], [role=dialog] button').length).catch(() => 0)
+  let era = -1
+  let iguais = 0
+  for (const fim = Date.now() + 15000; Date.now() < fim && iguais < 3; await espera(p, 100)) {
+    const n = await quantos()
+    iguais = n > 0 && n === era ? iguais + 1 : 0
+    era = n
+  }
+}
+
 async function clicarPorNome(p, pedido) {
   const nome = pedido.replace(/\?$/, '')
-  const h = await p.evaluateHandle((n) => {
+  const procurar = () => p.evaluateHandle((n) => {
     const alvo = '[role=dialog] button, [role=dialog] [role=tab], [role=menuitem], [data-radix-popper-content-wrapper] button, main button, main [role=tab], main a[href], button'
     const nomeDe = (e) => (e.getAttribute('aria-label') || e.innerText || '').replace(/\s+/g, ' ').trim()
     const xs = [...document.querySelectorAll(alvo)].filter((e) => e.getClientRects().length)
     return xs.find((e) => nomeDe(e) === n) ?? xs.find((e) => nomeDe(e).startsWith(n))
   }, nome)
-  const el = h.asElement()
+  let el = (await procurar()).asElement()
   if (!el && nome !== pedido) return
+  // O que tem de estar lá pode demorar a montar.
+  for (const fim = Date.now() + 10000; !el && Date.now() < fim; el = (await procurar()).asElement()) await espera(p, 150)
   if (!el) throw new Error(`o roteiro não achou "${nome}"`)
   await el.click({ timeout: 3000 }).catch(() => el.dispatchEvent('click'))
   await espera(p, 500)
@@ -333,12 +347,14 @@ async function conferirRoteiro({ navegador, base, largura = 1440, altura = 1000,
       await espera(p, 300)
       await p.goto(base + r.rota)
       await espera(p, 1200)
+      await assentar(p)
       for (const b of r.abrir ?? []) await clicarPorNome(p, b)
       if (r.abrirCom) await r.abrirCom(p)
     }
     if (r.preparar) {
       await p.goto(base + r.rota)
       await espera(p, 1200)
+      await assentar(p)
       await r.preparar(p)
     }
     await abrir()

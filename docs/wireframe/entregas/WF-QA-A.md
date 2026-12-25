@@ -619,11 +619,12 @@ O caso `aceito`, da `prova-lotes`, faz o caminho inteiro na tela: cadastra pelo 
 
 **Aviso de sucesso só quando aconteceu.** Sem lucro no mês, "Antecipar lucros" fica desligado e a tela diz por quê; a gaveta recusa do mesmo jeito. Os irmãos que diziam "feito" depois de uma recusa: novo contrato com itens, conciliação pela regra, aprovação de contas que esperam o segundo sócio, cartas e reajuste sem ninguém, trazer o financeiro atual, conectar ERP ou banco no BPO e "ficou pausada" na ficha da tarefa.
 
-**Três enganos dos roteiros, achados na medição deste código.** Nenhum era da tela.
+**Quatro enganos dos roteiros, achados na medição deste código.** Nenhum era da tela.
 
 - A régua acusou "0 NFS-e" em Cobranças, no cenário de 15 itens, como zero que sobra no código. É a contagem de uma cobrança ainda sem nota emitida. O detector agora separa o "0" sozinho, que é sobra, do "0 " escrito antes da palavra; a `prova-regua` ganhou os três casos.
 - O `qa-edicao` parou em três pares do fluxo do chatbot. Ao tirar o contador `versao` do texto da linha, o roteiro deixava uma vírgula sobrando quando ele era o último campo, e a comparação não podia ser lida. Corrigido, os 59 casos do fluxo passam.
 - A `prova-lotes`, no lote de convites do Pix Automático, lia o banco 4 segundos depois do primeiro convite. O lote vai um a um, e os outros quatro podem levar até 5,6 segundos: na conferência da coordenação faltou o último da fila. Medida instante a instante, a gravação não perde nenhum, nem com o processador seis vezes mais lento. A prova agora espera a tela dizer que terminou e, em todos os lotes, só lê quando o banco para de mudar.
+- O `qa-edicao` não achou a aba Fluxo do chatbot com a máquina ocupada: esperava 1,2 segundo pela tela, fosse qual fosse a carga. Agora espera a tela montar. Com o processador 12 e 20 vezes mais lento, a versão antiga falha com a mesma mensagem e a nova acha a aba.
 
 **Escape cancela.** No campo que grava ao sair, Escape devolve o valor guardado, e sair depois não grava nada. Está na `prova-numeros` (com número, vazio, letra e valor inválido) e no `qa-edicao`, pela ficha "Campo de número" do Lab.
 
