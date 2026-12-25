@@ -11,6 +11,7 @@ import { agoraDemo, diaDe, dh, duracaoMin, fmtH, hm, minHora } from '@/dados/tim
 import type { Ausencia, ContestacaoSessao, DuracaoPadrao, ItemConfirmacao, SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { itemNaoEraEsta, repos, rotuloMotivoContestacao, type Parte } from '@/nucleo/repositorios'
 import { useNavegacao } from '@/ambiente/loja'
+import { CaixasDeValor } from './comum'
 import { Amostra } from './graficos'
 import { brl, confiancaDaLinha, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
 import { comMilhar, plural } from '@/lib/plural'
@@ -468,19 +469,14 @@ export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => 
   }
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo={`Propor reajuste · ${r.nome}`} descricao="Vira trabalho do integrante de Gestão, que devolve um cartão de aprovação; aprovado, entra na campanha do Financeiro. Nada é enviado ao cliente sem você." acao="Pedir ao integrante" onAcao={pedir}>
-      <dl className="grid grid-cols-2 gap-2 text-sm">
-        {[
+      <CaixasDeValor
+        itens={[
           ['Honorário no período', r.honorario != null ? brl(r.honorario) : 'não informado'],
           ['Custo medido', brl(r.custo)],
-          ['Horas', `${comMilhar(r.horas)} h${r.custoHora ? ` × ${brl(r.custoHora)}` : ''}`],
+          ['Horas', r.custoHora ? [`${comMilhar(r.horas)} h ×`, brl(r.custoHora)] : `${comMilhar(r.horas)} h`],
           ['Variáveis (agentes, serviços)', brl(r.variaveis)],
-        ].map(([k, v]) => (
-          <div key={k} className="bg-sunken rounded-md px-3 py-2">
-            <dt className="text-muted-foreground text-xs">{k}</dt>
-            <dd className="font-medium tabular-nums">{v}</dd>
-          </div>
-        ))}
-      </dl>
+        ]}
+      />
       <Campo rotulo="Margem alvo (%)">{(id) => <CampoNumero id={id} tipo="porcento" max={90} nome="Margem" valor={margem} onMudar={setMargem} className="w-28" />}</Campo>
       <p className="bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
         <SparkleIcon className="mt-0.5 size-4 shrink-0" /> Honorário sugerido: <strong className="font-medium tabular-nums">{brl(sugerido)}</strong>

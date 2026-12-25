@@ -1,6 +1,7 @@
 import { ArrowsClockwiseIcon, ClockCountdownIcon, CurrencyCircleDollarIcon, DatabaseIcon, DownloadSimpleIcon, FileTextIcon, GearSixIcon, GlobeIcon, PlugsConnectedIcon } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { useLoja } from '@/ambiente/loja'
+import { cn } from '@/lib/utils'
 import { EstadoVazio, useAcao } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Segmentado } from '@/components/ui/formulario'
@@ -112,6 +113,29 @@ export function TimesheetVazio() {
         </Button>
       }
     />
+  )
+}
+
+/**
+ * Caixinhas de rótulo e valor, duas por linha (`quatro`: quatro no desktop curto). O número nunca parte no meio: a caixa
+ * em que ele não cabe pega a linha inteira. Valor em partes (`horas ×`, `custo`) só quebra entre elas.
+ */
+export function CaixasDeValor({ itens, quatro }: { itens: [rotulo: string, valor: string | string[]][]; quatro?: boolean }) {
+  return (
+    <dl className="flex flex-wrap gap-2 text-sm">
+      {itens.map(([rotulo, valor], i) => (
+        <div key={i} className={cn('bg-sunken flex-[1_0_calc(50%-0.25rem)] rounded-md px-3 py-2', quatro && 'lg:max-xl:flex-[1_0_calc(25%-0.375rem)]')}>
+          <dt className="text-muted-foreground text-xs">{rotulo}</dt>
+          <dd className="flex flex-wrap gap-x-1 font-medium tabular-nums">
+            {[valor].flat().map((parte, j) => (
+              <span key={j} className="whitespace-nowrap">
+                {parte}
+              </span>
+            ))}
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

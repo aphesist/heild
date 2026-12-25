@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { CampoEscolha, Interruptor } from '@/components/ui/formulario'
 import { competenciaDe, HOJE_TS, mesesPt, rotuloCompetencia, somarMeses } from '@/dados/timesheet-tempo'
 import { ProporReajuste } from './acoes'
-import { Caixa, CabecalhoTs, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
+import { Caixa, CabecalhoTs, CaixasDeValor, Faixa, Numero, TimesheetVazio, usePacote } from './comum'
 import { CustoHora } from './configuracao'
 import { brl, pctTxt, rentabilidadeDe, serieMargem, useTimesheet } from './dados'
 import { Barras, Divergente, Linha12, Pergunta } from './graficos'
@@ -178,19 +178,15 @@ export function RentabilidadeTela({ papel, clienteId }: { papel: 'gestor' | 'adm
                         >
                           De onde vem o custo?
                         </Pergunta>
-                        <dl className="grid grid-cols-2 gap-2 text-sm lg:max-xl:grid-cols-4">
-                          {[
-                            ['Horas × custo-hora', admin && escolhido.custoHora ? `${comMilhar(escolhido.horas)} h × ${brl(escolhido.custoHora)}` : `${comMilhar(escolhido.horas)} h`],
+                        <CaixasDeValor
+                          quatro
+                          itens={[
+                            ['Horas × custo-hora', admin && escolhido.custoHora ? [`${comMilhar(escolhido.horas)} h ×`, brl(escolhido.custoHora)] : `${comMilhar(escolhido.horas)} h`],
                             ['Variáveis (agentes, serviços)', brl(escolhido.variaveis)],
                             ['Custo do período', brl(escolhido.custo)],
                             ['Honorário', escolhido.honorario != null ? brl(escolhido.honorario) : 'não informado'],
-                          ].map(([k, v]) => (
-                            <div key={k} className="bg-sunken rounded-md px-3 py-2">
-                              <dt className="text-muted-foreground text-xs">{k}</dt>
-                              <dd className="font-medium tabular-nums">{v}</dd>
-                            </div>
-                          ))}
-                        </dl>
+                          ]}
+                        />
                         {!!escolhido.horasExtra && <p className="text-muted-foreground text-xs">{comMilhar(escolhido.horasExtra)} h de serviço extra (C2-25): entram no custo e vão para a comanda do Financeiro, que fatura à parte.</p>}
                         {escolhido.horasEstimadas > 0 && <p className="text-muted-foreground text-xs">Inclui {comMilhar(escolhido.horasEstimadas)} h estimadas{soMedidas ? ' (tiradas pelo filtro)' : ''}.</p>}
                       </Caixa>

@@ -619,6 +619,8 @@ O caso `aceito`, da `prova-lotes`, faz o caminho inteiro na tela: cadastra pelo 
 
 **Aviso de sucesso só quando aconteceu.** Sem lucro no mês, "Antecipar lucros" fica desligado e a tela diz por quê; a gaveta recusa do mesmo jeito. Os irmãos que diziam "feito" depois de uma recusa: novo contrato com itens, conciliação pela regra, aprovação de contas que esperam o segundo sócio, cartas e reajuste sem ninguém, trazer o financeiro atual, conectar ERP ou banco no BPO e "ficou pausada" na ficha da tarefa.
 
+**Um defeito da tela, achado na mesma medição.** Em Rentabilidade, no celular, um valor de bilhão partia no meio em "De onde vem o custo?": "R$ 1.234.567.890,1" e um "2" sozinho na linha de baixo. Os rótulos e valores de lá e da gaveta "Propor reajuste" passaram a uma peça só (`CaixasDeValor`), em que o número não parte e a caixa que não o comporta ocupa a linha inteira. Com os valores comuns, medidas em 390, 1080 e 1440, as caixas ficam nos mesmos lugares e tamanhos.
+
 **Cinco enganos dos roteiros, achados na medição deste código.** Nenhum era da tela.
 
 - A régua acusou "0 NFS-e" em Cobranças, no cenário de 15 itens, como zero que sobra no código. É a contagem de uma cobrança ainda sem nota emitida. O detector agora separa o "0" sozinho, que é sobra, do "0 " escrito antes da palavra; a `prova-regua` ganhou os três casos.
