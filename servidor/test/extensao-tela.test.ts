@@ -33,6 +33,8 @@ afterEach(() => vi.unstubAllGlobals())
 const abrir = () => {
   const api = adaptadorApi({ url: 'https://api.heild.test' })
   ;(api as unknown as { ligar(b: unknown): void }).ligar({ escritorioId: 'e1', estado: 'pronto', obter: () => undefined, aplicarDoServidor: () => {} })
+  // Só sai escrita de quem está na tela.
+  api.definirLeitor(() => ({ tipo: 'pessoa', usuario_id: 'u7' }))
   return api
 }
 const REVOGAR = '/v1/ferramentas/extensao.revogar'

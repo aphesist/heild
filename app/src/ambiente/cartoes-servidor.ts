@@ -7,6 +7,7 @@ import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { EdicaoDoCartao } from '@/nucleo/permissoes/ferramentas'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { adiar, aoEncerrarContinuacoes, daSessao } from '@/nucleo/continuar'
 
 /**
  * Cartões que o SERVIDOR criou (modo `api`): os do executor (um integrante pediu algo que exige
@@ -259,6 +260,8 @@ const mudar = (id: string, f: (a: Andamento) => Andamento | null) => {
   ouvintes.forEach((o) => o())
 }
 const assinar = (f: () => void) => (ouvintes.add(f), () => void ouvintes.delete(f))
+// As correções são de quem corrigiu.
+banco.aoTrocarSessao(() => (andamentos = {}))
 
 export const correcoesDe = (id: string): Obj => (andamentos[id] ?? VAZIO).correcoes
 /** Correções, espera e aviso do cartão (o mesmo no chat, no sino e na central). */
@@ -284,14 +287,19 @@ export type ResultadoDecisaoServidor =
   | { resultado: 'mudou'; cartaoNovo: string; mensagem: string }
   | { resultado: 'recusado_pelo_servidor'; mensagem: string }
 
+/** A decisão de um cartão da tela: `nao_valeu` quando ela mesma a recusou (já decidido, sem permissão, à espera do servidor). */
+export type ResultadoDaDecisao = ResultadoDecisaoServidor | { resultado: 'nao_valeu' }
+
 /** Espera a linha do cartão chegar ao cache (delta), até `ms`. */
 function esperarCartao(id: string, ms = 6000): Promise<boolean> {
   if (banco.obter('cartao_aprovacao', id)) return Promise.resolve(true)
-  return new Promise((ok) => {
-    const parar = banco.assinar(() => banco.obter('cartao_aprovacao', id) && fim(true))
-    const t = setTimeout(() => fim(false), ms)
-    const fim = (r: boolean) => (clearTimeout(t), parar(), ok(r))
-  })
+  return daSessao(
+    new Promise((ok) => {
+      const largar = [banco.assinar(() => banco.obter('cartao_aprovacao', id) && fim(true)), aoEncerrarContinuacoes(() => fim(false))]
+      const t = adiar(() => fim(false), ms)
+      const fim = (r: boolean) => (clearTimeout(t), largar.forEach((f) => f()), ok(r))
+    }),
+  )
 }
 
 /** Manda a decisão ao servidor e devolve o que aconteceu. Nunca lança: a falta de resposta também é um resultado. */
@@ -301,6 +309,8 @@ export async function decidirCartaoDoServidor(linha: CartaoAprovacao, decisao: s
   const falhou = (mensagem: string): ResultadoDecisaoServidor => ({ resultado: 'recusado_pelo_servidor', mensagem })
   if (!api) return falhou('Este cartão só se decide com o servidor ligado.')
   if ((andamentos[c.id] ?? VAZIO).enviando) return falhou('A decisão já foi enviada: espere o servidor responder.')
+  const espera = banco.antesDeDecidir?.(c.id)
+  if (espera) return falhou(espera)
   const recusar = decisao === 'recusar'
   const correcoes = correcoesDe(c.id)
   const corrigiu = Object.keys(correcoes).length > 0
@@ -316,7 +326,7 @@ export async function decidirCartaoDoServidor(linha: CartaoAprovacao, decisao: s
   }
   mudar(c.id, (a) => ({ ...a, enviando: true }))
   try {
-    const r = await api.chamarFerramenta<{ status?: string }>('aprovacao.decidir', entrada, { escreve: true })
+    const r = await api.chamarFerramenta<{ status?: string }>('aprovacao.decidir', entrada, { escreve: true, oque: `a decisão do cartão “${c.resumo_humano}”` })
     if (r.dados) {
       // O motor responde só o estado da execução: a linha decidida chega pelo delta. O resultado já se sabe.
       const status = recusar ? 'recusado' : r.dados.status === 'editado_e_aprovado' || (entrada.argumentos_editados && c.execucao_id) ? 'editado_e_aprovado' : 'aprovado'

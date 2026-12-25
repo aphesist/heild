@@ -10,6 +10,7 @@ import { nomeSetor, useNomeEscritorio, type Ctx, type Tela } from './contexto'
 import { textosDoApp } from './dados'
 import { avisosBase, rotuloCategoria, useAcesso, useAvisosApp, useLidos, usePreferencias, type AvisoApp, type CategoriaAviso } from './estado'
 import { Chip, Chips, Selo, TituloTela } from './pecas'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * S10-T11 · Central de avisos do app (sino) e push agrupado (06, 10). Os
@@ -95,7 +96,7 @@ export function PushSimulado({ ctx }: { ctx: Ctx }) {
   // (outro aviso lido, a sincronização), ele não pode ficar preso na tela.
   useEffect(() => {
     if (!mostrando) return
-    const t = setTimeout(() => setMostrando(null), 5000)
+    const t = adiar(() => setMostrando(null), 5000)
     return () => clearTimeout(t)
   }, [mostrando])
   if (!mostrando) return null

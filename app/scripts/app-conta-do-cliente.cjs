@@ -92,8 +92,11 @@ async function conferirContaDoCliente(p, ok) {
     return rota.fulfill({ response: r, json })
   })
   // O sócio, que vê todos os setores, num em que ainda não há conversa.
-  await p.evaluate(() => (localStorage.setItem('ui-lab:s10:sessao', 'João Batista'), sessionStorage.clear(), (location.hash = '#/app/conversa')))
-  await p.reload()
+  // A conta se troca fora do app: aberto, ele regrava quem estava, e às vezes depois da troca.
+  const base = p.url().split('#')[0]
+  await p.goto(`${base}favicon.svg`)
+  await p.evaluate(() => (localStorage.setItem('ui-lab:s10:sessao', 'João Batista'), sessionStorage.clear()))
+  await p.goto(`${base}#/app/conversa`)
   const direto = p.getByText('Ou escreva direto para:').locator('xpath=..').getByRole('button').first()
   const abriu = await direto.waitFor({ timeout: 20000 }).then(() => true, () => false)
   ok(abriu && recortadas > 0, `o app abre com as conversas como a conta do cliente as recebe (${recortadas})`)

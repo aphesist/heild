@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * Ritmo da escrita simulada (pedido do usuário, 8/11/2026): a resposta do
@@ -28,7 +29,7 @@ export function useEscritaTexto(id: string, texto: string, ativo: boolean, desde
   const escrevendo = ativo && !!texto && agora < inicio + dur
   useEffect(() => {
     if (!escrevendo) return
-    const t = window.setInterval(() => setAgora(Date.now()), 40)
+    const t = repetir(() => setAgora(Date.now()), 40)
     return () => window.clearInterval(t)
   }, [escrevendo])
   if (!escrevendo) return { visivel: texto, escrevendo: false }

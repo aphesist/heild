@@ -124,11 +124,12 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
     // A leitura da pessoa nova cai na rede: a tela não pode ficar com o que era da anterior.
     let caidas = 0
-    await p.route(/\/v1\/sincronizar\?classes=1,2$/, (rota) => (deQuem(rota.request()).includes('"u7"') && caidas++, rota.abort()))
     await sair()
+    await p.getByRole('button', { name: /Rafael/ }).first().waitFor({ state: 'visible' })
+    await p.route(/\/v1\/sincronizar\?classes=1,2$/, (rota) => (deQuem(rota.request()).includes('"u7"') && caidas++, rota.abort()))
     await entrar(/Rafael/, 'u7')
     await ate(() => caidas > 0)
-    await p.waitForTimeout(500)
+    ok(await p.getByText('O servidor não respondeu. Tentando de novo').waitFor({ state: 'visible' }).then(() => true, () => false), 'sem rede, a tela espera e diz o motivo, sem nada de quem saiu')
     await p.unrouteAll({ behavior: 'ignoreErrors' })
     ok((await ate(() => fotos.at(-1)?.includes('"u7"'))) && caidas > 0, `trocou de pessoa sem rede: quando ela volta, a tela relê como o Rafael (${caidas} quedas)`)
 
@@ -207,6 +208,44 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
       ok(await ate(() => !fotos.at(-1)?.includes('"u7"')), 'e o que estava na tela dela foi trocado pela leitura da entrada')
     } finally {
       await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+    }
+
+    // O mesmo, com a leitura cruzando a desativação: o servidor ainda responde com o que era dele. Ou a leitura já diz
+    // que a conta caiu, ou a recusa chega no meio dela. O que ela trouxe não pode ficar na entrada.
+    for (const [caso, completa] of [['numa mudança', false], ['no meio de uma leitura inteira', true]]) {
+      await p.reload()
+      await p.getByRole('button', { name: /Rafael/ }).first().waitFor({ state: 'visible', timeout: 45000 })
+      let dele = null
+      await p.route(/\/v1\/sincronizar\?classes=1,2$/, async (rota) => {
+        const resposta = await rota.fetch()
+        if (deQuem(rota.request()).includes('"u7"') && resposta.ok()) dele = await resposta.json()
+        await rota.fulfill({ response: resposta })
+      })
+      await entrar(/Rafael/, 'u7')
+      await ate(() => dele)
+      for (let quieta = Date.now(), n = fotos.length; Date.now() - quieta < 2500; await p.waitForTimeout(100)) if (fotos.length !== n) [quieta, n] = [Date.now(), fotos.length]
+      await p.unrouteAll({ behavior: 'wait' })
+      let cruzou = 0
+      try {
+        const [conta] = await sql`update usuario set situacao = 'desativado' where escritorio_id = 'esc-andrade' and id = 'u7' returning versao_linha`
+        const desativada = { ...dele.tabelas.usuario.find((u) => u.id === 'u7'), situacao: 'desativado', versao_linha: Number(conta.versao_linha) }
+        await p.route(/\/v1\/sincronizar/, async (rota) => {
+          if (!deQuem(rota.request()).includes('"u7"') || cruzou) return rota.fallback()
+          if (/desde=/.test(rota.request().url())) {
+            if (!completa) cruzou++
+            return rota.fulfill({ json: completa ? { ...dele, completa } : { ...dele, tabelas: { usuario: [desativada] }, removidas: [], completa } })
+          }
+          cruzou++
+          return rota.fulfill({ json: { ...dele, tabelas: { ...dele.tabelas, usuario: dele.tabelas.usuario.map((u) => (u.id === 'u7' ? desativada : u)) } } })
+        })
+        const aviso = await p.getByText(/Sua conta não está mais ativa/).first().waitFor({ state: 'visible' }).then(() => true, () => false)
+        const saiu = await p.getByRole('button', { name: 'Entrar', exact: true }).waitFor({ state: 'visible' }).then(() => true, () => false)
+        ok(aviso && saiu && cruzou > 0, `a conta cai ${caso}: ele sai e lê o motivo`)
+        ok(await ate(() => fotos.length && !fotos.at(-1).includes('"u7"')), `a conta cai ${caso}: o que veio foi trocado pela leitura da entrada`)
+      } finally {
+        await p.unrouteAll({ behavior: 'ignoreErrors' })
+        await sql`update usuario set situacao = 'ativo' where escritorio_id = 'esc-andrade' and id = 'u7'`
+      }
     }
     await p.context().close()
   }

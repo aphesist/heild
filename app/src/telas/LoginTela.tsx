@@ -1,12 +1,13 @@
 import { ArrowLeftIcon, BuildingsIcon, EnvelopeOpenIcon, EyeIcon, EyeSlashIcon, LockKeyIcon, ShieldCheckIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { salvarContas, usePersistente } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
-import type { AdaptadorApi } from '@/nucleo/banco/api'
+import type { AdaptadorApi, Guardadas } from '@/nucleo/banco/api'
 import { subinquilinos as subIniciais, type UsuarioCfg } from '@/dados/configuracoes'
 import { useTabela } from '@/nucleo/react'
 import { repos } from '@/nucleo/repositorios'
 import { AceitarConvite } from './login/AceitarConvite'
+import { useConfirmar } from '@/components/kit'
 import { Marca } from '@/components/compostos/marca'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -14,6 +15,7 @@ import { Campo, CampoTexto } from '@/components/ui/formulario'
 import { useEscritorio } from '@/nucleo/react'
 import { cn } from '@/lib/utils'
 import { papelExibido, permissoesDe, useSessao } from '@/ambiente/sessao'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * Entrada do painel da equipe (Fundações 2.1): e-mail e senha, segundo fator
@@ -34,10 +36,19 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
   const dominio = usuariosCfg[0]?.email.split('@')[1] ?? 'escritorio.com.br'
   const titulo = { senha: 'Entrar', codigo: 'Segundo fator', esqueci: 'Trocar a senha', enviado: 'Confira o e-mail', nova_senha: 'Nova senha', contexto: 'Onde você vai trabalhar' }
   // S09: convite aberto pelo link (#/...?convite=email) ou pela lista da demonstração; contexto quando a pessoa tem mais de um (modo BPO).
-  const [convite, setConvite] = useState<UsuarioCfg | null>(() => {
-    const m = window.location.hash.match(/[?&]convite=([^&]+)/)
-    return m ? (usuariosCfg.find((u) => u.email === decodeURIComponent(m[1]) && u.situacao === 'convidado') ?? null) : null
-  })
+  // A entrada pode aparecer antes das contas (o servidor ainda não respondeu): o convite do link vale quando elas chegarem.
+  const [doLink, setDoLink] = useState(() => window.location.hash.match(/[?&]convite=([^&]+)/)?.[1] ?? null)
+  const [escolhido, setEscolhido] = useState<UsuarioCfg | null>(null)
+  const setConvite = (u: UsuarioCfg | null) => {
+    setDoLink(null)
+    setEscolhido(u)
+  }
+  const convite = escolhido ?? (doLink ? (usuariosCfg.find((u) => u.email === decodeURIComponent(doLink) && u.situacao === 'convidado') ?? null) : null)
+  /** Modo api: o servidor ainda não disse quem são as contas. */
+  const semServidor = useSyncExternalStore(
+    (f) => banco.assinar(f),
+    () => banco.trocando,
+  )
   const convites = useTabela('convite')
   const [subs] = usePersistente('cfg.esc.subs', subIniciais)
   const modoBpo = useEscritorio()?.modo_bpo ?? false
@@ -51,6 +62,7 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
 
   const entrar = () => {
     setErro(null)
+    if (semServidor) return setErro('O servidor ainda não respondeu. Tente de novo em instantes.')
     if (!conta) return setErro('E-mail ou senha não conferem.')
     if (conta.situacao === 'desativado') return setErro('Esta conta foi desativada pelo Administrador do escritório.')
     if (conta.situacao === 'convidado') return setErro('Convite ainda não aceito: abra o link que chegou no seu e-mail para criar a senha.')
@@ -250,11 +262,18 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
           )}
         </div>
 
+        <GuardadoNoNavegador />
+
         <section className="mt-12 flex w-full max-w-3xl flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-muted-foreground text-xs">Contas desta demonstração</h2>
             <span className="text-muted-foreground text-xs">toque para preencher</span>
           </div>
+          {semServidor && !usuariosCfg.length && (
+            <p role="status" className="text-muted-foreground py-3 text-sm">
+              {semServidor === 'lendo' ? 'Buscando as contas no servidor.' : semServidor === 'sem_resposta' ? 'O servidor não respondeu. As contas aparecem quando ele voltar.' : 'O servidor respondeu, mas não abriu o escritório. As contas aparecem quando ele abrir.'}
+            </p>
+          )}
           <ul className="grid gap-2 sm:grid-cols-2">
             {/* Administradora na linha inteira; as que não entram fecham a grade em par. */}
             {[...usuariosCfg.filter((u) => u.situacao === 'ativo'), ...usuariosCfg.filter((u) => u.situacao !== 'ativo')].map((u, i) => {
@@ -291,6 +310,50 @@ export function LoginTela({ onEntrar }: { onEntrar: (id: string) => void }) {
       <footer className="text-muted-foreground flex items-center justify-center gap-1.5 px-4 pb-4 text-center text-xs">
         <LockKeyIcon className="size-3.5 shrink-0" /> painel.{dominio} · conexão protegida
       </footer>
+    </div>
+  )
+}
+
+const NADA_GUARDADO: Guardadas = { porEnviar: 0, semResposta: 0, avisos: 0, pessoas: 0 }
+/** Modo api: o que alguém fez neste navegador e ainda não foi enviado. Não diz de quem é, nem o quê; quem quiser apaga. */
+function GuardadoNoNavegador() {
+  const confirmar = useConfirmar()
+  const [{ porEnviar, semResposta, avisos, pessoas }, setGuardado] = useState(NADA_GUARDADO)
+  useEffect(() => {
+    const api = banco.adaptador as Partial<AdaptadorApi>
+    if (!api.guardadasNoNavegador) return
+    let vivo = true
+    const contar = () => void api.guardadasNoNavegador!().then((x) => vivo && setGuardado(x))
+    contar()
+    const relogio = repetir(contar, 2000)
+    return () => {
+      vivo = false
+      window.clearInterval(relogio)
+    }
+  }, [])
+  if (!pessoas) return null
+  const apagar = async () => {
+    const certo = await confirmar({ titulo: 'Apagar o que ficou guardado?', descricao: `É de ${pessoas === 1 ? '1 pessoa' : `${pessoas} pessoas`}. O que foi feito neste navegador e ainda não chegou ao escritório se perde, e não tem volta. ${pessoas === 1 ? 'Quem fez' : 'Cada uma'} só fica sabendo que algo foi apagado, quando entrar de novo nesta máquina.`, acao: 'Apagar', perigo: true })
+    if (!certo) return
+    await (banco.adaptador as AdaptadorApi).apagarGuardadas()
+    setGuardado(NADA_GUARDADO)
+  }
+  return (
+    <div className="text-muted-foreground mt-6 flex w-full max-w-sm flex-col items-center gap-2 text-center text-sm">
+      {porEnviar > 0 && (
+        <p>
+          {porEnviar === 1 ? 'Ficou 1 coisa por enviar neste navegador. Ela vai quando quem fez entrar de novo, e é apagada depois de 7 dias.' : `Ficaram ${porEnviar} coisas por enviar neste navegador. Elas vão quando quem fez entrar de novo, e são apagadas depois de 7 dias.`}
+        </p>
+      )}
+      {semResposta > 0 && (
+        <p>
+          {semResposta === 1 ? '1 coisa foi enviada e a resposta não chegou: pode já ter sido gravada. Quando quem fez entrar de novo, a Heild confere.' : `${semResposta} coisas foram enviadas e a resposta não chegou: podem já ter sido gravadas. Quando quem fez entrar de novo, a Heild confere.`}
+        </p>
+      )}
+      {avisos > 0 && <p>{avisos === 1 ? 'Há 1 aviso por ler. Ele aparece quando a pessoa entrar de novo.' : `Há ${avisos} avisos por ler. Eles aparecem quando a pessoa entrar de novo.`}</p>}
+      <Button size="sm" variant="ghost" className="rounded-full" onClick={() => void apagar()}>
+        Apagar agora
+      </Button>
     </div>
   )
 }

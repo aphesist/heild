@@ -116,8 +116,7 @@ function ChatIntegrante({
   const t = aparencia(integrante)
   // A conversa mora na loja: sair e voltar da aba mantém o que foi dito, e o trabalho simulado escreve aqui.
   const loja = useLoja()
-  const mensagens = inicial
-  const { enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario)
+  const { mensagens, enviar, pensando } = useEnviarAoIntegrante(integrante, nomeUsuario, inicial)
   const trabalhos = loja.estado.trabalhos.filter((x) => x.situacao === 'rodando' && x.integrante === integrante.id)
   const [gaveta, setGaveta] = useState<'memoria' | 'configurar' | 'jobs' | 'historico' | null>(null)
   const pausado = integrante.situacao === 'pausado'

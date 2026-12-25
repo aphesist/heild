@@ -19,6 +19,7 @@ import { prepararResposta } from './motor'
 import { usePendencias, useResponderPendencia, defDoItem } from './pendencias'
 import { Faixa, Folha, Selo, TituloTela, type Tom } from './pecas'
 import { gravarAudio } from './simulados'
+import { repetir } from '@/nucleo/continuar'
 
 /**
  * S10-T06 · Conversa (06, 7; 04, 11). Um fio por setor exibido, o mesmo do
@@ -130,7 +131,7 @@ function Fio({ ctx, setor }: { ctx: Ctx; setor: SetorIntegrante }) {
   }, [itens.length])
   useEffect(() => {
     if (gravando === null) return
-    const t = setInterval(() => setGravando((s) => (s === null ? null : s + 1)), 1000)
+    const t = repetir(() => setGravando((s) => (s === null ? null : s + 1)), 1000)
     return () => clearInterval(t)
   }, [gravando === null]) // eslint-disable-line react-hooks/exhaustive-deps
 

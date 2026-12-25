@@ -41,7 +41,7 @@ export function integranteAoVivo(i: Integrante, trabalhos: Trabalho[], mensagens
     : pendentes > 0
       ? `${plural(pendentes, 'cartão', 'cartões')} aguardando você`
       : ultimo
-        ? `Terminou: ${ultimo.titulo}`
+        ? `${ultimo.interrompido ? 'Parou no meio' : 'Terminou'}: ${ultimo.titulo}`
         : fixo || i.estado === 'disponivel' || i.estado === 'concluido'
           ? i.resumo
           : 'Em dia, sem nada na fila'

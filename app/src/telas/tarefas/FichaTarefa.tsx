@@ -59,6 +59,7 @@ import {
   type TarefaE,
 } from './modelo'
 import { AreaTexto, Entrada, GavetaLarga, ResponsavelDe, Secao, StatusE } from './pecas'
+import { adiar } from '@/nucleo/continuar'
 
 export interface CallbacksFicha {
   onFechar: () => void
@@ -186,7 +187,7 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
     )
     if (t.status === 'aguardando_cliente') return
     const espera = (etapas.length * seg + 3) * 1000
-    window.setTimeout(() => {
+    adiar(() => {
       try {
         if (prepara) {
           criarCartaoS04({ acao: 'tarefa.preparada', resumo: `${t.atividade_id} · ${t.titulo} de ${cliente}: pronto para concluir`, argumentos: { Cliente: cliente, Atividade: `${t.atividade_id} · ${nomeCurtoAtividade(t.atividade_id)}`, Competência: t.competencia ?? '11/2026', Conferência: 'sem divergência' }, setor, integrante: nome, tarefaId: t.id, clienteId: t.cliente_id, clienteNome: cliente })

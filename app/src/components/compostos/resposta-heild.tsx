@@ -9,6 +9,7 @@ import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import { useTabela } from '@/nucleo/react'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { CartaoChat, type AcoesCartao } from './cartoes-chat'
+import { adiar } from '@/nucleo/continuar'
 
 const ICONES: Partial<Record<TipoDadoResposta, Icon>> = { cliente: BuildingsIcon, competencia: CalendarBlankIcon, data: ClockIcon, valor: CurrencyCircleDollarIcon, setor: SquaresFourIcon, procedimento: ListChecksIcon, documento: FileTextIcon }
 
@@ -50,7 +51,7 @@ const LIMITE_DO_CARTAO_MS = 20_000
 function EsperaDoCartao() {
   const [passou, setPassou] = useState(false)
   useEffect(() => {
-    const t = setTimeout(() => setPassou(true), LIMITE_DO_CARTAO_MS)
+    const t = adiar(() => setPassou(true), LIMITE_DO_CARTAO_MS)
     return () => clearTimeout(t)
   }, [])
   return (

@@ -1,4 +1,5 @@
 import { ErroServico, type Resultado } from './tipos'
+import { esperar as aguardar } from '@/nucleo/continuar'
 
 /**
  * Motor das respostas simuladas: espera uma latência plausível (a tela
@@ -26,7 +27,7 @@ export const definirEscalaLatencia = (e: number) => {
   escala = e
 }
 
-export const esperar = (ms: number) => new Promise<void>((r) => setTimeout(r, ms * escala))
+export const esperar = (ms: number) => aguardar(ms * escala)
 
 export async function simular<T>(fonte: string, gerar: () => T, opcoes: OpcoesSimulacao = {}): Promise<Resultado<T>> {
   const [min, max] = opcoes.latencia ?? [600, 1400]

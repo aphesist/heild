@@ -20,10 +20,12 @@ import { REPETIR_A_SEMENTE, semearEscritorio } from './banco/semear.ts'
 import { sincronizar } from './executor/sincronizar.ts'
 import { lerCadeia } from './executor/cadeia.ts'
 import { ErroApi, erroDeEntrada } from './executor/erro.ts'
+import { ChaveIdempotencia, encerrarPedido, EntradaEncerrarPedido } from './executor/chaves.ts'
 import { executar, traduzir } from './executor/executor.ts'
 import { cartaoDoExecutor, decidirCartaoDoExecutor, type DecisaoExecutor } from './executor/aprovacao.ts'
 import { ativarNoPrimeiroAcesso, convidar, novoAcesso, primeiroAcesso, revogarCodigo } from './auth/contas.ts'
 import { ler } from './executor/leitura.ts'
+import { conferirVistasAntes, type Vistas } from './executor/vistas.ts'
 import { operacoes, tabelasComRepositorio } from './executor/operacoes.ts'
 import { conferirOperacao } from './executor/porta-generica.ts'
 import { gerarOpenApi, catalogoHash } from './contratos.ts'
@@ -53,7 +55,7 @@ declare module 'fastify' {
   interface FastifyRequest {
     sessao?: Sessao
     /** Os ids e a frase que a tela mandou no envelope (`heild_tela`), já fora do corpo. */
-    tela?: { ids: { p: string; id: string }[]; texto?: string }
+    tela?: { ids: { p: string; id: string }[]; texto?: string; vistas?: Vistas }
   }
   interface FastifyInstance {
     /** O fluxo de mudanças (SSE) e o registro de leituras desta instância. */
@@ -81,7 +83,6 @@ export function semChave(url: string) {
 }
 const linhaDoPedido = (r: { method: string; url: string; host?: string; ip?: string }) => ({ method: r.method, url: semChave(r.url), host: r.host, remoteAddress: r.ip })
 
-const ChaveIdempotencia = z.string().min(8).max(200).regex(/^[A-Za-z0-9_.:-]+$/)
 
 export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: string) => void }; processos?: (Processos & { conectores?: Conectores }) | null; relogios?: boolean; mcpAberto?: OpcoesMcpAberto; proxiesConfiaveis?: string[] } = {}): FastifyInstance {
   exigirSegredos()
@@ -294,8 +295,16 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
       }
     }
     const rotulo = comando.tipo === 'operacao' ? comando.operacao : 'linhas.gravar'
-    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando })
+    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!corpo.data.validar_apenas, rotulo, confiavel: false, entradaOriginal: comando, vistas: corpo.data.vistas })
     return responder(rep, r)
+  })
+
+  // A tela perdeu a resposta de uma decisão, que não se repete: pergunta pela chave se ela gravou.
+  app.post('/v1/pedidos/encerrar', async (req) => {
+    const s = await sessao(req)
+    const corpo = EntradaEncerrarPedido.safeParse(req.body)
+    if (!corpo.success) throw erroDeEntrada(corpo.error.issues)
+    return { resultado: 'ok', dados: await encerrarPedido(sql, s, corpo.data.chave) }
   })
 
   /* ---------- Ferramentas tipadas (agentes, MCP na B2, integradores) ---------- */
@@ -350,6 +359,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
         const porta = { ip: req.ip, agente: req.headers['user-agent'] ?? null, chave: chaveDe(req), leu: (l: Leitura) => leituras.registrar(s, l) }
         const pedido = req.body as { validar_apenas?: unknown; chave_idempotencia?: unknown } | null
         if (crm?.exigeChave(nome) && !porta.chave && !pedido?.chave_idempotencia && pedido?.validar_apenas !== true) throw new ErroApi('FALTA_CHAVE_IDEMPOTENCIA')
+        await conferirVistasAntes(sql, s, req.tela?.vistas)
         return responder(rep, envelopeParaHttp(await comRequisicao(porta, () => b2.registro.chamar(ctxB2, nome, req.body ?? {}))))
       }
     }
@@ -375,7 +385,7 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     }
     const chamada = f.chamada(entrada.data as never, { texto: tela?.texto })
     const comando: ComandoValidado = { tipo: 'operacao', operacao: chamada.operacao, argumentos: chamada.argumentos, ids: tela?.ids ?? [] }
-    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!validarApenas, rotulo: f.nome, confiavel: true, entradaOriginal: entradaBruta, texto: tela?.texto })
+    const r = await executar(sql, { sessao: s, comando, chave: chaveDe(req), validarApenas: !!validarApenas, rotulo: f.nome, confiavel: true, entradaOriginal: entradaBruta, texto: tela?.texto, vistas: tela?.vistas })
     // Operação de processo: o efeito foi pedir o job; a execução segue no worker (202, AGENTICO 8).
     if (operacoesDeProcesso.has(f.nome) && r.status === 200) {
       const c = r.corpo as { dados: { execucao_id: string; estado: string }; evento_id: string | null }

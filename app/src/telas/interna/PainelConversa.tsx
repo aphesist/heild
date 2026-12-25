@@ -16,6 +16,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { CampoInterno, DialogoVersoes, DialogoVirarTarefa, Mensagem, PontoPresenca, type AcoesMensagem } from './pecas'
 import { DetalhesConversa } from './DetalhesConversa'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 interface Props {
   conversa: ConversaInterna
@@ -237,7 +238,7 @@ function Fio({ raiz, respostas, conversa, acoes, destaque, somenteLeitura, onFec
             disabled={resumindo}
             onClick={() => {
               setResumindo(true)
-              window.setTimeout(() => {
+              adiar(() => {
                 setResumo(resumoDoFio(raiz, respostas, acoesInternas.nomeDe))
                 setResumindo(false)
               }, 1100)

@@ -3,7 +3,9 @@
  * hora, e a revogação não espera a fila de escrita. O que falha fica guardado neste navegador e é
  * tentado de novo.
  */
+import { banco } from '@/nucleo/banco'
 import type { AdaptadorApi } from '@/nucleo/banco/api'
+import { avisarSaida, contaGuardada, guardarConta } from '@/nucleo/sessao-guardada'
 
 export type ApiDaSaida = Partial<Pick<AdaptadorApi, 'nome' | 'chamarFerramenta'>>
 
@@ -29,15 +31,20 @@ function guardar(pendentes: string[]) {
   }
 }
 
+/** Sem credencial para pedir agora: fica anotado, e vai quando a pessoa entrar de novo. */
+export const deixarParaRevogar = (usuarioId: string) => guardar([...new Set([...revogacoesPendentes(), usuarioId])])
+
 /** `true`: não sobrou nada a revogar para a pessoa (ou não há servidor a quem pedir). */
 export async function revogarExtensao(api: ApiDaSaida, usuarioId: string, prazo = PRAZO_DA_REVOGACAO_MS): Promise<boolean> {
   if (api.nome !== 'api') return true
-  guardar([...new Set([...revogacoesPendentes(), usuarioId])])
+  deixarParaRevogar(usuarioId)
   const sinal = AbortSignal.timeout(prazo)
   try {
     // A corrida cobre o que o sinal não alcança: o pedido do token.
+    // não é da sessão: quem pede é o "Sair", e a falha dele tem de ficar anotada
     const r = await Promise.race([
       api.chamarFerramenta!('extensao.revogar', {}, { escreve: true, foraDaFila: true, usuarioId, sinal }),
+      // não é da sessão: o desligamento continua depois do "Sair"
       new Promise<never>((_, recusar) => sinal.addEventListener('abort', () => recusar(sinal.reason))),
     ])
     // Limite de taxa e erro do servidor voltam depois; recusa definitiva não adianta repetir.
@@ -47,4 +54,13 @@ export async function revogarExtensao(api: ApiDaSaida, usuarioId: string, prazo 
   } catch {
     return false
   }
+}
+
+/** Sair sem o escritório aberto (o servidor não respondeu ao recarregar): só nesta máquina. A extensão se desliga quando a pessoa voltar. */
+export function sairSemTela() {
+  const eu = contaGuardada()
+  if (!eu) return
+  avisarSaida(eu)
+  if (banco.adaptador.nome === 'api') deixarParaRevogar(eu.conta)
+  guardarConta(null)
 }

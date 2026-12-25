@@ -5,12 +5,13 @@ import { useEfeitosS03 } from '@/telas/painel/s03/cartoes'
 import { decidirCartaoFin } from '@/telas/financeiro/cartoes'
 import { efeitoCartaoS02 } from './agente-s02'
 import { aplicarEfeitoS04, CHAVE_APRENDIZADOS, type Aprendizado } from '@/telas/tarefas/cartoes'
+import { comDecisao, largarDecisao } from '@/nucleo/continuar'
 import { repos } from '@/nucleo/repositorios'
 import { rotuloSetorCurto } from '@/nucleo/permissoes'
 import type { SetorIntegrante } from '@/theme/tipos'
 import type { CartaoAprovacao } from '@/nucleo/modelo/entidades'
 import { abrirAprovacoes } from './cartoes-aprovacao'
-import { decidirCartaoDoServidor, donoDoCartao, type ResultadoDecisaoServidor } from './cartoes-servidor'
+import { decidirCartaoDoServidor, donoDoCartao, type ResultadoDaDecisao, type ResultadoDecisaoServidor } from './cartoes-servidor'
 import { efeitoS09 } from './efeitos-s09'
 import { efeitoCartaoS10 } from '@/cliente/motor' // S10
 import { efeitoCartaoS08a } from '@/telas/bpo/integrantes-s08a' // S08a
@@ -37,12 +38,17 @@ export function useEfeitosCartao() {
   const conversaDe = useConversaDe()
   const efeitosS03 = useEfeitosS03() // S03: cartões `s03-...` do Painel B
 
-  return (cartao: string, decisao: string, op: OpcoesDecisao = {}): Promise<ResultadoDecisaoServidor> | void => {
+  return (cartao: string, decisao: string, op: OpcoesDecisao = {}): Promise<ResultadoDecisaoServidor> | ResultadoDaDecisao | void => {
+    // Num lote, o que o cartão anterior deixou em curso não é deste.
+    largarDecisao()
     const comentario = op.comentario?.trim() || undefined
     // Cartão que o servidor criou (modo `api`): quem executa é ele, e a tela mostra o que ele respondeu.
     const linha = repos.cartoes.obter(cartao)
     if (linha && donoDoCartao(linha)) return decidirNoServidor(linha, decisao, comentario)
+    const jaDecidido = !!linha?.decidido_em
     executar(cartao, decisao, comentario)
+    // Recusada aqui mesmo (alçada, já decidido, à espera do servidor): nada foi feito, e não há o que comentar.
+    if (jaDecidido || !repos.cartoes.obter(cartao)?.decidido_em) return { resultado: 'nao_valeu' }
     if (comentario) guardarComentario(cartao, decisao, comentario, op.setor)
   }
 
@@ -65,8 +71,7 @@ export function useEfeitosCartao() {
   /** Grava o comentário no cartão decidido e o transforma em lição (o S04 já guarda o da recusa e o da edição). */
   function guardarComentario(cartao: string, decisao: string, comentario: string, setorDoChat?: string) {
     const c = repos.cartoes.obter(cartao)
-    // A alçada pode ter barrado a decisão (Financeiro): sem decisão, não há o que comentar.
-    if (!c?.decidido_em) return
+    if (!c) return
     try {
       repos.cartoes.atualizar(cartao, { comentario }, { ferramenta: 'aprovacao.decidir', texto: `${usuario.nome} comentou a decisão “${c.resumo_humano || cartao}”: ${comentario}` })
     } catch {
@@ -83,7 +88,7 @@ export function useEfeitosCartao() {
   function executar(cartao: string, decisao: string, comentario?: string) {
     // S07: cartões do Financeiro (s07-* e o lote fik1) conferem a alçada e executam pelas entidades.
     if (decidirCartaoFin(cartao, decisao, { loja, usuario, permissoes })) return
-    loja.decidir(cartao, decisao)
+    if (!loja.decidir(cartao, decisao)) return
     if (efeitosS03(cartao, decisao)) return // S03
     // S02: cartões dos integrantes do Painel A executam a ação guardada no cartão e aprendem com a decisão.
     if (cartao.startsWith('s02-')) return efeitoCartaoS02(cartao, decisao, { loja, quem: usuario.nome, usuarioId: usuario.id, comentario })
@@ -133,8 +138,9 @@ export function useEfeitosCartao() {
       }
       case 'dk1':
       case 'dk0': {
-        loja.decidir('dk1', decisao)
-        loja.decidir('dk0', decisao)
+        // O aviso e o cartão fazem a mesma pergunta: responder um responde o outro. São duas decisões, e o que vem depois é só da que a pessoa tomou.
+        const outro = cartao === 'dk1' ? 'dk0' : 'dk1'
+        if (!repos.cartoes.obter(outro)?.decidido_em) comDecisao(null, () => loja.decidir(outro, decisao))
         loja.atualizarTarefa('t10', { status: 'em_andamento', cartaoPendente: false })
         const dp = integranteDoSetor('dp')
         loja.mensagemTime(dp, {

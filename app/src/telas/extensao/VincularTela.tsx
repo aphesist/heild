@@ -3,6 +3,7 @@ import { revogacoesPendentes, revogarExtensao } from '@/ambiente/saida'
 import { Marca } from '@/components/compostos/marca'
 import { Button } from '@/components/ui/button'
 import { banco } from '@/nucleo/banco'
+import { daSessao } from '@/nucleo/continuar'
 import type { AdaptadorApi } from '@/nucleo/banco/api'
 import { useTabela } from '@/nucleo/react'
 import type { UsuarioCfg } from '@/dados/configuracoes'
@@ -20,14 +21,16 @@ interface Navegador {
 }
 
 const entregar = (id: string, codigo: string) =>
-  new Promise<void>((resolve, reject) => {
-    const runtime = (window as unknown as { chrome?: Navegador }).chrome?.runtime
-    if (!runtime) return reject(new Error('Não encontrei a extensão neste navegador. Instale-a no Chrome ou no Edge e comece pelo botão "Vincular" dela.'))
-    runtime.sendMessage(id, { tipo: 'heild:vincular', codigo }, (r) => {
-      if (r?.ok) resolve()
-      else reject(new Error(r?.erro ?? 'A extensão não respondeu. Comece pelo botão "Vincular" dela.'))
-    })
-  })
+  daSessao(
+    new Promise<void>((resolve, reject) => {
+      const runtime = (window as unknown as { chrome?: Navegador }).chrome?.runtime
+      if (!runtime) return reject(new Error('Não encontrei a extensão neste navegador. Instale-a no Chrome ou no Edge e comece pelo botão "Vincular" dela.'))
+      runtime.sendMessage(id, { tipo: 'heild:vincular', codigo }, (r) => {
+        if (r?.ok) resolve()
+        else reject(new Error(r?.erro ?? 'A extensão não respondeu. Comece pelo botão "Vincular" dela.'))
+      })
+    }),
+  )
 
 /** `#/extensao/vincular` (EXTENSAO.md, 3.2): a lista, o que é lido, a ciência e o código de 60 s. */
 export function VincularExtensao({ hash, usuario, onTrocar }: { hash: string; usuario: UsuarioCfg; onTrocar: () => void }) {
@@ -66,7 +69,7 @@ export function VincularExtensao({ hash, usuario, onTrocar }: { hash: string; us
       // Um "Sair" que ficou por revogar sai antes: depois, derrubaria o vínculo novo.
       if (revogacoesPendentes().includes(usuario.id) && !(await revogarExtensao(api, usuario.id))) throw new Error('Há um desligamento anterior da extensão que não saiu. Tente de novo com conexão.')
       const navegador = /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome'
-      const r = await api.chamarFerramenta!<{ codigo: string }>('extensao.vincular', { termo_versao: VERSAO_TERMO, navegador }, { escreve: true, usuarioId: usuario.id })
+      const r = await api.chamarFerramenta!<{ codigo: string }>('extensao.vincular', { termo_versao: VERSAO_TERMO, navegador }, { escreve: true, usuarioId: usuario.id, oque: 'o vínculo da extensão', naDuvida: 'Se a extensão não mostrar a sua conta, vincule de novo.' })
       if (!r.dados) throw new Error(r.mensagem ?? 'Não consegui gerar o código de vínculo.')
       await entregar(id, r.dados.codigo)
       setEstado('vinculada')

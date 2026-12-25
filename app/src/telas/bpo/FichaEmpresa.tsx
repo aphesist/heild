@@ -22,6 +22,7 @@ import { textoCaptura, usePedirBpo } from './integrantes'
 import { explicarAudit, usePedirS08a } from './integrantes-s08a'
 import { extrasS08a, gravarS08a, maisDias, slaPadrao, type SlaTermos } from './perfil-s08a'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar, esperar } from '@/nucleo/continuar'
 
 /** Passos da implantação (10, 3.3); a lista mora em `ImplantacaoBpo.tsx` (S08a). */
 export const passosOnboarding = passosImplantacao
@@ -55,7 +56,7 @@ export function useAcoesErp(e: EmpresaVista | undefined) {
     try {
       // Conector do provedor fora do ar (Configurações › Conectores, C9): a leitura falha e a tela mostra o erro.
       if (e.erp.saude && ['fora_do_ar', 'timeout', 'erro_credencial'].includes(e.erp.saude.estado)) {
-        await new Promise((r) => setTimeout(r, 700))
+        await esperar(700)
         throw new ErroServico(e.erp.provedor, e.erp.saude.estado, e.erp.saude.frase)
       }
       const r = e.erp.modo === 'E2' ? null : await servicos.erp.sincronizar(e.erp.provedor, e.nome)
@@ -169,7 +170,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
   const corpo = useRef<HTMLDivElement>(null)
   const irPara = (id: string) => corpo.current?.querySelector(`[data-secao="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   useEffect(() => {
-    if (secao) setTimeout(() => irPara(secao), 250)
+    if (secao) adiar(() => irPara(secao), 250)
   }, [secao])
   if (!perfilBruto) return null
   const perfil = perfilBruto
@@ -191,7 +192,7 @@ export function FichaEmpresa({ clienteId, onFechar, onIr, secao }: { clienteId: 
     const motivo = await confirmar({ titulo: `Encerrar o BPO de ${nome}?`, descricao: 'Abre o offboarding (10, 3.14): concluir o mês, pacote de saída, revogar conexões, apagar o espelho e encerrar o serviço. Nada se apaga sem esses passos; a contabilidade, se houver, continua. Dá para desistir até concluir.', acao: 'Abrir o encerramento', perigo: true, exigirMotivo: true, rotuloMotivo: 'Motivo (vai para o evento)' })
     if (typeof motivo !== 'string') return
     executar(() => gravarS08a(perfil.id, (s) => ({ ...s, saida: { ...s.saida, aviso_ate: maisDias(hojeBpo, 30) } }), { situacao: 'encerrando', encerramento: { motivo, pedido_em: agora(), passos: {} } }, { ferramenta: 'bpo.encerrar', texto: `Abriu o encerramento do BPO de ${nome}: ${motivo}` }), { sucesso: 'Encerramento aberto: siga os cinco passos' })
-    setTimeout(() => irPara('ciclo'), 250)
+    adiar(() => irPara('ciclo'), 250)
   }
   const concluirSaida = () =>
     executar(() => {

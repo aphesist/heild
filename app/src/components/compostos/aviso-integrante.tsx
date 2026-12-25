@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CheckCircleIcon, QuestionIcon, InfoIcon } from '@phosphor-icons/react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Orb } from '@/components/ui/orb'
@@ -8,11 +8,11 @@ import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja } from '@/ambiente/loja'
 import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
-import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
+import { BotoesDecisao, ResultadoDecisao, seNaoValeu, useConferindo, type Decisao } from './botoes-decisao'
 
 interface Props {
   aviso: Aviso
-  onDecidir?: (d: Decisao) => void
+  onDecidir?: (d: Decisao) => unknown
   onAbrirChat?: () => void
   /** Dentro do chat do integrante: sem cabeçalho nem "abrir chat" (a mensagem já diz quem é). */
   embutido?: boolean
@@ -34,7 +34,15 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
   const loja = useLoja()
   const [local, setDecidido] = useState<Decisao | null>(null)
   const decidido = (idDecisao ? (loja.estado.decisoes[idDecisao] as Decisao | undefined) : undefined) ?? local
-  const pedeDecisao = !!aviso.decisao && !decidido
+  // A decisão que não valeu volta a ser pedida: o que este aviso lembrava dela não conta mais.
+  const noBanco = !!idDecisao && !!loja.estado.decisoes[idDecisao]
+  const estava = useRef(noBanco)
+  useEffect(() => {
+    if (estava.current && !noBanco) setDecidido(null)
+    estava.current = noBanco
+  }, [noBanco])
+  const conferindo = useConferindo(idDecisao)
+  const pedeDecisao = !!aviso.decisao && !decidido && !conferindo
 
   return (
     <article data-cartao-pendente={pedeDecisao || undefined} className={cn('bg-card flex flex-col gap-3 rounded-xl border p-4', aviso.urgente && pedeDecisao && 'border-warning', className)}>
@@ -64,8 +72,8 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
 
       <footer className="flex flex-wrap items-center justify-between gap-2">
         {aviso.decisao ? (
-          decidido ? (
-            <ResultadoDecisao decisao={decidido} />
+          decidido || conferindo ? (
+            <ResultadoDecisao decisao={decidido ?? undefined} cartao={idDecisao} />
           ) : (
             <BotoesDecisao
               lote={aviso.decisao.lote}
@@ -73,7 +81,7 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
               onCorrigir={onCorrigir ?? (idDecisao ? () => abrirAprovacoes({ cartao: idDecisao }) : undefined)}
               onDecidir={(d) => {
                 setDecidido(d)
-                onDecidir?.(d)
+                seNaoValeu(onDecidir?.(d), () => setDecidido(null))
               }}
             />
           )

@@ -1,6 +1,7 @@
 import type { Fotografia, Id, NomeTabela, Registro, Tabelas } from '../modelo/entidades'
+import { encerrarContinuacoes, type OndeRefazer } from '../continuar'
 import { ErroAdaptador, type Adaptador, type Alteracao } from './adaptador'
-import { fotografiaVazia } from './navegador'
+import { FOTO_POR_LER, fotografiaVazia } from './navegador'
 
 /**
  * O banco do escritório ativo, em memória, com gravação no adaptador.
@@ -27,7 +28,17 @@ export interface Transacao {
  * `fica`: algo que a pessoa fez não entrou, e o aviso espera ela fechar. `mostrado`: quem mostra chama quando a
  * pessoa teve tempo de ler (`LEITURA_MS` à vista, ou fechou). Até lá, o adaptador guarda o aviso.
  */
-type OuvinteErro = (mensagem: string, fica: boolean, mostrado?: () => void) => void
+type OuvinteErro = (mensagem: string, fica: boolean, mostrado?: () => void, mais?: MaisDoAviso) => void
+/**
+ * `destino`: onde a pessoa resolve. `certo`: não é erro, é a resposta que faltava. `duvidas`: as decisões que este aviso
+ * diz que ninguém sabe se valeram. `resolve`: as que já se sabe, e o aviso da dúvida delas, se ainda está à vista, sai.
+ */
+export interface MaisDoAviso {
+  destino?: OndeRefazer
+  certo?: boolean
+  duvidas?: string[]
+  resolve?: string[]
+}
 export const LEITURA_MS = 2000
 type Ouvinte = (tabelas: ReadonlySet<NomeTabela>) => void
 
@@ -47,7 +58,7 @@ export class Banco {
   private indices = new Map<NomeTabela, Map<Id, Registro>>()
   private ouvintes = new Set<Ouvinte>()
   private ouvintesErro = new Set<OuvinteErro>()
-  private semOuvinte: { mensagem: string; fica: boolean; mostrado?: () => void }[] = []
+  private semOuvinte: { mensagem: string; fica: boolean; mostrado?: () => void; mais?: MaisDoAviso }[] = []
   private pendentes = new Map<NomeTabela, { gravar: Map<Id, Registro>; remover: Set<Id> }>()
   private relogio: ReturnType<typeof setTimeout> | null = null
   /** Muda a cada escrita: serve de versão para `useSyncExternalStore`. */
@@ -57,6 +68,19 @@ export class Banco {
    * transforma a escrita que não veio de um repositório num comando para a API).
    */
   aoTransacao: ((marcas: MarcaEscrita[]) => void) | null = null
+
+  /**
+   * Uma pessoa vai decidir este cartão. Devolve por que ela ainda não pode (o que a tela mostra dele pode não ser o que
+   * o servidor tem), ou nada. O adaptador `api` responde; a demonstração e o servidor não têm o que esperar.
+   */
+  antesDeDecidir: ((cartao: Id) => string | null) | null = null
+
+  /**
+   * A pessoa mudou, e a leitura da nova ainda não chegou: a memória já não tem nada da anterior, e a tela espera.
+   * `sem_resposta`: o servidor não respondeu, e o adaptador segue tentando. `nao_abriu`: respondeu, mas sem o escritório.
+   */
+  trocando: false | 'lendo' | 'sem_resposta' | 'nao_abriu' = false
+  private aoTrocar = new Set<() => void>()
 
   constructor(adaptador: Adaptador) {
     this.adaptador = adaptador
@@ -77,7 +101,14 @@ export class Banco {
   }
 
   private async abrirDeVerdade(escritorioId: Id, semente: () => Fotografia): Promise<void> {
-    await this.descarregar()
+    // Trocando de escritório: o que falta vai antes, com prazo. O que não foi fica guardado para quando ele abrir de novo.
+    const trocando = this.escritorioId !== null && this.escritorioId !== escritorioId && this.adaptador.escoar
+    if (trocando) {
+      void this.descarregar()
+      await this.adaptador.escoar!()
+    } else await this.descarregar()
+    // O que era do outro escritório sai já, e não só quando este chegar.
+    if (this.escritorioId !== null && this.escritorioId !== escritorioId) this.trocarSessao(fotografiaVazia())
     this.escritorioId = escritorioId
     this.mudarEstado('carregando')
     try {
@@ -87,6 +118,7 @@ export class Banco {
         foto = (await this.adaptador.substituir(escritorioId, foto)) ?? foto
       }
       this.trocarFoto(foto)
+      if (foto === FOTO_POR_LER) this.trocando = 'sem_resposta'
       this.mudarEstado('pronto')
     } catch (e) {
       this.erro = e instanceof Error ? e.message : String(e)
@@ -153,11 +185,12 @@ export class Banco {
     }
     const resultado = fazer(tx)
     if (novas.size) {
-      // Fora do estado pronto (abrindo, trocando de escritório, restaurando), a escrita é da tela que
+      // Fora do estado pronto (abrindo, trocando de escritório ou de pessoa, restaurando), a escrita é da tela que
       // está saindo: muda a memória que vai ser trocada, mas não vai para o adaptador (iria para o
       // escritório errado, ou para um que acabou de ser apagado).
-      if (this.estado === 'pronto') for (const [t, linha, id] of marcas) this.marcar(t, linha, id)
-      if (this.estado === 'pronto' && this.aoTransacao) this.aoTransacao(marcas.map(([tabela, linha, removido]) => ({ tabela, linha, removido })))
+      const grava = this.estado === 'pronto' && !this.trocando
+      if (grava) for (const [t, linha, id] of marcas) this.marcar(t, linha, id)
+      if (grava && this.aoTransacao) this.aoTransacao(marcas.map(([tabela, linha, removido]) => ({ tabela, linha, removido })))
       for (const [t, linhas] of novas) {
         ;(this.foto as Record<string, Registro[]>)[t] = linhas
         this.indices.delete(t)
@@ -165,7 +198,7 @@ export class Banco {
       this.foto = { ...this.foto }
       this.versao++
       this.avisar(new Set(novas.keys()))
-      if (this.estado === 'pronto') this.agendarGravacao()
+      if (grava) this.agendarGravacao()
     }
     return resultado
   }
@@ -201,6 +234,35 @@ export class Banco {
     this.trocarFoto(foto)
   }
 
+  /** Outra pessoa (ou outro escritório): fica só `base` até a leitura chegar. O que se guardava fora do banco também sai. */
+  trocarSessao(base: Fotografia): void {
+    this.foto = { ...fotografiaVazia(), ...base }
+    this.indices.clear()
+    this.trocando = 'lendo'
+    // O aviso que esperava uma tela era de quem saiu.
+    this.semOuvinte = []
+    encerrarContinuacoes()
+    this.aoTrocar.forEach((f) => f())
+    this.versao++
+    this.avisar(new Set())
+  }
+  semResposta(como: 'sem_resposta' | 'nao_abriu'): void {
+    if (!this.trocando || this.trocando === como) return
+    this.trocando = como
+    this.versao++
+    this.avisar(new Set())
+  }
+  /** Quem guarda resposta do servidor fora do banco esquece aqui o que era da pessoa anterior. */
+  aoTrocarSessao(esquecer: () => void): () => void {
+    this.aoTrocar.add(esquecer)
+    return () => this.aoTrocar.delete(esquecer)
+  }
+
+  /** O escritório como está agora. As listas não mudam no lugar: guardar isto não custa uma cópia. */
+  retrato(): Fotografia {
+    return { ...this.foto }
+  }
+
   /** Cópia do escritório inteiro (exportar, depurar). */
   exportar(): Fotografia {
     return structuredClone(this.foto)
@@ -215,7 +277,7 @@ export class Banco {
   aoErro(ouvinte: OuvinteErro): () => void {
     this.ouvintesErro.add(ouvinte)
     // O que aconteceu enquanto o escritório abria, antes de haver tela.
-    for (const x of this.semOuvinte.splice(0)) ouvinte(x.mensagem, x.fica, x.mostrado)
+    for (const x of this.semOuvinte.splice(0)) ouvinte(x.mensagem, x.fica, x.mostrado, x.mais)
     this.aoTerOuvinte?.()
     return () => this.ouvintesErro.delete(ouvinte)
   }
@@ -228,9 +290,9 @@ export class Banco {
   aoTerOuvinte: (() => void) | null = null
 
   /** Diz à pessoa o que não deu certo fora de uma gravação dela (a fila que saiu ao abrir, por exemplo). */
-  avisarErro(mensagem: string, fica = false, mostrado?: () => void): void {
-    if (this.ouvintesErro.size) this.ouvintesErro.forEach((o) => o(mensagem, fica, mostrado))
-    else if (!this.semOuvinte.some((x) => x.mensagem === mensagem)) this.semOuvinte.push({ mensagem, fica, mostrado })
+  avisarErro(mensagem: string, fica = false, mostrado?: () => void, mais?: MaisDoAviso): void {
+    if (this.ouvintesErro.size) this.ouvintesErro.forEach((o) => o(mensagem, fica, mostrado, mais))
+    else if (!this.semOuvinte.some((x) => x.mensagem === mensagem)) this.semOuvinte.push({ mensagem, fica, mostrado, mais })
   }
 
   /** Grava agora o que está pendente (ao sair da página, ao trocar de escritório). */
@@ -247,7 +309,7 @@ export class Banco {
       console.error('[heild] falha ao gravar:', mensagem)
       const aviso = e instanceof ErroAdaptador ? (e.paraPessoa ?? mensagem) : mensagem
       if (e instanceof ErroAdaptador && e.guardado && !this.temOuvinte) return
-      this.avisarErro(aviso, e instanceof ErroAdaptador && e.fica, e instanceof ErroAdaptador ? e.mostrado : undefined)
+      this.avisarErro(aviso, e instanceof ErroAdaptador && e.fica, e instanceof ErroAdaptador ? e.mostrado : undefined, e instanceof ErroAdaptador ? e.mais : undefined)
     }
   }
 
@@ -272,6 +334,7 @@ export class Banco {
   private trocarFoto(foto: Fotografia) {
     // Tabela nova (versão mais nova do código) entra vazia em fotografia antiga.
     this.foto = { ...fotografiaVazia(), ...foto }
+    this.trocando = false
     this.indices.clear()
     this.versao++
     this.avisar(new Set(Object.keys(this.foto) as NomeTabela[]))

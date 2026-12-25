@@ -1,4 +1,5 @@
 import type { Fotografia, Id, NomeTabela, Registro } from '../modelo/entidades'
+import type { MaisDoAviso } from './banco'
 
 /**
  * Onde os dados moram. O Banco (banco.ts) guarda o escritório ativo em
@@ -37,6 +38,8 @@ export interface Adaptador {
    * O adaptador `api` semeia no servidor e devolve a fotografia do servidor, que vale no lugar da local.
    */
   substituir(escritorioId: Id, foto: Fotografia): Promise<void | Fotografia>
+  /** Antes de encerrar a sessão ou trocar de escritório: manda o que falta e volta quando acabou, deu errado ou passou do prazo. */
+  escoar?(): Promise<void>
   /** Apaga os dados guardados do escritório (o próximo carregar devolve `null`). */
   esquecer(escritorioId: Id): Promise<void>
 }
@@ -51,11 +54,13 @@ export class ErroAdaptador extends Error {
   readonly guardado: boolean
   /** Quem mostrou o aviso avisa por aqui, e só então ele deixa de estar guardado. */
   readonly mostrado?: () => void
-  constructor(adaptador: NomeAdaptador, mensagem: string, paraPessoa?: string, { fica = false, guardado = false, mostrado }: { fica?: boolean; guardado?: boolean; mostrado?: () => void } = {}) {
+  readonly mais?: MaisDoAviso
+  constructor(adaptador: NomeAdaptador, mensagem: string, paraPessoa?: string, { fica = false, guardado = false, mostrado, mais }: { fica?: boolean; guardado?: boolean; mostrado?: () => void; mais?: MaisDoAviso } = {}) {
     super(mensagem)
     this.fica = fica
     this.guardado = guardado
     this.mostrado = mostrado
+    this.mais = mais
     this.adaptador = adaptador
     this.paraPessoa = paraPessoa
   }

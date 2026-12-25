@@ -15,6 +15,7 @@ import { EstadoErro, SeloDemonstracao } from '@/components/kit'
 import { P } from '@/dados/arquivos'
 import { servicos } from '@/servicos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const campo = 'bg-raised shadow-contorno h-10 rounded-md px-3 text-sm outline-none'
@@ -375,7 +376,7 @@ function Consultor({ ctx }: { ctx: Ctx }) {
     if (!escrevendo) return
     const alvo = dados.msgs.find((m) => m.id === escrevendo.id)
     if (!alvo || escrevendo.ate >= alvo.texto.length) return setEscrevendo(null)
-    const t = setTimeout(() => setEscrevendo((e) => (e ? { ...e, ate: e.ate + 6 } : e)), 18)
+    const t = adiar(() => setEscrevendo((e) => (e ? { ...e, ate: e.ate + 6 } : e)), 18)
     return () => clearTimeout(t)
   }, [escrevendo, dados.msgs])
   const enviar = (p: string) => {
@@ -385,7 +386,7 @@ function Consultor({ ctx }: { ctx: Ctx }) {
     setTexto('')
     setPensando(true)
     loja.registrar(`${ctx.contato.nome} (cliente, app)`, `Perguntou ao Consultor: “${p}” (${ctx.clienteNome})`)
-    setTimeout(() => {
+    adiar(() => {
       const r = responderConsultor(p, ctx, estado)
       let resposta: MsgConsultor
       if (r.opiniao) {

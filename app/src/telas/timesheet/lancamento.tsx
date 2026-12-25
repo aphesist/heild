@@ -14,6 +14,7 @@ import { Caixa } from './comum'
 import { useTimesheet, type Ts } from './dados'
 import { Pergunta } from './graficos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { repetir } from '@/nucleo/continuar'
 
 /** Evento para abrir o lançamento de qualquer tela, com o contexto da origem: `{ cliente_id?, tarefa_id?, dia? }`. */
 export const EVENTO_LANCAR = 'heild:ts-lancar'
@@ -232,7 +233,7 @@ export function Cronometro({ clienteId }: { clienteId?: string | null }) {
   const correndo = rodando?.id
   useEffect(() => {
     if (!correndo) return
-    const t = window.setInterval(() => setAgora(Date.now()), 1000)
+    const t = repetir(() => setAgora(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [correndo])
   const tp = ts.cfg.tempos_padrao.find((t) => `tp:${t.id}` === escolha)

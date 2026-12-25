@@ -6,6 +6,7 @@ import { Campo, CampoEscolha, CampoTexto, GavetaFormulario, Interruptor } from '
 import { rotuloSetor, type CanalSetor } from '@/dados/crm'
 import { cn } from '@/lib/utils'
 import type { SetorIntegrante } from '@/theme/tipos'
+import { adiar } from '@/nucleo/continuar'
 
 const passos = ['Setor', 'Conectar com a Meta', 'Coexistência', 'Como aparece', 'Pronto'] as const
 
@@ -25,7 +26,7 @@ export function ConectarNumero({ setorInicial, setoresLivres, onFechar, onConect
 
   const abrirMeta = () => {
     setConectando(true)
-    setTimeout(() => {
+    adiar(() => {
       setNumero('+55 11 93000-0004')
       setConectando(false)
     }, 1600)

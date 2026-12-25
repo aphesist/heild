@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import type { TomEstado } from '@/dados/conectores'
 import { cn } from '@/lib/utils'
+import { adiar } from '@/nucleo/continuar'
 
 /** Peças pequenas das telas da S09 (Configurações, Arquivos, implantação, Raio-X). */
 
@@ -31,7 +32,7 @@ export function tempoRelativo(iso: string | null | undefined) {
 export function useCarregandoInicial(ms = 350) {
   const [carregando, setCarregando] = useState(true)
   useEffect(() => {
-    const t = setTimeout(() => setCarregando(false), ms)
+    const t = adiar(() => setCarregando(false), ms)
     return () => clearTimeout(t)
   }, [ms])
   return carregando

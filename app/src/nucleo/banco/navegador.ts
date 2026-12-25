@@ -6,6 +6,9 @@ export function fotografiaVazia(): Fotografia {
   return Object.fromEntries(nomesTabelas.map((t) => [t, []])) as unknown as Fotografia
 }
 
+/** O adaptador abriu sem conseguir ler (a tela de entrada, sem servidor): a leitura ainda vem. */
+export const FOTO_POR_LER: Fotografia = fotografiaVazia()
+
 const prefixo = 'heild:banco'
 const chave = (escritorioId: Id, tabela: NomeTabela | '_semeado') => `${prefixo}:${escritorioId}:${tabela}`
 

@@ -14,6 +14,7 @@ import { registrar, repos } from '@/nucleo/repositorios'
 import { useTema } from '@/theme/ThemeProvider'
 import { categoriasAtendimento, useCfgAtendimento } from './config'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { adiar } from '@/nucleo/continuar'
 
 type Atualizar = (f: (c: ConversaCrm) => ConversaCrm) => void
 type MsgItem = Extract<ItemConversa, { tipo: 'mensagem' }>
@@ -67,7 +68,7 @@ export function DialogoAgendar({ c, aberto, onFechar, onAtualizar }: { c: Conver
     onFechar()
     loja.toast('O integrante mandou os três horários ao cliente; a confirmação vem por botão.')
     // O cliente toca no primeiro horário (demonstração).
-    window.setTimeout(() => {
+    adiar(() => {
       onAtualizar((x) => ({
         ...x,
         itens: [...x.itens.map((i) => (i.tipo === 'mensagem' && i.id === id ? { ...i, entrega: 'lida' as const, botoes: i.botoes?.map((b, k) => ({ ...b, escolhido: k === 0 })) } : i)), marco(`reunião confirmada: ${horarios[0]} com ${quem} · tarefa criada`)],
@@ -285,7 +286,7 @@ export function exportarConversa(c: ConversaCrm, quem: string) {
   a.href = url
   a.download = `conversa-${c.id}-${new Date().toISOString().slice(0, 10)}.txt`
   a.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  adiar(() => URL.revokeObjectURL(url), 1000)
   registrar(`${quem} exportou a conversa com ${c.pessoa.nome} (${c.cliente ?? 'lead'})`, 'conversa.exportar')
 }
 
@@ -322,7 +323,7 @@ export function SimulacaoAtendimento({ aberto, onFechar }: { aberto: boolean; on
     setFalas((x) => [...x, { de: 'cliente', texto: v }])
     setTexto('')
     setPensando(true)
-    window.setTimeout(() => {
+    adiar(() => {
       setFalas((x) => [...x, respostaSimulada(v, cfg.categorias)])
       setPensando(false)
     }, 1200)

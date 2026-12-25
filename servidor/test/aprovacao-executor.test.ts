@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
+import { api, banco, chave, entrar, ferramenta, operacao } from './ajuda.ts'
 
 /**
  * Decisão (a) do Enzo, 15/11/2026: aprovar um cartão do executor EXECUTA a ação guardada
@@ -249,6 +249,28 @@ describe('cartão que não existe ou já foi decidido (BE-E6, PR #67)', () => {
     const n = await operacao(app, adm, { tipo: 'operacao', operacao: 'cartoes.decidir', argumentos: ['ca-nao-existe', 'aprovado', {}] })
     expect([n.status, n.corpo.codigo]).toEqual([422, 'NAO_ENCONTRADO'])
     expect(await retrato()).toEqual(antes)
+  })
+})
+
+describe('a resposta da decisão se perdeu', () => {
+  const gravou = async (k: string) => (await app.inject({ method: 'POST', url: '/v1/pedidos/encerrar', headers: { authorization: `Bearer ${adm}`, 'content-type': 'application/json' }, payload: JSON.stringify({ chave: k }) })).json().dados.gravado
+
+  it('a chave que decidiu diz que gravou; a de outra aba da mesma pessoa, com a mesma decisão, não', async () => {
+    const id = await pedir('A decisão que perde a resposta (recusada).')
+    const [k1, k2] = [chave('decidiu'), chave('outra-aba')]
+    const a = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: id, decisao: 'recusado' }, { chave: k1 })
+    const b = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: id, decisao: 'recusado' }, { chave: k2 })
+    expect([a.status, b.status, b.cabecalhos['idempotent-replayed']]).toEqual([200, 200, 'true'])
+    expect([await gravou(k1), await gravou(k2)]).toEqual([true, false])
+  })
+
+  it('a chave encerrada não decide mais: o cartão continua à espera', async () => {
+    const id = await pedir('A decisão que perde a resposta (encerrada).')
+    const k = chave('encerrada')
+    expect(await gravou(k)).toBe(false)
+    const r = await ferramenta(app, adm, 'aprovacao.decidir', { cartao_id: id, decisao: 'aprovado' }, { chave: k })
+    expect([r.status, r.corpo.codigo]).toEqual([409, 'CHAVE_REUSADA'])
+    expect((await banco()`select status from cartao_aprovacao where escritorio_id = 'esc-andrade' and id = ${id}`)[0].status).toBe('pendente')
   })
 })
 

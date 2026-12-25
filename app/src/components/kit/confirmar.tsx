@@ -1,8 +1,9 @@
 import { WarningIcon } from '@phosphor-icons/react'
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { aoEncerrarContinuacoes, daSessao } from '@/nucleo/continuar'
 
 /**
  * Diálogo de confirmação. "Nada se apaga sozinho": toda ação que exclui,
@@ -35,12 +36,16 @@ export function ConfirmarProvider({ children }: { children: ReactNode }) {
   const resolver = useRef<(r: Resposta) => void>(() => {})
   const confirmar = useCallback(
     (p: PedidoConfirmacao) =>
-      new Promise<Resposta>((r) => {
-        resolver.current = r
-        setPedido(p)
-      }),
+      daSessao(
+        new Promise<Resposta>((r) => {
+          resolver.current = r
+          setPedido(p)
+        }),
+      ),
     [],
   )
+  // A pergunta é de quem estava na tela: quem entra depois não a encontra aberta, e ela não fica respondida.
+  useEffect(() => aoEncerrarContinuacoes(() => setPedido(null)), [])
   const fechar = (r: Resposta) => {
     resolver.current(r)
     setPedido(null)

@@ -2,6 +2,7 @@ import type { useLoja } from '@/ambiente/loja'
 import { fluxos, type PedidoAssistente } from '@/dados/simulacao'
 import type { Anexo, Cartao, Mensagem } from '@/dados/tipos'
 import { duracaoEscrita } from '@/lib/escrita'
+import { adiar } from '@/nucleo/continuar'
 
 type Enviar = (texto: string, anexos: Anexo[], resposta?: { texto: string; cartoes?: Cartao[] }) => void
 
@@ -20,7 +21,7 @@ export function pedirAoTime(pedido: PedidoAssistente, conversaId: string, enviar
     em: Date.now() + 2200 + duracaoEscrita(pedido.resposta) + 300,
   }))
   enviar(pedido.texto, [], { texto: pedido.resposta, cartoes })
-  window.setTimeout(() => pedido.fluxos.forEach((id) => loja.iniciarTrabalho(fluxos[id], { origem: conversaId, final: pedido.final })), 2200 + duracaoEscrita(pedido.resposta) + 2100)
+  adiar(() => pedido.fluxos.forEach((id) => loja.iniciarTrabalho(fluxos[id], { origem: conversaId, final: pedido.final })), 2200 + duracaoEscrita(pedido.resposta) + 2100)
 }
 
 /** As mensagens da conversa do Assistente com o que o time escreveu nela, em ordem. */

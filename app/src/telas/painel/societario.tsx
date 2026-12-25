@@ -53,6 +53,7 @@ import {
 import { GavetaAbrirProcesso, GavetaCadastrarCnpj, GavetaCorrigir, GavetaFundir, GavetaMudarEstado, GavetaPedirAcesso, GavetaProcesso, GavetaRegistrarA3, GavetaVersionar, rotuloRegime, useAbrirComunicacao, useGatilhoCertificados } from './societario/gavetas'
 import { Dias, IconeSituacao, Linha, Numero, Tabela } from './Tabela'
 import type { CtxAba, WidgetsAba } from './tipos'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * Clientes e Societário (03, 6.1; S02-T02): a base de tudo. Ficha com versões,
@@ -365,7 +366,7 @@ function Certificados({ t }: { t: TamanhoWidget }) {
       aoTerminar: () => {
         if (c) colCredenciais.atualizar(c.id, { situacao: 'pedido_ao_cliente' }, { texto: `Atendimento pediu o A1 de ${cliente.nome} pelo app` })
         // O cliente responde pelo app logo depois (demonstração): renovado, com trilha.
-        setTimeout(() => {
+        adiar(() => {
           const alvo = c ? colCredenciais.obter(c.id) : undefined
           const nova = `${Number(HOJE_DEMO.slice(0, 4)) + 1}${HOJE_DEMO.slice(4)}`
           if (alvo) colCredenciais.atualizar(alvo.id, { situacao: 'valido', validade: nova, trilha: [{ quando: new Date().toISOString(), quem: `${cliente.nome} (app)`, uso: 'enviou o certificado novo ao cofre' }, ...alvo.trilha] }, { texto: `${cliente.nome} enviou o A1 pelo app; validade até ${ddmm(nova)}/${nova.slice(0, 4)}` })

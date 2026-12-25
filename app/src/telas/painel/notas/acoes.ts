@@ -3,6 +3,7 @@ import { integranteDoSetor } from '@/ambiente/fluxos'
 import type { useLoja } from '@/ambiente/loja'
 import { banco } from '@/nucleo/banco'
 import { agoraCurto, estadoNotas, mudarNotas, type EstadoNotas } from '@/dados/s02/notas'
+import { adiar } from '@/nucleo/continuar'
 
 type Loja = ReturnType<typeof useLoja>
 
@@ -107,7 +108,7 @@ registrarExecutor('notas.emitir_rascunho', (a, ctx) => {
   mudarNotas(id, (e) => ({ ...e, emissoes: e.emissoes.map((n) => (n.id === a.emissaoId ? { ...n, situacao: 'aguardando_cliente' } : n)) }), `Rascunho da nota para ${String(a.tomador)} enviado ao cliente para conferir (NFE-039), aprovado por ${ctx.quem}`)
   ctx.loja.toast('Rascunho enviado ao cliente. Quando ele disser "pode emitir", a emissão fica com você.', { modulo: 'crm', aba: 'conversas', conversa: cv }, 'Ver a conversa')
   // Demonstração: o cliente responde em instantes.
-  setTimeout(() => {
+  adiar(() => {
     ctx.loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'cliente', autor: contatoDocs(ctx.loja, id), canal: 'whatsapp', texto: 'Conferi, pode emitir.' })
     mudarNotas(id, (e) => ({ ...e, emissoes: e.emissoes.map((n) => (n.id === a.emissaoId ? { ...n, situacao: 'aprovada_cliente' } : n)) }), `Cliente respondeu "pode emitir" para a nota de ${String(a.tomador)} (prova guardada, GES-036)`)
     ctx.loja.mensagemTime(integranteDoSetor('notas'), { autor: { tipo: 'integrante', setor: 'notas' }, texto: `O cliente aprovou a nota para ${String(a.tomador)}. Guardei a mensagem como prova; a emissão está com você em Painel › Notas.` })

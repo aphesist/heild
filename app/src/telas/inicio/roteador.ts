@@ -311,7 +311,7 @@ export function useEnviarAoGeral(conversa: ReturnType<typeof useHistorico>) {
     const aoServidor = () => {
       const supostos = anexosDasSuposicoes(suposicoes)
       const clienteDoPedido = supostos.clienteId ?? cliente?.id
-      return conversa.enviarAoServidor(texto, anexos, () => {
+      return conversa.enviarAoServidor(texto, anexos, usuario.id, () => {
         const documentos = anexos.map((a) => guardarAnexo(loja, a, clienteDoPedido, usuario.nome))
         return pedirAoAssistente(texto, { ...supostos, clienteId: clienteDoPedido, documentoId: documentos[0]?.id })
       })

@@ -22,7 +22,7 @@ export interface Chamada {
   cabecalhos: Record<string, unknown>
 }
 
-export async function ferramenta(app: FastifyInstance, token: string, nome: string, entrada: Record<string, unknown>, o: { chave?: string | null; integrante?: string; tela?: { ids?: { p: string; id: string }[]; texto?: string } } = {}): Promise<Chamada> {
+export async function ferramenta(app: FastifyInstance, token: string, nome: string, entrada: Record<string, unknown>, o: { chave?: string | null; integrante?: string; tela?: { ids?: { p: string; id: string }[]; texto?: string; vistas?: Record<string, Record<string, number>> } } = {}): Promise<Chamada> {
   const headers: Record<string, string> = { authorization: `Bearer ${token}` }
   const k = o.chave === undefined ? chave(nome) : o.chave
   if (k) headers['idempotency-key'] = k
@@ -31,12 +31,12 @@ export async function ferramenta(app: FastifyInstance, token: string, nome: stri
   return { status: r.statusCode, corpo: r.json(), cabecalhos: r.headers }
 }
 
-export async function operacao(app: FastifyInstance, token: string, comando: Record<string, unknown>, o: { chave?: string | null; validar_apenas?: boolean; integrante?: string } = {}): Promise<Chamada> {
+export async function operacao(app: FastifyInstance, token: string, comando: Record<string, unknown>, o: { chave?: string | null; validar_apenas?: boolean; integrante?: string; vistas?: Record<string, Record<string, number>> } = {}): Promise<Chamada> {
   const headers: Record<string, string> = { authorization: `Bearer ${token}` }
   const k = o.chave === undefined ? chave('op') : o.chave
   if (k) headers['idempotency-key'] = k
   if (o.integrante) headers['x-heild-integrante'] = o.integrante
-  const r = await app.inject({ method: 'POST', url: '/v1/operacoes', payload: { comando, ...(o.validar_apenas ? { validar_apenas: true } : {}) }, headers })
+  const r = await app.inject({ method: 'POST', url: '/v1/operacoes', payload: { comando, ...(o.validar_apenas ? { validar_apenas: true } : {}), ...(o.vistas ? { vistas: o.vistas } : {}) }, headers })
   return { status: r.statusCode, corpo: r.json(), cabecalhos: r.headers }
 }
 

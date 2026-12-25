@@ -14,6 +14,7 @@ import { agoraTexto, hashDe, HOJE, itensPorCodigo, protocolo, type DefItem } fro
 import { useEstadoPendencias, useRecibos, type EstadoPendencia, type Recibo } from './estado'
 import { AreaTexto, Bloco, CamposForm, Faixa, Folha, Selo, TituloTela, useFormularioApp } from './pecas'
 import { consultarProcuracao } from './simulados'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * S10-T04 · Pendências (06, 4.1). Pendência é item de uma tarefa do escritório
@@ -56,7 +57,7 @@ export function useResponderPendencia(ctx: Ctx) {
       setEstados((e) => ({ ...e, [t.id]: { situacao: 'em_conferencia', em: agoraTexto(), recibo: prot } }))
       // Validação na hora (GES-405): o integrante do setor confere período, legibilidade e tipo.
       const errado = arquivos.find((a) => a.legivel === false || (def.competencia && a.competencia && a.competencia !== def.competencia))
-      setTimeout(() => {
+      adiar(() => {
         if (errado) {
           const motivo = errado.legivel === false ? `A foto "${errado.nome}" ficou ilegível; tire outra com mais luz.` : `O arquivo é de ${errado.competencia?.replace('/2026', '')}/2026; precisamos de ${def.competencia}.`
           setEstados((e) => ({ ...e, [t.id]: { situacao: 'devolvida', em: agoraTexto(), motivo, recibo: prot } }))

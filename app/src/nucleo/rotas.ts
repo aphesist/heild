@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Destino, IdModulo } from '@/ambiente/loja'
+import { banco } from './banco'
 
 /**
  * Rotas do wireframe: cada módulo, aba, cliente e item tem endereço próprio,
@@ -84,11 +85,14 @@ let base: Destino | null = null
 let sub: Pick<Destino, 'conversa' | 'fatura' | 'pasta' | 'conversaInterna' | 'contrato'> = {}
 let item: Pick<Destino, 'tarefa' | 'ficha' | 'trilha'> = {}
 let painel: Pick<Destino, 'aprovacoes'> = {}
+/** O último endereço que a tela escreveu (ou encontrou já certo): ao fechar, as gavetas saem de `composta`, e ele fica. */
+let escrito = ''
 const composta = (): Destino | null => (base ? { ...base, ...sub, ...item, ...painel } : null)
 
 function escrever() {
   if (!base || typeof window === 'undefined' || paginaDoHash() !== 'sistema') return
   const novo = destinoParaHash(composta()!)
+  escrito = novo
   if (novo === window.location.hash) return
   const anterior = hashParaDestino(window.location.hash)
   // Trocar de módulo ou de aba entra no histórico (o Voltar do navegador volta); o resto só atualiza o endereço.
@@ -105,12 +109,22 @@ function escrever() {
 export function destinoInicial(): Destino | null {
   if (typeof window === 'undefined') return null
   const h = window.location.hash
-  if (base && h === rotaAtual()) return null
+  if (base && h === escrito) return null
   return hashParaDestino(h)
 }
 
 /** O endereço que corresponde ao que está na tela agora. */
 export const rotaAtual = () => (base ? destinoParaHash(composta()!) : '')
+
+// O endereço que a tela escreveu diz o que a pessoa anterior tinha aberto. O que veio de fora (um link) fica.
+banco.aoTrocarSessao(() => {
+  if (!base) return
+  const daTela = window.location.hash === escrito
+  ;[sub, item, painel, base] = [{}, {}, {}, { modulo: 'inicio' }]
+  if (!daTela) return
+  escrito = rotaAtual()
+  window.history.replaceState(null, '', escrito)
+})
 
 /** A Plataforma informa onde a pessoa está. */
 export function definirRotaBase(d: Destino) {

@@ -149,6 +149,7 @@ export function definirEmpresaAtual(v: { pessoa: string; clienteId: string } | n
   empresaAtual = v
   ouvintes.forEach((f) => f())
 }
+banco.aoTrocarSessao(() => definirEmpresaAtual(null))
 export function useEmpresaAtual() {
   return useSyncExternalStore(
     (f) => {

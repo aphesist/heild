@@ -1,12 +1,15 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Carregando } from '@/components/kit/estados'
+import { Button } from '@/components/ui/button'
 import { usuariosCfg, type UsuarioCfg } from '@/dados/configuracoes'
 import { banco } from '@/nucleo/banco'
-import type { AdaptadorApi } from '@/nucleo/banco/api'
+import { PRAZO_DE_ESCOAR_MS, PRAZO_DOS_EFEITOS_MS, type AdaptadorApi } from '@/nucleo/banco/api'
 import type { Papel } from '@/nucleo/modelo/entidades'
 import { permissoesDoPerfil, rotuloSetorCurto, type Contexto, type Perfil, type Permissoes } from '@/nucleo/permissoes'
 import { perfilDeConta } from '@/nucleo/mapeadores'
 import { contextoAtual, definirContexto } from '@/nucleo/repositorios'
-import { useTabela } from '@/nucleo/react'
+import { EnviandoOQueFalta, useTabela } from '@/nucleo/react'
+import { avisarSaida, concluirSaida, contaGuardada, guardarConta, motivoAoAbrir, ouvirSaida, pedirSaida, saiuPorOutraAba } from '@/nucleo/sessao-guardada'
 import type { SetorIntegrante } from '@/theme/tipos'
 import { useContas } from './loja'
 import { revogacoesPendentes, revogarExtensao, type ApiDaSaida } from './saida'
@@ -64,9 +67,9 @@ interface Sessao {
 }
 
 const Ctx = createContext<Sessao | null>(null)
-const CHAVE = 'heild:sessao'
-/** De que escritório é a conta guardada: ao trocar, a primeira leitura do outro não tenta com ela (`api.ts`). */
-const CHAVE_ESCRITORIO = 'heild:sessao-escritorio'
+const lembrar = (id: string | null) => guardarConta(id, banco.escritorioId ?? '')
+const api = () => banco.adaptador as Partial<AdaptadorApi>
+const temServidor = () => api().nome === 'api'
 
 /**
  * `contextoExterno`: quem age quando a tela não é do escritório (o app do
@@ -75,45 +78,60 @@ const CHAVE_ESCRITORIO = 'heild:sessao-escritorio'
 export function SessaoProvider({ children, inicial = null, contextoExterno = null }: { children: ReactNode; inicial?: string | null; contextoExterno?: Contexto | null }) {
   // A conta fica guardada no navegador: recarregar a página continua na mesma pessoa.
   const [id, setId] = useState<string | null>(() => {
-    if (inicial) return inicial
-    try {
-      return window.sessionStorage.getItem(CHAVE)
-    } catch {
-      return null
-    }
+    // A saída por outra aba, com esta ainda abrindo ou em erro, não tinha quem a ouvisse.
+    concluirSaida()
+    return inicial ?? contaGuardada()?.conta ?? null
   })
   const [verComo, setVerComo] = useState<VerComo | null>(null)
-  /** A conta foi desativada com a tela aberta: a tela de entrada diz por que a pessoa saiu. */
-  const [perdeuConta, setPerdeuConta] = useState(false)
+  /** O servidor deixou de aceitar a conta: a tela de entrada diz por que a pessoa saiu. */
+  const [perdeuConta, setPerdeuConta] = useState<string | null>(() => (id ? null : motivoAoAbrir))
   const [falhouRevogar, setFalhouRevogar] = useState(false)
-  // Revogação que não saiu: tenta ao abrir, quando a conexão volta e de tempos em tempos.
+  /** Modo api: a sessão acaba depois de mandar o que falta. `para`: quem entra no lugar (`null`, ninguém). `porOutraAba`: a pessoa saiu em outra aba. */
+  const [encerrando, setEncerrando] = useState<{ para: string | null; porOutraAba?: boolean } | null>(null)
+  // Revogação que não saiu: só com a pessoa de volta há credencial para pedir. Tenta quando ela entra, quando a
+  // conexão volta e de tempos em tempos; na tela de entrada, fica o aviso.
   useEffect(() => {
     const tentar = async () => {
-      const pendentes = revogacoesPendentes()
-      if (!pendentes.length) return
+      if (!id) return setFalhouRevogar(revogacoesPendentes().length > 0)
+      const pendentes = revogacoesPendentes().filter((u) => u === id)
+      if (!pendentes.length) return setFalhouRevogar(false)
+      // não é da sessão: o aviso é do navegador, e não de quem está na tela
       const feitas = await Promise.all(pendentes.map((u) => revogarExtensao(banco.adaptador as ApiDaSaida, u)))
       setFalhouRevogar(feitas.includes(false))
     }
     void tentar()
+    // não é da sessão: desliga a extensão de quem já saiu
     const relogio = window.setInterval(() => void tentar(), 30_000)
     window.addEventListener('online', tentar)
     return () => {
       window.clearInterval(relogio)
       window.removeEventListener('online', tentar)
     }
-  }, [])
+  }, [id])
   useEffect(() => {
-    const api = banco.adaptador as Partial<AdaptadorApi>
-    return api.aoPerderConta?.(() => {
-      try {
-        window.sessionStorage.removeItem(CHAVE)
-      } catch {
-        /* sem armazenamento */
-      }
+    const caiu = (motivo: string) => {
+      lembrar(null)
       setVerComo(null)
       setId(null)
-      setPerdeuConta(true)
+      setPerdeuConta(motivo)
+    }
+    const parar = api().aoPerderConta?.((motivo = 'Sua conta não está mais ativa neste escritório. Fale com o Administrador.') => {
+      const eu = contaGuardada()
+      if (eu) avisarSaida(eu, motivo)
+      caiu(motivo)
     })
+    // "Sair" vale para todas as abas da conta neste navegador: cada uma manda o que falta dela e encerra. A que estava
+    // suspensa não recebe o aviso na hora: confere ao voltar.
+    const pararDeOuvir = ouvirSaida(() => {
+      if (!temServidor()) return
+      const saida = saiuPorOutraAba()
+      if (saida?.motivo) caiu(saida.motivo)
+      else if (saida) setEncerrando((e) => e ?? { para: null, porOutraAba: true })
+    })
+    return () => {
+      parar?.()
+      pararDeOuvir()
+    }
   }, [])
   const contas = useContas()
   const escritorio = useTabela('escritorio')[0]
@@ -123,15 +141,15 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
     const usuario = real && verComo ? { ...real, papel: verComo.papel, vinculos: verComo.vinculos, excecoes: [] } : real
     const extra = { carteira_ligada: escritorio?.carteira_ligada ?? false, modulos: assinatura?.modulos ?? [] }
     const perfil = usuario ? perfilDe(usuario, extra) : null
-    const lembrar = (v: string | null) => {
-      try {
-        if (v) {
-          window.sessionStorage.setItem(CHAVE, v)
-          window.sessionStorage.setItem(CHAVE_ESCRITORIO, banco.escritorioId ?? '')
-        } else window.sessionStorage.removeItem(CHAVE)
-      } catch {
-        /* sem armazenamento */
-      }
+    const passarPara = (novo: string | null) => {
+      setVerComo(null)
+      lembrar(novo)
+      setId(novo)
+    }
+    // Gravado antes de mandar o que falta: se a página recarregar no meio, a saída se completa ao abrir.
+    const encerrar = (para: string | null) => {
+      pedirSaida(para, banco.escritorioId ?? '')
+      setEncerrando({ para })
     }
     return {
       usuario,
@@ -139,22 +157,40 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
       permissoes: perfil ? permissoesDoPerfil(perfil) : null,
       contas,
       entrar: (novo) => {
-        setVerComo(null)
-        setPerdeuConta(false)
-        lembrar(novo)
-        setId(novo)
+        setPerdeuConta(null)
+        if (temServidor() && id && id !== novo) encerrar(novo)
+        else passarPara(novo)
       },
-      sair: () => {
-        setVerComo(null)
-        lembrar(null)
-        setId(null)
-        // O "Sair" também revoga a extensão da pessoa: depois, sem prender a saída.
-        if (id) void revogarExtensao(banco.adaptador as ApiDaSaida, id).then((ok) => setFalhouRevogar(!ok))
-      },
+      sair: () => (temServidor() && id ? encerrar(null) : passarPara(null)),
       verComo,
       definirVerComo: setVerComo,
     }
   }, [id, contas, escritorio, assinatura, verComo])
+  // A página já saiu da tela (e gravou o que grava ao fechar): o que falta vai agora, e só então a sessão acaba.
+  const encerrarJa = useRef<() => void>(() => {})
+  useEffect(() => {
+    if (!encerrando) return
+    let vivo = true
+    const api = banco.adaptador as AdaptadorApi
+    // O "Sair" também revoga a extensão da pessoa, no mesmo prazo: depois dele não há mais credencial para isso.
+    const revogar = encerrando.para === null && !encerrando.porOutraAba && id ? revogarExtensao(api, id, PRAZO_DE_ESCOAR_MS) : null
+    encerrarJa.current = () => {
+      if (!vivo) return
+      vivo = false
+      setVerComo(null)
+      lembrar(encerrando.para)
+      // A sessão acaba já, e não só quando a tela se redesenhar com a próxima pessoa.
+      definirContexto(null)
+      api.quemEstaNaTela()
+      setId(encerrando.para)
+      setEncerrando(null)
+    }
+    // não é da sessão: é quem a encerra
+    void Promise.all([api.escoar(PRAZO_DOS_EFEITOS_MS), revogar]).then(() => encerrarJa.current())
+    return () => {
+      vivo = false
+    }
+  }, [encerrando]) // eslint-disable-line react-hooks/exhaustive-deps
   // Os repositórios conferem a permissão de quem está na tela: vale já nesta renderização, para os filhos.
   const ctx = useMemo<Contexto | null>(() => contextoExterno ?? (valor.perfil ? { ator: { tipo: 'pessoa', perfil: valor.perfil }, origem: 'tela' } : null), [contextoExterno, valor.perfil])
   definirContexto(ctx)
@@ -162,24 +198,50 @@ export function SessaoProvider({ children, inicial = null, contextoExterno = nul
   // deixaria a tela agindo como sistema. A limpeza só tira o que é deste provedor, não o do que o substituiu.
   useLayoutEffect(() => {
     definirContexto(ctx)
+    // Antes de a tela aparecer: se a pessoa é outra, a memória da anterior sai agora.
+    ;(banco.adaptador as Partial<AdaptadorApi>).quemEstaNaTela?.()
     return () => {
       if (ctx && contextoAtual() === ctx) definirContexto(null)
     }
   }, [ctx])
   return (
     <Ctx.Provider value={valor}>
-      {children}
+      {encerrando ? <EnviandoOQueFalta outro={encerrando.para ? 'Trocando de conta' : 'Saindo'} agora={encerrando.para ? 'Trocar agora' : 'Sair agora'} onAgora={() => encerrarJa.current()} /> : children}
       {perdeuConta && !falhouRevogar && (
         <p role="alert" className="bg-card text-foreground border-destructive fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-lg border px-3 py-2.5 text-sm">
-          Sua conta não está mais ativa neste escritório. Fale com o Administrador.
+          {perdeuConta}
         </p>
       )}
       {falhouRevogar && (
         <p role="alert" data-revogacao-pendente className="bg-card text-foreground border-destructive fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-lg border px-3 py-2.5 text-sm">
-          Não consegui desligar a extensão de quem saiu: o navegador vinculado pode seguir registrando. Se este aviso voltar, peça ao Administrador.
+          Não consegui desligar a extensão de quem saiu: o navegador vinculado pode seguir registrando. Ela é desligada quando a pessoa entrar de novo aqui. Se for urgente, peça ao Administrador.
         </p>
       )}
     </Ctx.Provider>
+  )
+}
+
+/**
+ * Entre uma pessoa e outra (modo `api`), nada aparece até a leitura da que entrou: nem o da anterior, nem uma tela
+ * vazia. A página monta uma vez só, já com a leitura: se montasse antes, o link com que a pessoa abriu se perderia.
+ * `entrada`: sem ninguém dentro, a página é a tela de entrada, e ela aparece sempre: sair não depende do servidor.
+ */
+export function EsperaSessao({ children, entrada }: { children: ReactNode; entrada?: boolean }) {
+  const sessao = useContext(Ctx)
+  const trocando = useSyncExternalStore(
+    (f) => banco.assinar(f),
+    () => banco.trocando,
+  )
+  if (trocando ? entrada && !sessao?.usuario && api().naEntrada?.() : !api().outraNaTela?.()) return <>{children}</>
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center">
+      <Carregando rotulo={trocando === 'sem_resposta' ? 'O servidor não respondeu. Tentando de novo' : trocando === 'nao_abriu' ? 'O servidor respondeu, mas não abriu o escritório. Tentando de novo' : 'Abrindo o escritório'} />
+      {sessao?.usuario && (
+        <Button variant="outline" onClick={sessao.sair}>
+          Sair
+        </Button>
+      )}
+    </div>
   )
 }
 

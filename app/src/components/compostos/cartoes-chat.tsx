@@ -1,7 +1,7 @@
 import { ArrowRightIcon, ArrowBendDownRightIcon, ShieldCheckIcon, TableIcon, XIcon } from '@phosphor-icons/react'
 import { CartaoRascunho } from './cartao-rascunho'
 import { ArrowsLeftRightIcon, CircleNotchIcon, ChatCircleTextIcon, FileTextIcon, ReceiptIcon } from '@phosphor-icons/react'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { corrigirCartaoDoServidor } from '@/ambiente/cartoes-servidor'
 import { useDocumentos } from '@/ambiente/documentos'
 import { useEfeitosCartao } from '@/ambiente/efeitos'
@@ -24,10 +24,11 @@ import { useTema } from '@/theme/ThemeProvider'
 import { AvisoIntegrante } from './aviso-integrante'
 import { CartaoRespostaLegal } from './cartoes-legal'
 import { ProgressoTrabalho } from './progresso-trabalho'
-import { BotoesDecisao, ResultadoDecisao, type Decisao } from './botoes-decisao'
+import { BotoesDecisao, ResultadoDecisao, seNaoValeu, useConferindo, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { repetir } from '@/nucleo/continuar'
 
 type Por<T extends Cartao['tipo']> = Extract<Cartao, { tipo: T }>
 
@@ -59,7 +60,7 @@ function alteracoesGuardadas(id: string): { rotulo: string; de: string; para: st
  * opcional ao aprovar ("Comentar") e oferecido ao recusar. O comentário segue
  * com a decisão e vira lição do integrante.
  */
-export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
+export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => unknown; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
   const loja = useLoja()
   const { usuario } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
@@ -72,19 +73,43 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   // A assinatura de origem é a de quando o cartão chegou: a correção gravada no banco não a muda.
   const [original] = useState(() => assinatura(cartao.argumentos ?? []))
   const atual = assinatura(args)
+  // A correção que não chegou ao servidor é desfeita no banco da tela: o cartão mostra de novo o que seria aprovado.
+  const doBanco = useSyncExternalStore(
+    (f) => banco.assinar(f),
+    () => {
+      const linha = banco.obter('cartao_aprovacao', cartao.id)
+      return linha ? String(linha.extras?.assinatura_argumentos ?? original) : null
+    },
+  )
+  const mostrados = useRef(new Map([[original, cartao.argumentos ?? []], [doBanco ?? original, cartao.argumentos ?? []]]))
+  useEffect(() => {
+    const valem = doBanco ? mostrados.current.get(doBanco) : undefined
+    if (!valem) return
+    setArgs(valem)
+    setAlteracoes(alteracoesGuardadas(cartao.id))
+  }, [doBanco, cartao.id])
   const [etapa, setEtapa] = useState<'botoes' | 'comentando' | 'recusando'>('botoes')
+  // A decisão que parou volta a ser pedida: o que este cartão lembrava dela não vale mais.
+  const noBanco = !!loja.estado.decisoes[cartao.id]
+  const estava = useRef(noBanco)
+  useEffect(() => {
+    if (estava.current && !noBanco) setDecidido(null)
+    estava.current = noBanco
+  }, [noBanco])
   const [nota, setNota] = useState('')
   const campoNota = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (etapa !== 'botoes') campoNota.current?.focus()
   }, [etapa])
+  const conferindo = useConferindo(cartao.id)
   const corrigir = (i: number, v: QualquerValor) => {
     const a = args[i]
-    if (!a.editavel || !a.campo) return
+    if (!a.editavel || !a.campo || conferindo) return
     if (servidor) return corrigirCartaoDoServidor(servidor.linha, a.campo, v)
     const texto = textoDoValor(a.editavel, v)
     const novos = args.map((x, k) => (k === i ? { ...x, valor: texto, bruto: v } : x))
     const alteracao = { rotulo: a.rotulo, de: a.valor, para: texto }
+    mostrados.current.set(assinatura(novos), novos)
     setArgs(novos)
     setAlteracoes((xs) => [...xs.filter((x) => x.rotulo !== a.rotulo), { ...alteracao, de: xs.find((x) => x.rotulo === a.rotulo)?.de ?? a.valor }])
     // A ação guardada no cartão muda junto: aprovar (aqui, no sino ou na Visão geral) executa o corrigido.
@@ -100,7 +125,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     if (servidor) return onDecidir?.(d === 'aprovar' && servidor.corrigido ? 'editar_e_aprovar' : d, nota.trim() || undefined)
     const final: Decisao = d === 'aprovar' && alteracoes.length ? 'editar_e_aprovar' : d
     setDecidido(final)
-    onDecidir?.(final, nota.trim() || undefined)
+    seNaoValeu(onDecidir?.(final, nota.trim() || undefined), () => setDecidido(null))
   }
   const idNota = `nota-${cartao.id}`
   return (
@@ -123,7 +148,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           {args.map((a, i) => (
             <div key={a.rotulo} className="contents">
               <dt className="text-muted-foreground">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words whitespace-pre-line tabular-nums">{a.editavel && a.campo && !decidido && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words whitespace-pre-line tabular-nums">{a.editavel && a.campo && !decidido && !conferindo && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
         </dl>
@@ -138,7 +163,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           Você corrigiu {alteracoes.map((x) => `${x.rotulo.toLowerCase()} (${x.de} → ${x.para})`).join(', ')}. Assinatura dos argumentos: <code className="font-mono">{original}</code> → <code className="font-mono">{atual}</code>.
         </p>
       )}
-      {!decidido && comComentario && etapa !== 'botoes' && (
+      {!decidido && !conferindo && comComentario && etapa !== 'botoes' && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={idNota} className="text-xs font-medium">
             {etapa === 'recusando' ? 'Por quê? O integrante aprende com isso' : 'Comentário'} <span className="text-muted-foreground font-normal">(opcional)</span>
@@ -157,8 +182,8 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           />
         </div>
       )}
-      {decidido ? (
-        <ResultadoDecisao decisao={decidido} />
+      {decidido || conferindo ? (
+        <ResultadoDecisao decisao={decidido ?? undefined} cartao={cartao.id} />
       ) : servidor?.enviando ? (
         <p role="status" className="text-muted-foreground flex min-h-8 items-center gap-1.5 text-xs">
           <CircleNotchIcon className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> Enviando a sua decisão…
@@ -230,7 +255,7 @@ function PassagemAnimada({ cartao, onAbrir, className }: { cartao: Por<'encaminh
   const passando = agora < inicio + DUR
   useEffect(() => {
     if (!passando) return
-    const id = window.setInterval(() => setAgora(Date.now()), 50)
+    const id = repetir(() => setAgora(Date.now()), 50)
     return () => window.clearInterval(id)
   }, [passando])
   const p = Math.max(0, Math.min(1, (agora - inicio) / DUR))

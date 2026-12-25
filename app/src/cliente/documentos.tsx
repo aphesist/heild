@@ -12,6 +12,7 @@ import { agoraHora, agoraTexto, HOJE, protocolo } from './dados'
 import { useGuiasInformadas, useLinks, type LinkCompartilhado } from './estado'
 import { Bloco, Campo, Chip, Chips, Escolha, Faixa, Folha, Selo, TituloTela } from './pecas'
 import { gerarPacoteMes } from './simulados'
+import { adiar } from '@/nucleo/continuar'
 
 /**
  * S10-T03 · Documentos (06, 3.3 e 5). Os mesmos arquivos das pastas do
@@ -351,7 +352,7 @@ function FolhaCompartilhar({ d, ctx, onFechar }: { d: Documento; ctx: Ctx; onFec
         ctx.registrar(`Compartilhou ${d.nome} com ${para.trim()} por link de ${dias} dias${senha ? ' com senha' : ''}`)
         setGerado({ url: `https://${'arquivos'}.heild.app/l/${id}`, senha: s, fonte: r.fonte })
         // O terceiro abre o link um pouco depois (acesso registrado com data, hora e IP).
-        setTimeout(() => setLinks((l) => l.map((x) => (x.id === id ? { ...x, acessos: [{ quando: `hoje ${agoraHora()}`, ip: '177.92.4.18' }] } : x))), 6000)
+        adiar(() => setLinks((l) => l.map((x) => (x.id === id ? { ...x, acessos: [{ quando: `hoje ${agoraHora()}`, ip: '177.92.4.18' }] } : x))), 6000)
       })
       .catch((e: Error) => setErro(e.message))
       .finally(() => setCarregando(false))

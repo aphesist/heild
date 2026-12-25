@@ -31,7 +31,7 @@ if (!['local', 'api'].includes(modo)) throw new Error('--modo=local ou --modo=ap
 // Os mais longos primeiro: as faixas terminam juntas.
 const TODOS = ['s08d-bpo-gestao', 's10-app-cliente', 's08a-bpo-visao', 's06-timesheet', 's08b-operacao', 's07-financeiro', 's03-painel-b', 's08-bpo', 's06b-lancamento-manual', 's09-arquivos-config', 's09b-armazenamento', 's05-crm-interna', 's04-painel-c', 's01-inicio', 's02-painel-a', 's08c-aprovacoes', 'fundacao-fumaca']
 /** Só no modo api: a tela ligada ao servidor (executor, motor e Assistente) e quem fica como autor. */
-const SO_API = ['api-tela-ligada', 'fila-da-tela', 'identidade-da-sessao', 'api-simulacao', 'app-conta-do-cliente']
+const SO_API = ['api-tela-ligada', 'fila-da-tela', 'identidade-da-sessao', 'troca-de-sessao', 'api-simulacao', 'app-conta-do-cliente']
 const lista = [...(modo === 'api' ? SO_API.filter((s) => fs.existsSync(path.join(__dirname, `${s}.cjs`))) : []), ...TODOS].filter((s) => !so.length || so.some((x) => s === x || s.startsWith(`${x}-`)))
 const fila = Array.from({ length: repetir }, () => lista).flat()
 
@@ -107,14 +107,15 @@ async function prepararFaixa(i) {
   const portaApi = 8800 + i
   const api = `http://127.0.0.1:${portaApi}`
   // O robô faz num minuto o que uma pessoa faz em vinte: o limite de taxa sobe aqui (o 429 tem teste próprio na api-tela-ligada).
-  const env = { HEILD_PG_BANCO: `heild_tela_${i}`, HEILD_API_PORTA: String(portaApi), HEILD_ORIGENS: `http://127.0.0.1:${porta},http://127.0.0.1:${porta + 50}`, HEILD_LOGS: 'warn', HEILD_LIMITE_EQUIPE: process.env.HEILD_LIMITE_EQUIPE ?? '1200', HEILD_LIMITE_CLIENTE: process.env.HEILD_LIMITE_CLIENTE ?? '1200' }
+  const env = { HEILD_PG_BANCO: `heild_tela_${i}`, HEILD_API_PORTA: String(portaApi), HEILD_ORIGENS: `http://127.0.0.1:${porta},http://127.0.0.1:${porta + 50}`, HEILD_LOGS: 'warn', HEILD_LIMITE_EQUIPE: process.env.HEILD_LIMITE_EQUIPE ?? '1200', HEILD_LIMITE_CLIENTE: process.env.HEILD_LIMITE_CLIENTE ?? '1200', HEILD_LIMITE_LOGIN: process.env.HEILD_LIMITE_LOGIN ?? '600' }
   // O worker dos integrantes é o dono do esquema da fila (IMPLEMENTACAO, B2): sobe antes da API.
   // O operário dele é simulado (api-tela-apoio.ts): nenhum teste chama modelo.
   const urlBanco = `postgres://postgres@127.0.0.1:${process.env.HEILD_PG_PORTA ?? 54329}/heild_tela_${i}`
   await descartarSeForDeOutroBranch(`heild_tela_${i}`, urlBanco)
   tsx(['src/banco/migrar.ts'], env)
   await subir('app/scripts/api-tela-apoio.ts', path.join(saida, `worker-${i}.log`), { ...env, DATABASE_URL: urlBanco }, (log) => log.includes('no ar'))
-  construir(pasta, { VITE_HEILD_BANCO: 'api', VITE_HEILD_API_URL: api })
+  // O id é de uma extensão que não existe: a tela de vínculo só entrega o código a quem está na lista.
+  construir(pasta, { VITE_HEILD_BANCO: 'api', VITE_HEILD_API_URL: api, VITE_HEILD_EXTENSAO_IDS: 'a'.repeat(32) })
   await servir(pasta, porta)
   await subir('servidor/src/servidor.ts', path.join(saida, `api-${i}.log`), env, () => fetch(`${api}/v1/saude`).then((r) => r.ok, () => false))
   return { i, env: { URL_APP: url, PORTA_APP_DEV: String(porta + 50), URL_API: api, URL_BANCO: urlBanco }, antes: async (script) => (tsx(['src/banco/semear.ts'], env), SO_API.includes(script) && tsx([path.join(__dirname, 'api-tela-apoio.ts'), 'preparar'], { ...env, DATABASE_URL: urlBanco })) }

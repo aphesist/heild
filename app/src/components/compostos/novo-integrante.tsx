@@ -7,6 +7,7 @@ import { Input, Label, Textarea } from '@/components/ui/input'
 import { Orb } from '@/components/ui/orb'
 import type { Integrante } from '@/dados/tipos'
 import { cn } from '@/lib/utils'
+import { adiar } from '@/nucleo/continuar'
 
 type Passo = 'descrever' | 'propondo' | 'proposta' | 'revisao'
 
@@ -109,13 +110,13 @@ export function NovoIntegrante({ aberto, onFechar, onAtivar, criados = 0, pessoa
     setProposta(p)
     setNome(p.nome)
     setFerramentas(new Set(p.ferramentas.filter((f) => !f.semPermissao).map((f) => f.nome)))
-    const t = window.setTimeout(() => setPasso('proposta'), 1600)
+    const t = adiar(() => setPasso('proposta'), 1600)
     return () => window.clearTimeout(t)
   }, [passo])
 
   const fechar = () => {
     onFechar()
-    window.setTimeout(() => {
+    adiar(() => {
       setPasso('descrever')
       setDescricao('')
       setModelo(null)
