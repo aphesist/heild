@@ -205,7 +205,7 @@ describe('a confirmação do tipo', () => {
   })
 
   it('o recibo com o CPF colado, com letra de OCR ou pela metade não chega ao login só de guias', async () => {
-    const escritas = ['PIX39053344705', 'CPF39O53344705', '39O.533.447-O5', 'REF390533447-05', 'TED39053344705', 'CPF final 447-05', 'Ana Beatriz Fontes 1234567890 3.200,00']
+    const escritas = ['PIX39053344705', 'PIX39O53344705', 'CPF de final 447', 'Ana Beatriz Fontes 1234567890', 'CPF39O53344705', '39O.533.447-O5', 'REF390533447-05', 'TED39053344705', 'CPF final 447-05', 'Ana Beatriz Fontes 1234567890 3.200,00']
     for (const escrita of escritas) {
       const id = await enviado('recibo.pdf', pdfCom(['RECIBO', 'Recebi a quantia de R$ 3.200,00', 'Ana Beatriz Fontes', escrita, `Ref ${++vez}`]), { tipo: 'recibo', pasta: 'Entregáveis' })
       expect(await doc(id), escrita).toMatchObject({ extras: { tipo_confirmado: null, triar: true }, arq: { leitura: { sinal_de_pessoa: 'cpf' } } })

@@ -688,7 +688,7 @@ O que os quadros dizem:
 **Limites da conta, declarados:**
 
 - **Dois erros que se anulam ao centavo passam**, no mesmo dia ou no valor e no saldo juntos. São as 24 e as 15 do quadro. Em 4 desses extratos não havia aviso nenhum, e em 11 o saldo final lido estava errado.
-- **Um saldo com um algarismo trocado pode fechar com a linha do outro lado.** É preciso que a diferença seja o dobro do valor da linha, que a linha venha sem sinal e que o arquivo não escreva menos em lugar nenhum. Não aconteceu nesta faixa. Em outra, do mesmo tamanho (semente 6.000.000), a mesma regra deixou 3 linhas: duas assim, e uma de sinal invertido em que a ordem contrária das linhas do dia também fecha. Duas saíram com aviso no extrato.
+- **Um saldo com um algarismo trocado pode fechar com a linha do outro lado.** É preciso que a diferença seja o dobro do valor da linha, que a linha venha sem sinal e que o arquivo não escreva menos em lugar nenhum. Não aconteceu nesta faixa. Em outra, do mesmo tamanho (semente 6.000.000), a mesma regra deixou 3 linhas: duas assim, e uma de sinal invertido em que a ordem contrária das linhas do dia também fecha. Duas saíram com aviso no extrato. A da ordem contrária está fechada (releitura do `436f308e`, abaixo). A do saldo continua: 1 linha em 624 mil extratos (semente 61.000.000).
 - **Antes do primeiro saldo** e depois do último não há conta. O extrato diz quantos lançamentos ficaram de fora.
 
 **Certas sem marca, por formato, em arquivo sem erro** (40 meses em cada casa, com nomes cortados e códigos; em por cento). A coluna diz o que vem no fim da descrição:
@@ -712,6 +712,30 @@ O que os quadros dizem:
 **O que a marca garante, para o contador.** Num extrato que traz os saldos, valor sem marca é valor com que a conta do banco fecha. **Dois erros de leitura que se anulam ao centavo não são vistos pela conta.** Num extrato sem saldo, a falta de marca só diz que o leitor não viu nada de estranho: confira o total antes de importar.
 
 **Limite antigo, agora escrito.** Página em paisagem (girada 90 ou 270 graus) tem o texto lido sem as quebras de linha: o extrato sai com zero lançamentos e com aviso.
+
+### Releitura do `436f308e`: achado → o que foi feito
+
+| # | Achado | O que foi feito |
+| --- | --- | --- |
+| A | Uma linha errada saía sem marca entre dois saldos quando duas ordens das linhas do dia empatavam: o leitor escolhia uma, e ela provava a linha | A linha só se cala se fecha em **toda** ordem que empata com a escolhida. O extrato da revisão é teste |
+| B | `PIX39O53344705` num recibo chegava ao login só de guias: colado, com a letra O no lugar do zero, e formando um CNPJ alfanumérico de dígito válido por acaso | As trocas do OCR (O/0, l e I/1, S/5, B/8, Z/2, G/6) são desfeitas antes de procurar, em qualquer combinação. O CNPJ de dígito válido só é apagado se não tem um CPF dentro, ou se foi escrito com a barra. Rótulo de CPF com parte do número segura o papel, e 10 ou 11 algarismos ao lado de um nome também, sem valor na linha e sem dígito que feche |
+| C | PDF nativo com a 2ª página quase vazia saía como `ocr`, e a guia esperava uma pessoa | A página curta só conta como leitura de imagem se tem imagem, texto escondido ou letras desenhadas que o texto dela não diz |
+| D | Retirar a condição de um lado em `_conta` não derrubava teste nenhum | Teste próprio: onde o arquivo escreve o menos, a conta não vira a linha sem sinal |
+| E | A licença para a nota interna na sessão do cliente valia para qualquer ferramenta da E2 | Vale só para `conversa.escrever_no_app`, pela identidade que o servidor dá à ferramenta, e só se a linha é igual à que o servidor monta das conversas gravadas, ligadas por `transferida_de`. Pela porta comum, nem a cópia exata entra |
+
+**A tabela das escritas do CPF é gerada, não escolhida.** `escritas_com_distorcoes` (`testes/test_pessoal.py`) junta de zero a três trocas de OCR com cada prefixo colado, cada jeito de partir o número, o rótulo com parte dele, o zero da frente comido e o número ao lado de um nome. O teste passa por mais de 10 mil escritas; à parte, 156 mil com até quatro trocas, em três sementes: nenhuma ficou aberta.
+
+**O custo da B, em papel de empresa** (3 mil linhas sorteadas de cada tipo, num boleto; em por cento das que passam a segurar o papel, antes → agora): inscrição estadual 3,4 → 4,6; pedido de compra 0 → 0,9; protocolo 0 → 0,8; unidade consumidora 0 → 0,7; nosso número, NIRE, Renavam e telefone junto, iguais (0,7 a 0,9). **Um caso segura sempre:** descrição só de letras com um código de 10 ou 11 algarismos ao lado (`Parafuso sextavado aco 1234567890`), que o leitor não distingue de um nome de pessoa (era 1%). O papel não some: fica fechado ao login só de guias até alguém da equipe abrir.
+
+**O custo da A:** até 0,2 ponto a mais de certas marcadas, em 6 dos 26 formatos, só em arquivo com erro (624 mil extratos, semente 61.000.000). Sem erro no arquivo, nada mudou.
+
+**Limites que a releitura mediu, e que ficam como estão:**
+
+- **Texto claro tomado por escondido.** Dos 15 PDFs nativos da revisão, 3 fecharam por `texto_oculto` sem esconder nada: rodapé cinza 0,91, marca d'água com opacidade 0,10 e "CÓPIA" em cinza claro. O limiar é a página mudar menos de 28 em 255 (11%) quando o texto sai dela: o cinza 0,91 muda 23, e a opacidade 0,10 muda 25. Ele fica desse lado porque o que está logo abaixo dele não se lê no papel impresso, e um lançamento que ninguém vê não pode entrar no extrato. O preço é mais papel na triagem, nunca acesso a mais.
+- **`RENDIMENTO APLICACAO 10,00` lido como −10,00**, com o saldo fechando e sem aviso nenhum. O extrato já veio alterado, e só a descrição denuncia. Marcar quando o lado que a conta deduz contradiz a descrição fica para depois.
+- **`CPF n. 12 do item 34 do anexo`** segura o papel à toa: parece um CPF pela metade.
+- **Guia e recibo fotografados esperam sempre uma pessoa**, porque o tipo e o valor saíram de uma imagem. A confirmação em lote é o que torna isso leve.
+- **A equipe não responde à conversa do app fora da demonstração.** A resposta do escritório (`conversa.responder`) é da BE-E6 e só sai por canal de WhatsApp ou e-mail, que a conversa do app não tem.
 
 ## 3. Como rodar
 
@@ -816,7 +840,7 @@ O envio pelo navegador foi conferido também num Chromium: a origem da lista env
   - **Migração:** a da E2 passou a `20261224140000_e2_arquivos.sql`.
   - **Elo da transferência:** `conversa.escrever_no_app` segue `transferida_de`, que o banco calcula, e pela mesma regra de `seguirTransferencia`. `conversa_anterior_id` também liga conversas que não foram transferidas, e deixou de ser usado aqui.
   - **O que a ferramenta grava:** a mensagem, e a conversa quando nasce. Status, prévia, hora, não lidas e aviso são de `chegouPeloApp`; a conta de não lidas que a E2 fazia saiu.
-  - **O item que a tela desenha (`extras.item`):** a mensagem da ferramenta passa pela mesma conferência das outras (`conferirCliente`), e quem monta o item é `itemDoCliente`, com o nome do cadastro e a hora do servidor. Da ferramenta vão só os anexos. A única linha da E2 fora disso é a nota interna que avisa da transferência.
+  - **O item que a tela desenha (`extras.item`):** a mensagem da ferramenta passa pela mesma conferência das outras (`conferirCliente`), e quem monta o item é `itemDoCliente`, com o nome do cadastro e a hora do servidor. Da ferramenta vão só os anexos. A única linha da E2 fora disso é a nota interna que avisa da transferência, e a porta a confere campo a campo (seção 2.15, item E).
   - **O que mudou à mão:** `leitura.ts`, `perfil.ts`, `pacotes/dominio/src/index.ts` e `servidor/src/executor/cliente.ts`, com os dois lados mantidos. Contratos, gerados de novo.
 - **Banco de teste.** O preparo com banco de nome sorteado é o padrão; a BE-SYNC adota em B2 e B3.
 - **BE-E6 (anexo de e-mail e de WhatsApp).** A regra do hash está na seção 2.4. **Falta um encaixe:** a BE-E6 grava o anexo direto em `documento`, com o arquivo numa pasta dela, sem linha em `documento_arquivo`. Nesse estado o anexo não abre por `documento.obter_link`, não é lido nem vai ao armazenamento do escritório, e `documento.mover` e `.classificar` respondem que ele não está no índice. Também não há a leitura que reconhece um holerite com nome qualquer: a regra da folha só vale depois que alguém diz o tipo. Ele nasce fora do app do cliente. **E falta refazer a visibilidade na troca de dono:** `conversa.ligar_cliente`, `conversa.confirmar_documento` e `mensagem.mover` trocam o cliente por `update` direto. Se alguém da equipe já tinha mostrado o anexo ao cliente errado, ele chega ao certo já à vista, sem passar pela pasta nem pelo tipo. Só uma pessoa põe o cliente; integrante só tira. O CRM passa a usar `soltarDocumentosDaConversa` e a que põe o dono de volta. Os dois encaixes vão no PR pequeno depois do #67 e do #68. Proposta para o primeiro: uma função deste pacote que recebe os bytes e cria as duas linhas com a `mensagem_id`, no lugar do `Armazem` local.

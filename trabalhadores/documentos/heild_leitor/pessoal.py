@@ -8,7 +8,7 @@ fecha o acesso até uma pessoa do setor dizer que não é. `DUVIDA` é o que fec
 import csv
 import re
 
-from .campos import _CNPJ_NO_TEXTO, _LINHA_DIGITAVEL, cnpj_valido, cpf_valido, normalizar_cnpj, simples
+from .campos import _CNPJ_NO_TEXTO, _LINHA_DIGITAVEL, cnpj_valido, cpf_valido, simples
 
 DUVIDA = "duvida"
 LINHA_MAXIMA = 400
@@ -398,48 +398,70 @@ DE_EMPRESA = re.compile(r"\d{2}\.?\d{3}\.?\d{3}/\d{4}-?\d{2}|\b[0-9a-z]{2}\.[0-9
 DE_AUTONOMO = re.compile(r"\b(?:autonomo|domestic\w*)\b|\b(?:nit|pis|pasep|nis)\b\D{0,25}\d{3}\W?\d{5}\W?\d{2}\W?\d(?![\d/]|[.,-]\d)")
 
 
-# As escritas de um CPF que não são a do costume (`CPF_ESCRITO`). Só para `achar_pessoa`: ali o erro custa uma olhada.
-ROTULO_CPF = re.compile(r"(?<![a-z])c\W{0,2}p\W{0,2}f(?=[^a-z]|s\b|mf\b)")
-_ENTRE = r"[\W_]{0,3}"
-# Onze algarismos, juntos ou separados, que não são o pedaço de um número maior.
-ONZE = re.compile(rf"(?=(?<!\d)(?<!\d[.,/-])(\d(?:{_ENTRE}\d){{10}})(?!\d)(?![.,/-]\d))")
-# Depois de `CPF`, também com letra que o OCR trocou, ou com parte dele escondida.
-ONZE_LIDO = re.compile(rf"(?=(?<!\w)([\doilsbzgq|](?:{_ENTRE}[\doilsbzgq|]){{10}})(?!\w)(?![.,/-]\d))")
-MASCARADO = re.compile(rf"(?<![\w*])(?=[^\d]{{0,30}}\d)(?:[\d*#•x]{_ENTRE}){{10}}[\d*#•x](?![\w*])")
-SO_ESTRELA = re.compile(r"[*#•]{3}[\W_]?\d{3}[\W_]?\d{3}[\W_]?[*#•]{2}(?!\d)")
-CURTO_DE_CPF = re.compile(r"(?<![\d.,/-])(\d{1,2}\.?\d{3}\.?\d{3}-?\d{2})(?!\d|[.,/-]\d)")
-MAIOR_QUE_CPF = re.compile(r"\d{12,}|(?<!\d)(?:\d{4} ){10}\d{4}(?!\d)|(?<!\d)\d{2} ?\. ?\d{3} ?\. ?\d{3} ?/ ?\d{4} ?- ?\d{2}(?!\d)")
-
-
-# Sem rótulo, a letra que o OCR pôs no lugar de um algarismo só vale se o dígito verificador fecha: `390.533.447-O5`.
+# As escritas de um CPF que não são a do costume (`CPF_ESCRITO`). Só para `achar_pessoa`: ali o erro custa uma olhada, e na
+# dúvida o papel espera uma pessoa. As distorções vêm juntas (colado a uma palavra, com letra no lugar de algarismo, partido,
+# sem o zero da frente), e por isso toda procura aceita a letra que o OCR põe no lugar de um algarismo.
 LETRAS_DE_OCR = {"o": "0", "d": "0", "u": "0", "q": "09", "i": "1", "l": "1", "|": "1", "!": "1", "z": "2", "s": "5", "g": "69", "b": "68"}
-ONZE_TROCADO = re.compile(r"(?=(?<!\d)(?<!\d[.,/-])([\doduqil|!zsgb](?:[ .\-/]{0,3}[\doduqil|!zsgb]){10})(?!\d)(?![.,/-]\d))")
-# O rótulo com o número pela metade ou escondido: `CPF final 447-05`, `CPF ***.***.447-05`, `CPF n. 447-05`.
-PELA_METADE = re.compile(r"[\W_]*(?:(?:final|finais|fim|terminad[oa]|terminando|ultimos|digitos|parcial|em|com|n|no|nro|num|numero|sob|do|da|titular)\b[\W_]*){0,5}(?<!\w)([*#•x.\-\s]*\d[\d*#•x.\-]*)(?![\d/%º°ª]|,\d|\s*%)")
-# A planilha come o zero da frente: `Joao Pereira 1234567890 2.150,00`.
-SEM_O_ZERO = re.compile(r"(?<![\w.,/-])(\d{9,10}|\d{1,2}\.\d{3}\.\d{3}-\d{2})(?![\w/]|[.,-]\d)")
+_D = r"[\doduqil|!zsgb]"
+_ENTRE = r"(?:[^\w|!]|_){0,3}"
+# `cpf` não começa nem termina palavra nenhuma: colado, ainda é o rótulo. Menos na companhia de luz.
+ROTULO_CPF = re.compile(r"(?<![a-z])c\W{0,2}p\W{0,2}f(?=[^a-z]|s\b|mf\b)|cpf(?!l\b|l[a-z])")
+# Onze algarismos, juntos ou separados, que não são o pedaço de um número maior.
+ONZE = re.compile(rf"(?=(?<!\d)(?<!\d[.,/-])(\d(?:[\W_]{{0,3}}\d){{10}})(?!\d)(?![.,/-]\d))")
+ONZE_TROCADO = re.compile(rf"(?=(?<!\d)(?<!\d[.,/-])({_D}(?:{_ENTRE}{_D}){{10}})(?!\d)(?![.,/-]\d))")
+MASCARADO = re.compile(rf"(?<![\w*])(?=[^\d]{{0,30}}\d)(?:[\doilsbzgq*#•x]{_ENTRE}){{10}}[\doilsbzgq*#•x](?![\w*])")
+SO_ESTRELA = re.compile(rf"[*#•]{{3}}[\W_]?{_D}{{3}}[\W_]?{_D}{{3}}[\W_]?[*#•]{{2}}(?!\d)")
+CURTO_DE_CPF = re.compile(rf"(?<![\d.,/-])({_D}{{1,2}}\.?{_D}{{3}}\.?{_D}{{3}}-?{_D}{{2}})(?!\w|[.,/-]\d)")
+MAIOR_QUE_CPF = re.compile(r"\d{12,}|(?<!\d)(?:\d{4} ){10}\d{4}(?!\d)|(?<!\d)\d{2} ?\. ?\d{3} ?\. ?\d{3} ?/ ?\d{4} ?- ?\d{2}(?!\d)")
+# O rótulo com o número pela metade ou escondido: `CPF final 447-05`, `CPF de final 447`, `CPF ***.***.447-05`, `CPF n. 447-05`.
+_LIGA_AO_NUMERO = r"(?:\d{1,2}[\W_]+(?=(?:primeir|ultim|digit|algaris))|(?:final|finais|fim|termin\w*|finaliz\w*|inici\w*|comec\w*|primeiros|ultimos|digitos?|algarismos?|parcial|parte|em|com|n|no|nr|nro|num|numeros?|sob|de|d[oa]s?|os?|titular|e)(?![a-z]))"
+_PEDACO = r"[*#•x.\-\s]*[\doilsbzgq]?[\doilsbzgq*#•x.\-]*"
+PELA_METADE = re.compile(rf"[\W_]*(?:{_LIGA_AO_NUMERO}[\W_]*){{0,7}}(?<![a-z])({_PEDACO})(?![a-z\d/%º°ª]|,\d|\s*%)")
+METADE_ANTES = re.compile(rf"\b(?:final|finais|terminad[oa]|terminacao|digitos)\b[\W_]*(?:em\b[\W_]*)?([\doilsbzgq.\-]{{2,}})[\W_]+(?:(?:do|de|no|deste|desse|meu|seu)[\W_]+){{0,2}}cpf(?![a-z])")
+# O número ao lado de um nome. A planilha come o zero da frente: `Joao Pereira 1234567890 2.150,00`.
+AO_LADO = re.compile(rf"(?<![\w.,/|!-])({_D}{{9,11}}|{_D}{{1,3}}\.{_D}{{3}}\.{_D}{{3}}[-/.]?{_D}{{2}})(?![\w/|!]|[.,-]\d)")
+# O que se numera e não é gente: `Nosso Numero 12345678901`, `Conta Contrato 1234567890`.
+SE_NUMERA = re.compile(r"\b(?:n|no|nr|nro|num|numeros?|codigos?|cod|contas?|contratos?|clientes?|pedidos?|protocolos?|inscric\w*|ie|im|nosso|documentos?|doc|referencias?|ref|fones?|tel\w*|celular|whatsapp|notas?|serie|chave|instalac\w*|processos?|autentic\w*|barras|boletos?|control\w*|registros?|fiscal|estadual|municipal|federal|unidades?|consumidor\w*|medidor|guias?|totais|parcelas?|lotes?|nsu|aut|id|identific\w*|receita|apurac\w*|competencia|periodo|vencimento|emissao|data|hora|terminal|operac\w*|transac\w*|pagamento|pagavel|qualquer|convenio|carteira|beneficiario|cedente|sacado|agencia|banco|item|itens|produtos?|ordem|os|nire|cnae|cep|ncm|placa|renavam|chassi|apolice|proposta|orcamento|bilhete|ticket|senha|versao|via|pagina|folhas?|livro|rua|avenida|av|bairro|cidade|site|www|email)\b")
+
+
+def _numero(s: str) -> str:
+    return re.sub(r"[^\w|!]|_", "", s)
+
+
+def _leituras(s: str) -> list:
+    """O número com cada letra lida como o algarismo a que se parece. `g`, `b` e `q` se parecem com dois."""
+    opcoes = [""]
+    for c in _numero(s):
+        opcoes = [x + d for x in opcoes for d in LETRAS_DE_OCR.get(c, c)]
+    return opcoes
+
+
+def _algarismos(s: str) -> int:
+    return sum(c.isdigit() for c in s)
 
 
 def _trocado(s: str) -> bool:
-    """Com cada letra lida como o algarismo a que se parece, é um CPF?"""
-    n = re.sub(r"[ .\-/]", "", s)
-    if not 7 <= sum(c.isdigit() for c in n) < 11 or not _como_cpf(s):
-        return False
-    opcoes = [""]
-    for c in n:
-        opcoes = [x + d for x in opcoes for d in LETRAS_DE_OCR.get(c, c)]
-    return any(cpf_valido(x) for x in opcoes)
+    """
+    Com cada letra lida como o algarismo a que se parece, é um CPF? Sem rótulo, só vale se o dígito verificador fecha:
+    `390.533.447-O5`. Partido por espaços, com menos algarismos, são palavras (`sob`, `do`), e não um número.
+    """
+    # O traço em pé também separa colunas (`|i010|g|9.00|`): com ele, quase tudo tem de ser algarismo.
+    basta = 8 if re.search(r"[|!]", s) else 7 if re.search(r"\s", s) else 4
+    return _algarismos(s) >= basta and _como_cpf(s) and any(cpf_valido(x) for x in _leituras(s))
 
 
 def _sem_cnpj(m) -> str:
-    """Só sai o CNPJ de dígito verificador certo: `PIX39053344705` tem a forma de um alfanumérico, e é o CPF de alguém."""
-    c = normalizar_cnpj(m[0])
-    return " # " if cnpj_valido(m[0]) and not (re.search(r"[A-Z]", c[:3]) and c[3:].isdigit() and cpf_valido(c[3:])) else m[0]
+    """Só sai o CNPJ de dígito verificador certo: `PIX39053344705` e `PIX39O53344705` têm a forma de um alfanumérico, e são o CPF de alguém."""
+    if not cnpj_valido(m[0]):
+        return m[0]
+    # Com a barra, foi escrito como CNPJ. Sem ela, vale também o que vem colado depois: `CHAVE202S41169-30`.
+    com_o_resto = m.string[m.start() : m.end() + 4].lower()
+    return m[0] if "/" not in m[0] and any(_trocado(x[1]) for x in ONZE_TROCADO.finditer(com_o_resto)) else " # "
 
 
 def _como_cpf(s: str) -> bool:
     """Os onze vêm juntos, partidos onde o CPF se parte (3, 6 e 9), ou um a um, como nos quadrinhos do formulário?"""
-    grupos = [len(g) for g in re.split(r"[\W_]+", s) if g]
+    grupos = [len(g) for g in re.split(r"(?:[^\w|!*#•]|_)+", s) if g]
     ate, quebras = 0, set()
     for g in grupos[:-1]:
         ate += g
@@ -447,31 +469,55 @@ def _como_cpf(s: str) -> bool:
     return quebras <= {3, 6, 9} or len(grupos) == 11
 
 
+def _sem_os_outros(corrido: str) -> str:
+    """Sem a linha digitável, a chave de nota, o CNPJ e o número comprido, que têm onze algarismos seguidos e não são um CPF."""
+    s = re.sub(r"[\u2010-\u2015\u2212]", "-", corrido)
+    return MAIOR_QUE_CPF.sub(" # ", _CNPJ_NO_TEXTO.sub(_sem_cnpj, _LINHA_DIGITAVEL.sub(" # ", s).upper()).lower())
+
+
 def achar_cpf(corrido: str) -> bool:
     """
-    Há um CPF aqui, seja como for que o escreveram? Com o rótulo por perto, basta a forma ou o dígito verificador; sem
-    ele, os dois. A linha digitável, a chave de nota, o CNPJ e o número comprido têm onze algarismos seguidos e não são.
+    Há um CPF aqui, seja como for que o escreveram? Com o rótulo por perto, basta a forma, o dígito verificador ou um
+    pedaço do número; sem ele, a forma e o dígito verificador.
     """
     if CPF_ESCRITO.search(corrido):
         return True
-    s = re.sub(r"[\u2010-\u2015\u2212]", "-", corrido)
-    s = MAIOR_QUE_CPF.sub(" # ", _CNPJ_NO_TEXTO.sub(_sem_cnpj, _LINHA_DIGITAVEL.sub(" # ", s).upper()).lower())
-    if SO_ESTRELA.search(s) or any(_como_cpf(m[1]) and cpf_valido(re.sub(r"\D", "", m[1])) for m in ONZE.finditer(s)):
+    s = _sem_os_outros(corrido)
+    if any(_algarismos(m[0]) >= 3 for m in SO_ESTRELA.finditer(s)) or any(_como_cpf(m[1]) and cpf_valido(re.sub(r"\D", "", m[1])) for m in ONZE.finditer(s)):
         return True
     if any(_trocado(m[1]) for m in ONZE_TROCADO.finditer(s)):
         return True
+    if any(_algarismos(m[1]) >= 1 for m in METADE_ANTES.finditer(s)):
+        return True
     for r in ROTULO_CPF.finditer(s):
         perto = s[r.end() : r.end() + 70]
-        for m in (*ONZE.finditer(perto), *ONZE_LIDO.finditer(perto)):
-            n = re.sub(r"[\W_]", "", m[1].replace("|", "1"))
-            if m.start() <= 30 and sum(c.isdigit() for c in n) >= 6 and (_como_cpf(m[1]) or cpf_valido(n)):
+        for m in (*ONZE.finditer(perto), *ONZE_TROCADO.finditer(perto)):
+            if m.start() <= 30 and _algarismos(m[1]) >= 5 and (_como_cpf(m[1]) or any(map(cpf_valido, _leituras(m[1])))):
                 return True
         if (m := MASCARADO.search(perto)) and m.start() <= 30 and _como_cpf(m[0]):
             return True
         # A planilha come o zero da frente.
-        if any(m.start() <= 30 and cpf_valido(re.sub(r"\D", "", m[1]).zfill(11)) for m in CURTO_DE_CPF.finditer(perto)):
+        if any(m.start() <= 30 and _algarismos(m[1]) >= 4 and any(cpf_valido(x.zfill(11)) for x in _leituras(m[1])) for m in CURTO_DE_CPF.finditer(perto)):
             return True
-        if (m := PELA_METADE.match(perto)) and sum(c.isdigit() for c in m[1]) >= 2:
+        if (m := PELA_METADE.match(re.sub(r"\b(final|finais|fim|em)(?=[\doilsbzgq]{0,2}\d|[oilsbzgq]{2,}\b)", r"\1 ", perto))) and _algarismos(m[1]) >= 1 and sum(c in LETRAS_DE_OCR or c.isdigit() for c in m[1]) >= 2:
+            return True
+    return False
+
+
+def _numero_ao_lado(l: str) -> bool:
+    """
+    Na linha de um nome, um número do tamanho de um CPF: dez ou onze algarismos seguram o papel, mesmo sem o dígito
+    verificador, que uma troca do OCR basta para desfazer; nove, só com ele.
+    """
+    l = _sem_os_outros(l)
+    for m in AO_LADO.finditer(l):
+        if _algarismos(m[1]) < 4:
+            continue
+        resto = re.sub(rf"{VALOR}|\bcpf\b", " ", l[: m.start()] + " " + l[m.end() :])
+        confere = any(cpf_valido(x.zfill(11)) for x in _leituras(m[1]))
+        if confere and _pode_ser_gente(resto):
+            return True
+        if len(_numero(m[1])) >= 10 and (_de_gente(resto) or (_pode_ser_gente(resto) and not SE_NUMERA.search(resto) and len(_palavras(resto)) <= 6)):
             return True
     return False
 
@@ -486,7 +532,7 @@ def achar_pessoa(texto: str, tipo) -> str | None:
     if achar_cpf(corrido) or re.search(r"<cpf>\s*\d", texto, re.I):
         return "cpf"
     gente = [l for l in ls if _de_gente(l)]
-    if any(_com_valor(l) and any(cpf_valido(re.sub(r"\D", "", m[1]).zfill(11)) for m in SEM_O_ZERO.finditer(l)) and _pode_ser_gente(SEM_O_ZERO.sub(" ", l)) for l in ls):
+    if any(map(_numero_ao_lado, ls)):
         return "cpf"
     soltos = sum(1 for l in ls if re.fullmatch(rf"\W*{VALOR}\W*", l))
     if sum(1 for l in gente if _com_valor(l)) >= 2 or (soltos >= 2 and sum(1 for l in gente if not re.search(r"\d", l)) >= 2):

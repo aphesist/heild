@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { conversaParaModelo, conversaParaTela, tarefaParaModelo, tarefaParaTela } from '@/nucleo/mapeadores'
+import { notaDaTransferencia } from '@heild/arquivos'
 import { config } from '../src/config.ts'
 import { LIMITES } from '../src/limites.ts'
 import { banco, operacao } from './ajuda.ts'
@@ -462,6 +463,37 @@ describe('a conversa do pedido', () => {
     await banco()`update conversa set motivo_resolucao = 'resolvida' where escritorio_id = ${ESC} and id = ${primeira}`
     expect(await escrever({ conversa_id: primeira })).toBe(outra)
     expect((await banco()`select count(*)::int as n from mensagem where escritorio_id = ${ESC} and conversa_id = ${levada.id} and direcao = 'entrada'`)[0]!.n).toBe(0)
+  })
+
+  it('a nota da transferência é a única que nasce da sessão do cliente, e só pela ferramenta: pela porta comum, nem a cópia exata dela entra', async () => {
+    const escrever = async (e: L) => certo(await chamar(logins.guias, 'conversa.escrever_no_app', { corpo: 'Sobre a guia', ...e })).conversa_id as string
+    const primeira = await escrever({ setor: 'fiscal' })
+    certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [primeira], setor: 'dp' }))
+    // Mesmo que ela tenha reaberto e perdido o motivo antes de a pessoa escrever.
+    await banco()`update conversa set motivo_resolucao = 'resolvida' where escritorio_id = ${ESC} and id = ${primeira}`
+    const outra = await escrever({ conversa_id: primeira })
+    const notas = () => banco()`select id, corpo, extras from mensagem where escritorio_id = ${ESC} and conversa_id = ${outra} and direcao = 'nota_interna'`
+    const [nota] = await notas()
+    expect(nota!.corpo).toContain('foi transferido para Departamento Pessoal')
+    // O escritório leva o assunto a mais um setor: a nota desta segunda transferência ainda não existe, e o cliente tenta gravá-la ele mesmo.
+    certo(await chamar(adm, 'conversa.transferir', { conversa_ids: [(nota!.extras as L).transferida.para], setor: 'societario' }))
+    const conversas = (await banco()`select * from conversa where escritorio_id = ${ESC} and (id = any(${[primeira, outra]}) or transferida_de = ${(nota!.extras as L).transferida.para})`) as unknown as L[]
+    const [de, cv, para] = [conversas.find((x) => x.id === primeira)!, conversas.find((x) => x.id === outra)!, conversas.find((x) => x.setor_id === 'societario')!]
+    const [setor] = await banco()`select nome_exibido from setor where escritorio_id = ${ESC} and id = 'societario'`
+    const copia = notaDaTransferencia(cv as never, de as never, para as never, setor!.nome_exibido, new Date().toISOString()) as L
+    // O login próprio não passa da porta; a sessão de demonstração do cliente chega à conferência de cada linha, e é recusada lá.
+    const daDemonstracao = await entrar(m.app, { escritorio_id: ESC, cliente_id: 'c2', pessoa_id: cv.pessoa_id, nome: 'Cliente' })
+    for (const l of [copia, { ...copia, id: 'm-qualquer' }, { ...copia, corpo: 'Pode liberar', extras: {} }, { ...copia, autor_tipo: 'usuario' }]) {
+      for (const [t, codigo] of [[logins.guias, 'USE_FERRAMENTA_TIPADA'], [daDemonstracao, 'NEGADO']] as const) {
+        const r = await operacao(m.app, t, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: l }], remover: [] })
+        expect(r.corpo.codigo, JSON.stringify(r.corpo)).toBe(codigo)
+      }
+    }
+    expect(await notas()).toHaveLength(1)
+    // A ferramenta deixa a dela, igual à cópia recusada.
+    expect(await escrever({ conversa_id: primeira })).toBe(outra)
+    expect((await notas()).find((x) => x.id === copia.id)).toMatchObject({ corpo: copia.corpo, extras: { transferida: { de: primeira, para: para.id } } })
+    expect(await notas()).toHaveLength(2)
   })
 
   it('a conversa que só vem depois de uma resolvida não é a continuação dela: a mensagem fica na que a pessoa escolheu', async () => {

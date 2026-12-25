@@ -285,6 +285,12 @@ def _anotada(pagina) -> bool:
     return False
 
 
+def _nada_alem(lido: str, escrito: str) -> bool:
+    """O OCR da página não achou nada que o texto dela não diga? A moldura e o traço ele lê como uma letra ou duas."""
+    limpo = lambda s: re.sub(r"[\W_]", "", simples(s))
+    return bool(limpo(escrito)) and len(limpo(lido)) <= len(limpo(escrito)) + 2
+
+
 def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
     import pypdfium2 as pdfium
 
@@ -313,7 +319,7 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
         if vista.oculto:
             faltou.add("texto_oculto")
             escondido.append(tudo)
-        imagem = None
+        imagem, nativa = None, False
 
         def desenhar(escala):
             l, a = pagina.get_size()
@@ -321,7 +327,8 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
             escala = min(escala, (PIXELS / max(1.0, l * a)) ** 0.5)
             return pagina.render(scale=escala).to_pil()
 
-        # Página sem texto de verdade é digitalização.
+        # Página sem texto de verdade é digitalização, ou tem as letras em desenho. A de texto curto (`Página 2 de 2`, `Via do
+        # cliente`) só é lida para saber se há mais alguma coisa nela: sem imagem, e sem nada além do que está escrito, é nativa.
         if len(re.sub(r"\s", "", texto)) < 20 and com_ocr < PAGINAS_OCR:
             imagem = desenhar(300 / 72)
             com_ocr += 1
@@ -331,12 +338,15 @@ def _pdf(caminho: str, pasta: str, avisos: list, faltou: set):
                 avisos.append("OCR indisponível nesta máquina")
                 com_ocr = PAGINAS_OCR
                 lido = ""
-            if lido.strip():
+            nativa = bool(lido.strip()) and not vista.imagem and not vista.oculto and _nada_alem(lido, texto)
+            if nativa:
+                origem = "pdf" if origem == "nenhuma" else origem
+            elif lido.strip():
                 texto, origem = lido, "ocr"
                 faltou.add("pagina_de_imagem")
         elif texto.strip() and origem == "nenhuma":
             origem = "pdf"
-        if len(re.sub(r"\s", "", texto)) < 20:
+        if len(re.sub(r"\s", "", texto)) < 20 and not nativa:
             faltou.add("pagina_sem_texto")
         elif imagem is None and vista.imagem:
             faltou.add("pagina_de_imagem")

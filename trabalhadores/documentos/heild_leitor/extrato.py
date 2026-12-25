@@ -580,10 +580,9 @@ def _provar(linhas: list, invertido: bool = False, totais=(), imagem: bool = Fal
     # Se a escolhida não é a ordem mais provável, e esta explica o arquivo tão bem quanto ela, a linha tem de fechar nas duas.
     if melhor is not lidas[0] and any(o is lidas[0] for o in rivais):
         sem_prova |= {id(y) for y in lidas[0][7]} - lidas[0][5] - lidas[0][9]
-    # No dia em que algo não fecha, nem a ordem das linhas é certa: a linha tem de fechar em todas as possíveis.
-    dias = {y.x["data"] for y in melhor[6] if y.x and id(y) in {id(z) for z in melhor[7]} - melhor[5] - melhor[9]}
+    # A ordem que empata com a escolhida pode ser a do banco: a linha só se cala se fecha em todas elas.
     for o in rivais:
-        sem_prova |= {id(y) for y in o[7] if y.x and y.x["data"] in dias} - o[5] - o[9]
+        sem_prova |= {id(y) for y in o[7]} - o[5] - o[9]
     # A que a escolhida deixa depois do último saldo tem de fechar em toda ordem que a põe entre dois.
     for o in lidas:
         sem_prova |= ({id(y) for y in cauda} & {id(y) for y in o[7]}) - o[5] - o[9]

@@ -1065,8 +1065,11 @@ def test_a_conta_do_dia_prova_a_linha_com_o_documento():
     e = ler(dias)
     assert [x["conferir"] for x in e["lancamentos"]] == [None] * 6 and e["saldo_final_centavos"] == 1_332_820 and e["saldo_confere"] is True
     # No dia em que a conta não fecha, e só nele, a dúvida fica.
-    e = ler([*dias[:4], "TARIFA PACOTE 104237 35,95 D", dias[5]])
+    e = ler([*dias[:3], "PIX RECEBIDO BIA 104236 480,00 C", "TARIFA PACOTE 104237 35,95 D", "TED RECEBIDA 104238 1.200,00 C 13.308,20 C"])
     assert [bool(x["conferir"]) for x in e["lancamentos"]] == [False] * 3 + [True] * 3 and e["saldo_confere"] is False
+    # Com os mesmos valores nos dois dias, a ordem contrária fecha com o mesmo tanto de erro, e nela a linha do saldo do primeiro dia não fecha.
+    e = ler([*dias[:4], "TARIFA PACOTE 104237 35,95 D", dias[5]])
+    assert [bool(x["conferir"]) for x in e["lancamentos"]] == [False] * 2 + [True] * 4 and e["saldo_confere"] is False
 
 
 # ---- os danos do OCR e da fonte quebrada, combinados, em texto nativo e em imagem
@@ -1175,3 +1178,27 @@ def test_o_saldo_que_nao_confere_e_dito():
     assert certo["saldo_confere"] is True and not avisos_do_extrato(certo)
     assert errado["saldo_confere"] is False and avisos_do_extrato(errado)[0].startswith("O saldo não confere")
     assert ler_texto("Periodo de 01/10/2026 a 31/10/2026\n02/10/2026 PIX RECEBIDO 90,00 C\n03/10/2026 TARIFA 10,00 D\n")["saldo_confere"] is None
+
+
+def test_a_linha_so_se_cala_se_fecha_em_toda_ordem_que_empata():
+    """Com um valor errado, as linhas do dia fecham de um jeito e do outro com o mesmo tanto de erro. A escolhida provava a linha errada."""
+    e = ler_texto("""06/10/2026 DEPOSITO LOJA 10,00 C 330,32 C
+05/10/2026 TRANSF CLIENTE 176,14 C 320,32 C
+04/10/2026 DARF UM 10,00 D
+04/10/2026 DARF DOIS 118,65 D 154,18 C
+03/10/2026 ALUGUEL SALA 575,57 D 282,83 C
+02/10/2026 ESTORNO TARIFA 589,55 C 858,40 C
+01/10/2026 SALDO ANTERIOR 268,85 C
+""")
+    marcas = {x["descricao"]: x["conferir"] for x in e["lancamentos"]}
+    # O certo era 166,14. As de outros dias, que fecham nas duas ordens, seguem sem marca.
+    assert marcas["TRANSF CLIENTE"] and marcas["DARF DOIS"] and not marcas["DEPOSITO LOJA"] and not marcas["ALUGUEL SALA"] and not marcas["ESTORNO TARIFA"]
+
+
+def test_onde_o_arquivo_escreve_o_menos_a_conta_nao_vira_a_linha_sem_sinal():
+    """`10,00` entrando e o saldo caindo 10,00: ou o menos se perdeu, ou outro valor está errado. A conta não escolhe por um dos dois."""
+    linhas = "01/10/2026 SALDO DO DIA 100,00\n02/10/2026 ABC 10,00 90,00\n03/10/2026 DEF {}\n04/10/2026 GHI 20,00 {}\n"
+    com_menos, sem_menos = ([(x["valor_centavos"], x["conferir"]) for x in ler_texto(linhas.format(*v))["lancamentos"]] for v in (("-5,00 85,00", "105,00"), ("5,00 C 95,00", "115,00")))
+    assert com_menos[0] == (1_000, "sem_sinal") and com_menos[2] == (2_000, None)
+    # Se o arquivo não escreve menos em lugar nenhum, a mesma conta diz o lado.
+    assert sem_menos == [(-1_000, None), (500, None), (2_000, None)]

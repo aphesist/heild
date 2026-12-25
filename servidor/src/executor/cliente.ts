@@ -1,5 +1,5 @@
 import { alvoDaLinha, canonizar, motivoParaNaoDecidir, REGRAS_DE_LEITURA, type CartaoADecidir, type Contexto, type NomeTabela, type Registro } from '@heild/dominio'
-import { atorCliente, clienteVeDocumento, clienteVePedido } from '@heild/arquivos'
+import { atorCliente, clienteVeDocumento, clienteVePedido, notaDaTransferencia } from '@heild/arquivos'
 import type { Tx } from '../banco/pg.ts'
 import type { BancoServidor } from './banco-servidor.ts'
 import { colunasDe } from './colunas.ts'
@@ -107,7 +107,7 @@ function itemDoCliente(m: Linha, nome: string | null) {
   return Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined))
 }
 
-export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[], por: { daE2: boolean; linhas: boolean }): Promise<void> {
+export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[], por: { daE2: boolean; ferramenta: string; linhas: boolean }): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
   const meu = ctx.ator.cliente_id
   const recusar = (tabela: string): never => {
@@ -124,6 +124,24 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
   }
   /** O avulso deste pedido, que o sócio aceita neste mesmo comando. */
   const autorizaOAvulso = (tarefa: string) => escritas.some((x) => x.tabela === 'servico_avulso' && (x.linha as Linha | null)?.tarefa_id === tarefa && (x.linha as Linha).situacao === 'aceito' && (bs.antes('servico_avulso', x.id) as Linha | undefined)?.situacao === 'proposto')
+  /**
+   * A única nota que nasce da sessão do cliente: `conversa.escrever_no_app` avisa a equipe de que o assunto foi transferido. Quem diz que é a
+   * ferramenta é o servidor (`daE2`), e a linha tem de ser igual à que o servidor monta das conversas gravadas. Ela não chega ao cliente.
+   */
+  const ehNotaDaTransferencia = async (m: Linha) => {
+    if (!por.daE2 || por.ferramenta !== 'conversa.escrever_no_app' || m.direcao !== 'nota_interna') return false
+    const t = ((m.extras as Linha | null | undefined)?.transferida ?? {}) as { de?: unknown; para?: unknown }
+    const [cv, de, para] = await Promise.all([m.conversa_id, t.de, t.para].map((id) => (typeof id === 'string' ? buscar('conversa', id) : undefined)))
+    if (!cv || !de || !para || cv.cliente_id !== meu || de.cliente_id !== meu) return false
+    // Pelo elo que o banco põe na transferência, e que ninguém muda depois: o motivo se perde quando a conversa reabre.
+    for (let c: Linha | undefined = para, i = 0; c?.id !== de.id; i++) {
+      if (!c?.transferida_de || i > 50) return false
+      c = await buscar('conversa', String(c.transferida_de))
+    }
+    const [setor] = await tx`select nome_exibido from setor where id = ${String(para.setor_id)}`
+    const so = (l: Linha) => canonizar(Object.fromEntries(Object.entries(l).filter(([c, v]) => v != null && c !== 'versao_linha')))
+    return so(m) === so(notaDaTransferencia(cv, de, para, setor?.nome_exibido, m.criado_em) as Linha)
+  }
   const comSeparador = new Set<unknown>()
   for (const { tabela, id, linha } of escritas) {
     if (tabela === 'evento') continue
@@ -168,8 +186,7 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     // O envio dele vai para a pasta interna do escritório, e ele o vê assim mesmo (`clienteVeDocumento`).
     if (!por.daE2 && tabela === 'documento' && !antes && linha && (linha as Linha).origem !== 'upload_cliente_app') recusar('documento')
     // Quem fala é a pessoa do login, e o nome dela sai do cadastro: ninguém escreve por outro, nem como o escritório.
-    // A nota que a ferramenta da E2 deixa à equipe (a conversa anterior foi transferida) não é fala dela, e não chega ao cliente.
-    if (tabela === 'mensagem' && linha && !antes && !(por.daE2 && (linha as Linha).direcao === 'nota_interna' && (linha as Linha).autor_tipo === 'sistema')) {
+    if (tabela === 'mensagem' && linha && !antes && !(await ehNotaDaTransferencia(linha as Linha))) {
       const m = linha as Linha
       const nasceu = escritas.some((e) => e.tabela === 'conversa' && e.id === m.conversa_id && e.linha && !bs.antes('conversa', e.id))
       if (nasceu && !comSeparador.has(m.conversa_id) && ehSeparador(m)) {

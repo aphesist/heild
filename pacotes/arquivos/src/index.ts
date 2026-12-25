@@ -25,7 +25,7 @@ export { buscarOrigem, conferir as conferirDocumento, copiaValida, ler as lerDoc
 export { VALIDADE } from './trabalhador/comum.ts'
 export { atorCliente, clienteVeDocumento, clienteVePedido, clienteVeSetor, tarefaAVista, temArea, type AtorCliente } from './nucleo.ts'
 export { alcadaDe } from './ferramentas/bpo.ts'
-export { idDaConta, idDaPendencia, idDoLogin, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
+export { idDaConta, idDaPendencia, idDoLogin, notaDaTransferencia, TIPOS_PEDIDO } from './ferramentas/cliente.ts'
 export { aoMudarPastas, idDaRaiz, type PastasDaConexao } from './ferramentas/armazenamento.ts'
 export { soltarDocumentosDaConversa } from './conversa.ts'
 

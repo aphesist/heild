@@ -2,6 +2,7 @@
 import io
 import os
 import sys
+from itertools import product
 
 import pytest
 from reportlab.lib.pagesizes import A4
@@ -223,6 +224,9 @@ ESCRITAS_DE_CPF = [
     "Joao Pereira 1234567890 2.150,00", "Joao Pereira;1234567890;2.150,00", "Marcos Lima 12.345.678-90 1.800,00",
     # O rótulo com o número pela metade.
     "CPF final 447-05", "CPF terminado em 447-05", "CPF ***.***.447-05", "CPF: ...447-05", "CPF n. 447-05", "CPF xxx.xxx.xxx-05", "CPF 5299", "CPF parcial 390.533",
+    # A releitura de 24/12: duas distorções juntas, o rótulo com menos ainda do número, e o número ao lado de um nome sem valor na linha.
+    "PIX39O53344705", "PIX39O533447O5", "CHAVE202S41169-30", "CPF de final 447", "CPFfinal 44Z", "final 447-O5 do CPF", "CPF: 3 últimos dígitos 705",
+    "Ana Beatriz Fontes 1234567890", "Ana Beatriz Fontes 39O5334470", "3905334470 Penelope Arantes", "CPFL2345678909",
 ]
 NAO_SAO_CPF = [
     "34191.79001 01043.510047 91020.150008 1 96610000015000", "34191790010104351004791020150008196610000015000", "85800000012-3 34560328263-1 32007202631-5 12345678901-2", "85800000012 3 34560328263 1 32007202631 5 12345678901 2",
@@ -232,6 +236,7 @@ NAO_SAO_CPF = [
     "CNPJ 11.222.333/0001-81 IE 10.123.456-7", "CPF: nao informado. Vencimento 20/11/2026 Valor 1.234,56", "NSU 000123456789 AUT 123456", "Protocolo 2026.0001.2345.678",
     "CPF nao informado 20/11/2026 100,00", "agencia 1234 conta 12345-6 valor 100,00", "12ABC34501DE35", "1.234,56 2.345,67 890,12",
     "CPF na nota: nao", "CPF nao informado 1.234,56", "CPF 20/11/2026", "CPF 100,00", "CPF: isento art. 12", "Pedido 1234567890 2.150,00", "Fone (62) 3234-5678 R$ 100,00", "CPF/CNPJ do sacado: 12.ABC.345/01DE-35",
+    "CPFL Paulista instalacao 12345678", "Nosso Numero 12345678901", "Conta Contrato 1234567890", "Protocolo de entrega 1234567891", "Padaria Sol Ltda 1234567891", "Rua Joao da Silva 1234567890", "|I010|G|9.00|", "Final 447 do contrato",
 ]
 
 
@@ -239,6 +244,58 @@ NAO_SAO_CPF = [
 def test_o_cpf_vale_seja_como_for_que_o_escreveram(escrita):
     # O caso da releitura: o recibo sem uma palavra de trabalho, e a pessoa logo abaixo.
     assert achar_pessoa("RECIBO\nRecebi a quantia de R$ 3.200,00\nreferente ao combinado na saida\nLUZIA CAMPOS\n" + escrita, "recibo") == "cpf"
+
+
+# O que o OCR põe no lugar de cada algarismo (a regra da coordenação, 24/12/2026).
+TROCAS = {"0": "O", "1": "lI", "5": "S", "8": "B", "2": "Z", "6": "G"}
+PARTIR = {
+    "junto": lambda n: n, "pontos": lambda n: f"{n[:3]}.{n[3:6]}.{n[6:9]}-{n[9:]}", "hífen": lambda n: f"{n[:9]}-{n[9:]}", "espaços": lambda n: f"{n[:3]} {n[3:6]} {n[6:9]} {n[9:]}",
+    "um a um": " ".join, "sublinhado": lambda n: f"{n[:3]}_{n[3:6]}_{n[6:9]}_{n[9:]}", "travessão": lambda n: f"{n[:3]}–{n[3:6]}–{n[6:9]}–{n[9:]}", "no meio": lambda n: f"{n[:9]} {n[9:]}",
+}
+
+
+def _cpf(r) -> str:
+    n = ("0" if r.random() < 0.25 else r.choice("123456789")) + "".join(r.choice("0123456789") for _ in range(8))
+    for _ in range(2):
+        n += str(sum(int(c) * p for c, p in zip(n, range(len(n) + 1, 1, -1))) * 10 % 11 % 10)
+    return n
+
+
+def _com_trocas(n: str, quantas: int, r) -> str | None:
+    onde = [i for i, c in enumerate(n) if c in TROCAS]
+    if len(onde) < quantas:
+        return None
+    trocar = set(r.sample(onde, quantas))
+    return "".join(r.choice(TROCAS[c]) if i in trocar else c for i, c in enumerate(n))
+
+
+def escritas_com_distorcoes(semente: int, cpfs: int):
+    """Um a três algarismos trocados por letra, com cada outra distorção: colado, partido, pela metade, sem o zero da frente, sem rótulo ao lado de um nome."""
+    import random
+
+    r = random.Random(semente)
+    for _ in range(cpfs):
+        n = _cpf(r)
+        for quantas in range(4):
+            for antes, partir in product(["", "PIX", "REF", "DOC", "TED", "E", "CHAVE", "Ref.", "CPF", "CPF ", "CPF/MF n. ", "C.P.F. "], PARTIR.values()):
+                if t := _com_trocas(n, quantas, r):
+                    yield antes + partir(t)
+            if t := _com_trocas(n, quantas, r):
+                yield t + "PIX"
+                for rotulo, pedaco in product(["CPF final ", "CPF de final ", "CPF terminado em ", "CPFfinal", "CPF com os últimos dígitos ", "CPF ***.***."], [f"{t[6:9]}-{t[9:]}", t[6:9], t[8:]]):
+                    if any(c.isdigit() for c in pedaco):
+                        yield rotulo + pedaco
+            for nome, numero in product(["Ana Beatriz Fontes", "Penelope Arantes", "JOAO DA SILVA", "Zuleide Quaresma"], [n.lstrip("0"), n[1:], n[:-1]]):
+                if len(numero) >= 10 and (t := _com_trocas(numero, quantas, r)):
+                    yield from (f"{nome} {t}", f"{t} {nome}", f"{nome} {t} 2.150,00", f"{nome};{t};2.150,00")
+
+
+def test_as_distorcoes_do_cpf_juntas_seguram_o_papel():
+    """Geradas, e não escolhidas à mão: `PIX39O53344705` escapava porque junta duas, e forma um CNPJ alfanumérico válido por acaso."""
+    recibo = "RECIBO\nRecebi a quantia de R$ 3.200,00\nreferente ao combinado na saida\n"
+    escritas = list(escritas_com_distorcoes(0, 25))
+    assert len(escritas) > 10_000
+    assert [e for e in escritas if achar_pessoa(recibo + e, "recibo") != "cpf"] == []
 
 
 @pytest.mark.parametrize("numero", NAO_SAO_CPF)

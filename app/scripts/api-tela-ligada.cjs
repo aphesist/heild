@@ -731,7 +731,7 @@ let pagina = null
   ok(perdeu.errosDela.length === 0, `e a página continua sem erro${perdeu.errosDela.length ? `: ${perdeu.errosDela[0]}` : ''}`)
 
   /* ---------- 9. A conversa que o servidor gravou, aberta pela equipe ---------- */
-  const doCliente = await fetch(`${api}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: ESC, cliente_id: 'c2', nome: 'João Batista' }) }).then(async (r) => (await r.json()).token)
+  const doCliente = await fetch(`${api}/v1/auth/demonstracao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ escritorio_id: ESC, cliente_id: 'c2', pessoa_id: 'pe-c2-jo-o-batista', nome: 'João Batista' }) }).then(async (r) => (await r.json()).token)
   const escreve = async (corpo, onde = { setor: 'fiscal' }) => (await post('/v1/ferramentas/conversa.escrever_no_app', { ...onde, corpo }, { authorization: `Bearer ${doCliente}` })).corpo.dados?.conversa_id
   const falas = { cliente: `A guia de novembro já saiu? (${vez})`, equipe: `Saiu hoje cedo (${vez}).`, sistema: `Recebemos a sua mensagem (${vez}).`, ia: `A guia vence no dia 20 (${vez}).`, nota: `Conferir o valor antes de mandar (${vez}).`, whatsapp: `Mandei pelo WhatsApp também (${vez}).` }
   const fio = await escreve(falas.cliente)
@@ -765,7 +765,8 @@ let pagina = null
   for (const k of Object.keys(falas)) lidas[k] = await item(falas[k])
   await shot('conversa-do-servidor')
   const nela = (k, quem) => lidas[k].startsWith(quem) && /\d\d:\d\d/.test(lidas[k]) && (k === 'nota') === lidas[k].includes('nota interna')
-  ok(nela('cliente', 'João Batista') && nela('whatsapp', 'João Batista'), `o que o cliente escreveu, no app ou no WhatsApp, é dele (${lidas.cliente} | ${lidas.whatsapp})`)
+  // A do app leva o primeiro nome, do cadastro da pessoa do login (`itemDoCliente`).
+  ok(nela('cliente', 'João ·') && nela('whatsapp', 'João Batista'), `o que o cliente escreveu, no app ou no WhatsApp, é dele (${lidas.cliente} | ${lidas.whatsapp})`)
   ok(nela('equipe', fernanda), `o que a pessoa da equipe respondeu leva o nome dela (${lidas.equipe})`)
   ok(nela('sistema', 'mensagem automática ·') && !lidas.sistema.includes('undefined'), `a automática é do sistema (${lidas.sistema})`)
   ok(/^\S+ \(integrante\)/.test(lidas.ia) && nela('ia', ''), `a do integrante é dele (${lidas.ia})`)

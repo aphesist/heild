@@ -537,6 +537,44 @@ def test_a_marca_dagua_grande_nao_faz_do_extrato_uma_digitalizacao(tmp_path):
 
 # ---- o que a pessoa não vê não entra como dado, e o que está na imagem não some calado
 
+def _paginas(*paginas) -> bytes:
+    """Um PDF com estas páginas, cada uma com os seus passos."""
+    import io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=A4)
+    for passos in paginas:
+        for p in passos:
+            c.saveState(), p(c), c.restoreState()
+        c.showPage()
+    c.save()
+    return b.getvalue()
+
+
+def _em_curvas(texto: str, x=60, y=400):
+    """O texto desenhado como figura, sem letra nem imagem: é assim que o programa gráfico exporta."""
+    from PIL import Image, ImageDraw
+
+    e, _, d, b = ex.FONTE.getbbox(texto)
+    tela = Image.new("1", (d + 4, b + 4))
+    ImageDraw.Draw(tela).text((0, 0), texto, font=ex.FONTE, fill=1)
+
+    def passo(c):
+        for j in range(tela.height):
+            i = 0
+            while i < tela.width:
+                n = i
+                while n < tela.width and tela.getpixel((n, j)):
+                    n += 1
+                if n > i:
+                    c.rect(x + i / 2, y - j / 2, (n - i) / 2, 0.52, stroke=0, fill=1)
+                i = n + 1
+    return passo
+
+
 def _desenhar(*passos) -> bytes:
     import io
 
@@ -661,3 +699,15 @@ def test_o_valor_da_guia_lida_de_imagem_sai_em_duvida(tmp_path):
     assert r["origem_texto"] == "ocr" and r["tipo"] == "guia" and r["campos"]["valor_centavos"] == 123_456 and r["campos"]["valor_conferir"] == "leitura_incerta"
     _, r, _ = ler(tmp_path, ex.pdf(ex.GUIA), "application/pdf")
     assert r["origem_texto"] == "pdf" and r["campos"]["valor_conferir"] is None
+
+
+@pytest.mark.parametrize("escrito", ["Pagina 2 de 2", "Via do cliente", "Página 2/2 Via do banco"])
+def test_a_segunda_pagina_quase_vazia_nao_faz_da_guia_uma_imagem(tmp_path, escrito):
+    """Só conta como OCR a página que tem o que ler numa imagem."""
+    moldura = lambda c: c.rect(30, 30, 535, 782)
+    _, r, texto = ler(tmp_path, _paginas([_escrever(ex.GUIA)], [_escrever([escrito], 60), moldura]), "application/pdf")
+    assert r["origem_texto"] == "pdf" and r["faltou"] == [] and r["campos"]["valor_conferir"] is None and escrito in texto
+    # Com uma imagem, ou com letras desenhadas que o texto da página não diz, continua a ser leitura de imagem.
+    for mais in (_imagem_em(60, 300, 450, 300, ["CPF 390.533.447-05"]), _em_curvas("CPF 390.533.447-05")):
+        _, r, _ = ler(tmp_path, _paginas([_escrever(ex.GUIA)], [_escrever([escrito], 60), mais]), "application/pdf")
+        assert r["origem_texto"] == "ocr" and "pagina_de_imagem" in r["faltou"] and r["sinal_de_pessoa"] == "cpf"

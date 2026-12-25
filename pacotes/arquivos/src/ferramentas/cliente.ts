@@ -470,13 +470,18 @@ function aDeAgora(x: Linha | undefined): Linha | undefined {
 
 /**
  * A equipe do setor de antes precisa saber que o assunto já corre noutro, para os dois não responderem. É nota interna, que
- * não chega a cliente nenhum: diz um setor que esta pessoa não alcança. Uma por transferência.
+ * não chega a cliente nenhum: diz um setor que esta pessoa não alcança. Uma por transferência. A porta do servidor monta a
+ * mesma linha e só deixa passar a igual (`conferirCliente`): é a única nota que nasce da sessão do cliente.
  */
-function avisarTransferida(tx: Transacao, cv: Linha, de: Linha, para: Linha, quando: string) {
+export function notaDaTransferencia(cv: Linha, de: Linha, para: Linha, nomeDoSetor: unknown, quando: unknown): Linha {
   const id = `m${resumo(['transferida', cv.id, para.id].join('\u0000'))}`
-  if (obter('mensagem', id)) return
-  const texto = `O cliente continuou por aqui um assunto que foi transferido para ${obter('setor', String(para.setor_id))?.nome_exibido ?? para.setor_id}. A conversa transferida segue lá: combinem quem responde.`
-  gravar(tx, 'mensagem', { escritorio_id: cv.escritorio_id, criado_em: quando, atualizado_em: quando, id, conversa_id: cv.id, direcao: 'nota_interna', canal: 'sistema', autor_tipo: 'sistema', corpo: texto, origem_externa: false, extras: { transferida: { de: de.id, para: para.id }, item: { tipo: 'marco', id, texto } } })
+  const texto = `O cliente continuou por aqui um assunto que foi transferido para ${nomeDoSetor ?? para.setor_id}. A conversa transferida segue lá: combinem quem responde.`
+  return { escritorio_id: cv.escritorio_id, criado_em: quando, atualizado_em: quando, id, conversa_id: cv.id, direcao: 'nota_interna', canal: 'sistema', autor_tipo: 'sistema', corpo: texto, origem_externa: false, extras: { transferida: { de: de.id, para: para.id }, item: { tipo: 'marco', id, texto } } } as Linha
+}
+
+function avisarTransferida(tx: Transacao, cv: Linha, de: Linha, para: Linha, quando: string) {
+  const nota = notaDaTransferencia(cv, de, para, obter('setor', String(para.setor_id))?.nome_exibido, quando)
+  if (!obter('mensagem', String(nota.id))) gravar(tx, 'mensagem', nota)
 }
 
 definirEscrita({

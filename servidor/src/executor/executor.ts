@@ -413,7 +413,7 @@ async function conferirEscritas(tx: Tx, bs: BancoServidor, p: Pedido, cartaoInte
   // Antes da lista final: a trava do BPO tira das escritas a conta que já está em outro lote.
   conferirRecorte(bs, p)
   const finais = escritasFinais(bs)
-  await conferirCliente(tx, bs, ctx, finais, { daE2: daE2(p), linhas: p.comando.tipo === 'linhas' })
+  await conferirCliente(tx, bs, ctx, finais, { daE2: daE2(p), ferramenta: p.rotulo, linhas: p.comando.tipo === 'linhas' })
   for (const { tabela, id, linha } of finais) {
     const antes = bs.antes(tabela, id)
     if (tabela === 'cartao_aprovacao') {
