@@ -12,6 +12,7 @@ import { rotuloAtividade } from '@/dados/timesheet-catalogo'
 import { agoraDemo, competenciaDe, diaDe, duracaoMin, fmtH, fmtHoras, HOJE_TS, hm, rotuloCompetencia, rotuloDia, somarDias, somarMeses } from '@/dados/timesheet-tempo'
 import { useAparencia } from '@/hooks/useAparencia'
 import { repos, rotuloMotivoContestacao } from '@/nucleo/repositorios'
+import { periodoDe } from '@/nucleo/repositorios/s06-timesheet'
 import { cn } from '@/lib/utils'
 import { DetalheLinha } from './acoes'
 import { Cronometro, LancarTempo, SemanaManual, type ContextoLancamento } from './lancamento'
@@ -200,7 +201,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                         ) : i ? (
                           <span className="flex gap-1.5">
                             {(i.sugestao?.cliente_id || i.sugestao?.atividade_id) && (
-                              <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmar(i.id, 'sugestao'), { sucesso: 'Confirmado' })}>
+                              <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmar(i.id, 'sugestao', { periodo: periodoDe(i) }), { sucesso: 'Confirmado' })}>
                                 Confirmar
                               </Button>
                             )}

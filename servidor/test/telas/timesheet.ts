@@ -18,6 +18,9 @@ const item = (id: string, n: number, mais: Record<string, unknown> = {}) => () =
   gravar('item_confirmacao', { id, usuario_id: 'u7', setor_id: 'fiscal', dia: dia(n), inicio: h(n, '09:00'), fim: h(n, '10:00'), tipo: 'sessao_longa', texto: 'x', pista: 'x', sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010', minutos: 60 }, situacao: 'pendente', expira_em: emSeteDias(), ...mais })
 const ausencia = (id: string, inicio: string, mais: Record<string, unknown> = {}) => () => gravar('ausencia', { id, usuario_id: 'u7', tipo: 'folga', inicio, fim: inicio, registrada_por: 'u1', ...mais })
 
+/** O período que a tela mostra de um item de `item(id, n)`. */
+const lido = (n: number) => ({ inicio: h(n, '09:00'), fim: h(n, '10:00') })
+
 /** O formulário de lançamento como `lancamento.tsx` o monta. */
 const formulario = (n: number, de: string, ate: string, rotulo: string) => ({ cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo, setor_id: 'fiscal', inicio: h(n, de), fim: h(n, ate), descricao: '', faturavel: true })
 const interna = (n: number) => ({ cliente_id: null, atividade_id: 'INT-REUNIAO', rotulo: 'Reunião interna', setor_id: 'gestao_atendimento', inicio: h(n, '09:00'), fim: h(n, '10:00') })
@@ -55,10 +58,10 @@ export const timesheet: CasoDaTela[] = [
   caso('sessoes.estender', 'u3', ['bx-vivo', h(1, '09:01')], [{ tabela: 'atividade_pulso', onde: { usuario_id: 'u3' }, linha: { cliente_id: 'c3', fonte: 'plataforma' } }], {
     cache: { 'sessao_trabalho bx-vivo': { id: 'bx-vivo', usuario_dono_id: 'u3', cliente_id: 'c3', ao_vivo: true, fim: h(1, '09:00') } },
   }),
-  caso('itensConfirmacao.confirmar', 'u7', ['bx-item-conf', 'sugestao'], noItem('bx-item-conf', { situacao: 'confirmado' }), { preparar: item('bx-item-conf', 41) }),
-  caso('itensConfirmacao.confirmarLote', 'u7', [['bx-item-lote']], noItem('bx-item-lote', { situacao: 'confirmado' }), { preparar: item('bx-item-lote', 42, { situacao: 'marcado' }) }),
+  caso('itensConfirmacao.confirmar', 'u7', ['bx-item-conf', 'sugestao', { periodo: lido(41) }], noItem('bx-item-conf', { situacao: 'confirmado' }), { preparar: item('bx-item-conf', 41) }),
+  caso('itensConfirmacao.confirmarLote', 'u7', [['bx-item-lote'], { periodos: { 'bx-item-lote': lido(42) } }], noItem('bx-item-lote', { situacao: 'confirmado' }), { preparar: item('bx-item-lote', 42, { situacao: 'marcado' }) }),
   caso('itensConfirmacao.marcar', 'u7', ['bx-item-marca', true], noItem('bx-item-marca', { situacao: 'marcado' }), { preparar: item('bx-item-marca', 43) }),
-  caso('itensConfirmacao.descartar', 'u7', ['bx-item-fora'], noItem('bx-item-fora', { situacao: 'descartado' }), { preparar: item('bx-item-fora', 44) }),
+  caso('itensConfirmacao.descartar', 'u7', ['bx-item-fora', { periodo: lido(44) }], noItem('bx-item-fora', { situacao: 'descartado' }), { preparar: item('bx-item-fora', 44) }),
   caso('itensConfirmacao.atribuir', 'u1', ['bx-item-artefato', 'u9', 'Lia'], noItem('bx-item-artefato', { atribuido_a: 'u9' }), { preparar: item('bx-item-artefato', 45, { tipo: 'artefato', usuario_id: null }) }),
   caso('itensConfirmacao.criar', 'u7', [{ tipo: 'nao_era_esta', sessao_ref_id: 'bx-naoera', inicio: h(46, '09:00'), fim: h(46, '10:00') }], [{ tabela: 'item_confirmacao', onde: { sessao_ref_id: 'bx-naoera' }, linha: { tipo: 'nao_era_esta', usuario_id: 'u7', situacao: 'pendente' } }], {
     preparar: sessao('bx-naoera', 46),

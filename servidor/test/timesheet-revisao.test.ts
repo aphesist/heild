@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
+import { doLote } from './timesheet-ajuda.ts'
 import { config } from '../src/config.ts'
 import { invalidarEscritorio } from '../src/auth/cache-perfil.ts'
 
@@ -51,7 +52,7 @@ describe('confirmar não infla o tempo', () => {
     await sessao('ss-r-longa', { inicio: h('04', '00:30'), fim: h('04', '05:30') })
     await banco()`insert into item_confirmacao (escritorio_id, id, usuario_id, setor_id, dia, inicio, fim, tipo, texto, pista, situacao, expira_em, sugestao, sessao_ref_id)
       values (${ESC}, 'ic-r-longa', 'u7', 'fiscal', '2026-11-04', ${h('04', '00:30')}, ${h('04', '05:30')}, 'sessao_longa', 'longa', 'teste', 'pendente', now() + interval '7 days', ${banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'longa', minutos: 15 })}, 'ss-r-longa')`
-    ok(await ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ['ic-r-longa'] }))
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar_lote', await doLote(['ic-r-longa'])))
     const s = await vivas('u7', h('04', '00:00'), h('04', '06:00'))
     expect(s.map((x) => [x.confianca, minutos(x)])).toEqual([['confirmada', 15]])
   })

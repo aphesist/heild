@@ -1,6 +1,6 @@
 import { autorizar, configTimesheet, type ConfigTimesheet, type Contexto, type Escritorio } from '@heild/dominio'
 import type postgres from 'postgres'
-import { diaLocal, horaLocal, somarDias } from './tempo.ts'
+import { diaLocal, horaLocal, instante, somarDias } from './tempo.ts'
 
 /** A transação do pedido ou do job, já com o escritório fixado (RLS). */
 export type Tx = postgres.TransactionSql<Record<string, unknown>>
@@ -28,6 +28,16 @@ export async function escritorioDoTimesheet(tx: Tx): Promise<Escritorio_> {
     fechadas: await competenciasFechadas(tx),
   }
 }
+
+/* ---------- o "hoje" das regras de dia passado ---------- */
+
+let hojeFixo: string | null = null
+/** Na demonstração o dia de referência é o mesmo da tela, e não o do relógio; `null` volta ao relógio. */
+export const fixarHoje = (dia: string | null) => void (hojeFixo = dia)
+/** Hoje, para decidir o que já passou: só o dia anterior a ele vira "sem registro". */
+export const hojeDoTimesheet = (agora: number, fuso: string) => hojeFixo ?? diaLocal(agora, fuso)
+/** O instante do prazo dos itens: na demonstração, a hora do relógio no dia da tela. */
+export const agoraDoTimesheet = (agora: number, fuso: string) => (hojeFixo ? instante(hojeFixo, horaLocal(agora, fuso), fuso) : agora)
 
 /** O pulso cru some depois disto (05, 10.5): reconstruir antes daria outro resultado, só estimado. */
 export const RETENCAO_PULSO_DIAS = 90

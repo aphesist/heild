@@ -1,7 +1,7 @@
 import { autorizar, bancoAtual, contextoAtual, ErroPermissao, ErroRegra, nomeDoAtor, normalizarCnpj, registrarEvento, repos, DOMINIO_DA_NFSE, DOMINIOS_DAS_SEFAZ, dominioDePortalAceito, pedacosDoDominio, type Contexto, type Registro } from '@heild/dominio'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { jwtVerify, SignJWT } from 'jose'
-import { escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, travarPessoa, travarPessoas, type Tx } from './base.ts'
+import { agoraDoTimesheet, escritorioDoTimesheet, podeVerCliente, podeVerTarefa, PULSO_MAIS_ANTIGO_MS, RETENCAO_PULSO_DIAS, travarPessoa, travarPessoas, type Tx } from './base.ts'
 import type { OperacaoTimesheet, Preparo } from './operacoes.ts'
 import { diaLocal, somarDias } from './tempo.ts'
 
@@ -489,8 +489,10 @@ export async function limparTimesheet(tx: Tx, agora = Date.now()) {
   const codigos = await tx`delete from extensao_codigo where expira_em < ${new Date(agora - 86_400_000).toISOString()} returning 1`
   await tx`delete from extensao_token_morto where morto_em < ${new Date(agora - 90 * 86_400_000).toISOString()}`
   await tx`delete from extensao_busca where dia < ${new Date(agora - 2 * 86_400_000).toISOString().slice(0, 10)}`
-  // Os donos travados antes dos itens deles, como quem escreve.
-  const aVencer = tx`situacao in ('pendente', 'marcado') and expira_em < ${new Date(agora).toISOString()}`
+  // Os donos travados antes dos itens deles, como quem escreve. O prazo é do relógio do Timesheet:
+  // na demonstração, o da semente, que o relógio real já passou.
+  const { fuso } = await escritorioDoTimesheet(tx)
+  const aVencer = tx`situacao in ('pendente', 'marcado') and expira_em < ${new Date(agoraDoTimesheet(agora, fuso)).toISOString()}`
   const donos = await tx`select usuario_id from item_confirmacao where ${aVencer} and usuario_id is not null`
   await travarPessoas(tx, donos.map((d) => String(d.usuario_id)))
   const vencidos = await tx`update item_confirmacao set situacao = 'expirado' where ${aVencer} returning 1`
