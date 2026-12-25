@@ -90,12 +90,13 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
     return { documento_id: id, nome: nomeComoTexto(String(x.nome_arquivo)), hash: String(x.hash_sha256), sobre }
   })
 }
-/** No app o cliente abre o documento pelo login dele: o que o escritório não liberou apareceria na conversa e não abriria. */
+/**
+ * No app o cliente abre o documento pelo login dele: o que o escritório não liberou apareceria na conversa e não abriria.
+ * Só depois de conferido quem pede e de quem são os arquivos (`conferirAnexos`), e sem dizer qual deles.
+ */
 async function exigirLiberados(tx: Tx, c: Conversa, ids: string[]) {
-  // De quem ele é vem antes: a recusa abaixo diz o nome do arquivo, e o de outra empresa não se diz.
-  await conferirAnexos(tx, c, ids)
-  const [x] = await tx`select nome_arquivo from documento where id = any(${ids}) and not visivel_ao_cliente and enviado_por_tipo is distinct from 'pessoa' limit 1`
-  if (x) throw new ErroRegra('DOCUMENTO_NAO_LIBERADO', `“${nomeComoTexto(String(x.nome_arquivo))}” não está liberado ao cliente, e ele não o abriria no app. Para liberar, use “Mostrar ao cliente” no documento, em Arquivos, e anexe de novo.`, 'documento_ids')
+  const [x] = peloApp(c) ? await tx`select 1 from documento where id = any(${ids}) and not visivel_ao_cliente and enviado_por_tipo is distinct from 'pessoa' limit 1` : []
+  if (x) throw new ErroRegra('DOCUMENTO_NAO_LIBERADO', 'Um dos anexos não está liberado ao cliente, e ele não o abriria no app. Para liberar, use “Mostrar ao cliente” no documento, em Arquivos, e anexe de novo.', 'documento_ids')
 }
 type Anexos = Awaited<ReturnType<typeof conferirAnexos>>
 /** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo, com que nome e o que o distingue de outro igual. */
@@ -694,7 +695,6 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       carregar: async (tx, e, ctx) => {
         const r = await umaConversa(tx, e)
         if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, r.s.id)
-        if (peloApp(r.s) && e.documento_ids.length) await exigirLiberados(tx, r.s, e.documento_ids)
         return r
       },
       resumo: async (e, c, tx, { destino, assunto }) => {
@@ -702,7 +702,11 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const citada = e.responde_a ? await mensagemCitada(tx, c, e.responde_a) : null
         return `Enviar a ${q.para}${assunto ? `, no e-mail “${assunto}”` : ''}${citada ? `, em resposta a “${semDisfarce(citada.corpo)}”` : ''}: “${e.texto}”${q.anexos}`
       },
-      congelar: async (e, c, tx, ctx) => ({ quem_fala: nomeDeQuemFala(ctx), assunto: await assuntoDaConversa(tx, c), anexos: await anexosNoCartao(tx, c, e.documento_ids), destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }),
+      congelar: async (e, c, tx, ctx) => {
+        const anexos = await anexosNoCartao(tx, c, e.documento_ids)
+        await exigirLiberados(tx, c, e.documento_ids)
+        return { quem_fala: nomeDeQuemFala(ctx), assunto: await assuntoDaConversa(tx, c), anexos, destino: JSON.stringify(await destinatarioDaConversa(tx, c)) }
+      },
       pedido: 'enviar uma mensagem ao cliente',
       quem_aprova: (c) => ({ responsavel_id: c.responsavel_id, setor_id: c.setor_id }),
       executar: async ({ tx, ctx, e, s: c, aprovada_por, congelado, evento }) => {
@@ -714,6 +718,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         if (!canal && !a_mao) await exigirClienteAtivo(tx, c)
         const natureza = canal ? await conferirEnvio(d, tx, c, canal, { a_mao }) : 'resposta'
         const anexos = await conferirAnexos(tx, c, e.documento_ids)
+        await exigirLiberados(tx, c, e.documento_ids)
         const assunto = await assuntoDaConversa(tx, c)
         conferirCongelado(congelado, { assunto, anexos, destino: await destinatarioDaConversa(tx, c) })
         const citada = e.responde_a ? (await mensagemCitada(tx, c, e.responde_a)).id_externo : null

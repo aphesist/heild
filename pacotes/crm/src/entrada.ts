@@ -3,7 +3,7 @@ import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
 import { marcarConferencia, NOME_DO_SETOR, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
 import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
-import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
+import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAlcanca, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
 import { avisarChegada, clienteEscreveu, seguirTransferencia, voltarAoAtendimento } from './chegada.ts'
 import { falaPorVarios } from './registro.ts'
 import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
@@ -362,9 +362,13 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
  */
 async function avisarNumeroAntigo(tx: Tx, c: Conversa) {
   const [n] = await tx`
-    select n.responsavel_id, n.setor_id from conversa a join conversa n on n.escritorio_id = a.escritorio_id and n.transferida_de = a.id
+    select n.responsavel_id, n.setor_id, n.cliente_id from conversa a join conversa n on n.escritorio_id = a.escritorio_id and n.transferida_de = a.id
     where a.canal_id = ${c.canal_id} and a.identidade_id = ${c.identidade_id} and n.canal_id <> a.canal_id and n.status <> 'resolvida' and n.arquivado_em is null order by n.criado_em desc limit 1`
-  if (n) await avisarDaConversa(tx, c, await quemAvisar(tx, [n.responsavel_id], c), 'O cliente escreveu no número antigo', `O assunto dele já está com o setor ${NOME_DO_SETOR[String(n.setor_id)] ?? n.setor_id}, em outro número. Se for a continuação, transfira esta conversa também.`)
+  if (!n) return
+  const para = await quemAvisar(tx, [n.responsavel_id], c)
+  // Quem gere o setor desta pode não abrir a outra: aí o aviso não diz de que setor ela é.
+  const todosVeem = (await quemAlcanca(tx, para, n as unknown as Conversa)).length === para.length
+  await avisarDaConversa(tx, c, para, 'O cliente escreveu no número antigo', `O assunto dele já está ${todosVeem ? `com o setor ${NOME_DO_SETOR[String(n.setor_id)] ?? n.setor_id}, em outro número` : 'em outra conversa, em outro número'}. Se for a continuação, transfira esta conversa também.`)
 }
 
 const esperaTriagem = (canal: Canal, c: Conversa) => canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')

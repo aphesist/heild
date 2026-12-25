@@ -106,6 +106,9 @@ describe('responder pelo app', () => {
     const responder = (documento_ids: string[]) => chamar(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids })
     const interno = await arquivo(m, sql, c)
     expect(await responder([interno])).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO', mensagem: expect.stringContaining('“Mostrar ao cliente”') })
+    expect(JSON.stringify(await responder([interno]))).not.toContain('.pdf')
+    // Quem não vê a conversa é barrado antes: nem fica sabendo se o arquivo está liberado.
+    expect(await chamar(m, c.esc, 'u-fiscal', 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [interno] })).toMatchObject({ resultado: 'negado' })
     expect(await integrante(c, 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [interno] })).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO' })
     const alheio = await guiaLiberada(m, sql, c)
     await sql`update documento set cliente_id = 'c-2' where escritorio_id = ${c.esc} and id = ${alheio}`
@@ -122,6 +125,8 @@ describe('responder pelo app', () => {
     await sql`update documento set visivel_ao_cliente = false where escritorio_id = ${c.esc} and id = ${x}`
     await expect(decidir(m, c.esc, 'u-ana', { cartao_id: p.cartao_id, decisao: 'aprovar' })).rejects.toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO' })
     await sql`update documento set visivel_ao_cliente = true where escritorio_id = ${c.esc} and id = ${x}`
+    // O que ele mesmo mandou, ele abre: não precisa estar liberado.
+    await sql`update documento set visivel_ao_cliente = false, enviado_por_tipo = 'pessoa' where escritorio_id = ${c.esc} and id = ${y}`
     expect((await responder([x, y])).resultado).toBe('ok')
     const l = await saidas(c, a.id)
     expect(l).toHaveLength(1)
@@ -214,10 +219,22 @@ describe('a conversa transferida que ficou aberta', () => {
     expect(l).toHaveLength(3)
     const antigas = await sql`select titulo, corpo, destinatario_ids, acao->>'conversa_id' as conversa_id from notificacao where escritorio_id = ${c.esc} and titulo = 'O cliente escreveu no número antigo'`
     expect(antigas).toMatchObject([{ destinatario_ids: ['u-admin'], conversa_id: l.at(-1).id, corpo: expect.stringContaining('Fiscal') }])
+    // Quem gere a origem recebe quando a continuação não é de ninguém: se não a abre, o aviso não diz o setor dela.
+    await sql`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${c.esc}, 'u-gere', 'p-gere', 'Gestora da Origem', 'gestor', 'u-gere@teste.invalid', 'ativo')`
+    await sql`insert into vinculo_setor (escritorio_id, usuario_id, setor_id, modo, vigente_de) values (${c.esc}, 'u-gere', ${velha.setor_id}, 'gestao', '2026-01-01')`
+    await sql`update conversa set responsavel_id = null where id = ${t.conversa_id}`
+    await sql`update conversa set status = 'resolvida' where id = ${l.at(-1).id}`
+    await sql`update conversa set resolvida_em = now() - interval '90 days', ultima_mensagem_em = now() - interval '90 days' where id = ${l.at(-1).id}`
+    await sql`delete from notificacao where escritorio_id = ${c.esc}`
+    await escreve(m, c.sessao, { de, texto: 'ainda espero' })
+    const [aviso] = await sql`select corpo, destinatario_ids from notificacao where escritorio_id = ${c.esc} and titulo = 'O cliente escreveu no número antigo'`
+    expect(aviso).toMatchObject({ corpo: expect.stringContaining('em outra conversa'), destinatario_ids: expect.arrayContaining(['u-gere']) })
+    expect(aviso!.corpo).not.toContain('Fiscal')
     // De quem nunca foi transferido, a conversa nova entra na fila calada, como antes.
+    await sql`delete from notificacao where escritorio_id = ${c.esc}`
     const outro = novoContato()
     await contatoDoCliente(sql, c.esc, outro)
     await escreve(m, c.sessao, { de: outro, texto: 'oi' })
-    expect(await sql`select 1 from notificacao where escritorio_id = ${c.esc} and titulo = 'O cliente escreveu no número antigo'`).toHaveLength(1)
+    expect(await sql`select 1 from notificacao where escritorio_id = ${c.esc} and titulo = 'O cliente escreveu no número antigo'`).toHaveLength(0)
   })
 })
