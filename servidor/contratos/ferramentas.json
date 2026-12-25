@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "9144b2d57c4cded3",
+  "catalogo_hash": "c4b4049cd7e4c8c4",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4507,12 +4507,17 @@
     {
       "name": "conversa_marcar_lida",
       "nome": "conversa.marcar_lida",
-      "description": "A pessoa leu a conversa: o contador de mensagens não lidas volta a zero para a equipe. Vale também na resolvida.",
+      "description": "A pessoa leu a conversa até a mensagem dita, a última que a tela mostrou: para a equipe, só contam como não lidas as que chegaram depois dela. Vale também na resolvida.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "ate_mensagem_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80
@@ -4527,7 +4532,8 @@
           }
         },
         "required": [
-          "conversa_id"
+          "conversa_id",
+          "ate_mensagem_id"
         ],
         "additionalProperties": false
       },
@@ -9451,7 +9457,7 @@
         "openWorldHint": false
       },
       "x-heild-nivel": "ler",
-      "x-heild-setor": "geral",
+      "x-heild-setor": "gestao_atendimento",
       "x-heild-modulo": "crm",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",

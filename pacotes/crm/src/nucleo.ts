@@ -31,6 +31,7 @@ import {
 } from '@heild/processos'
 import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
 import type { Armazem } from './armazem.ts'
+import { ehNaoAchou, impedimentoDaConta, type CtxDaLeitura } from './alcance.ts'
 import { conferirPedido } from './destino.ts'
 import type { Buscar, PortaSegredos } from './externo.ts'
 
@@ -177,8 +178,8 @@ export interface OpcoesFerramenta<E extends z.ZodObject, S, R> {
   /** Ferramenta do app do cliente: só a conta de cliente a usa, sobre a própria empresa. As outras são só da equipe. */
   do_cliente?: boolean
   recorte?: string
-  /** Lê e trava o alvo. A autorização usa o que saiu daqui, na mesma transação do efeito. */
-  carregar?: (tx: Tx, e: z.output<E>, ctx: ContextoExec) => Promise<Carregado<S>>
+  /** Lê e trava o alvo. A autorização usa o que saiu daqui, na mesma transação do efeito. Primeiro se quem pede o vê (`alcance.ts`), só então o resto. */
+  carregar?: (tx: Tx, e: z.output<E>, ctx: CtxDaLeitura) => Promise<Carregado<S>>
   /** Conferência além de `autorizar` (ex.: só Gestor de Gestão e Atendimento). Lança `ErroPermissao`. */
   conferir?: (ctx: ContextoExec, e: z.output<E>, s: S) => void
   /** O que a pessoa lê antes de aprovar: o texto vai sempre inteiro. Se faltar espaço, quem corta é a tela, nunca aqui. */
@@ -249,13 +250,31 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
   const meta: Ferramenta = doCatalogo ?? { nome: o.nome, modulo: 'crm', setor: 'alvo', ...o.meta! }
   const leitura = meta.nivel === 'ler'
   const entrada = (leitura ? o.entrada : o.entrada.extend({ validar_apenas: z.boolean().optional(), chave_idempotencia: z.string().min(8).max(200).optional() })).strict()
-  const carregar = async (tx: Tx, e: z.output<E>, ctx: ContextoExec) => (o.carregar ? o.carregar(tx, e, ctx) : ({ alvo: {} as Alvo, s: null as S } as Carregado<S>))
+  const carregar = async (tx: Tx, e: z.output<E>, ctx: CtxDaLeitura) => (o.carregar ? o.carregar(tx, e, ctx) : ({ alvo: {} as Alvo, s: null as S } as Carregado<S>))
+  /** A leitura do pedido: o que não depende do registro se diz antes de lê-lo, e o que não se vê responde como o que não existe. */
+  const ler = async (tx: Tx, e: z.output<E>, ctx: ContextoExec) => {
+    daEquipeOuDoCliente(ctx)
+    const semAlvo = meta.setor === 'alvo' ? null : autorizarFerramenta(ctx, meta, {})
+    if (semAlvo && !semAlvo.permitido) throw new ErroPermissao(o.nome, semAlvo.motivo)
+    try {
+      return await carregar(tx, e, { ...ctx, autorizar: (alvo) => {
+        const dec = autorizarFerramenta(ctx, meta, alvo)
+        if (!dec.permitido) throw new ErroPermissao(o.nome, dec.motivo)
+      } })
+    } catch (erro) {
+      const motivo = ehNaoAchou(erro) ? impedimentoDaConta(ctx) : null
+      throw motivo ? new ErroPermissao(o.nome, motivo) : erro
+    }
+  }
 
-  const autorizar = (ctx: ContextoExec, e: z.output<E>, alvo: Alvo, s: S) => {
+  const daEquipeOuDoCliente = (ctx: ContextoExec) => {
     // O catálogo expõe `conversa.responder` e `conversa.criar` ao cliente (o chat do app dele), sem olhar
     // de quem é a conversa. A caixa do CRM é só da equipe: a conta de cliente não entra por aqui.
     if (o.do_cliente ? ctx.ator.tipo !== 'pessoa_cliente' || !ctx.ator.cliente_id : ctx.ator.tipo === 'pessoa_cliente')
       throw new ErroPermissao(o.nome, o.do_cliente ? 'Isto é do app do cliente.' : 'O atendimento do escritório não está disponível na conta de cliente.')
+  }
+  const autorizar = (ctx: ContextoExec, e: z.output<E>, alvo: Alvo, s: S) => {
+    daEquipeOuDoCliente(ctx)
     const dec = autorizarFerramenta(ctx, meta, alvo)
     if (!dec.permitido) throw new ErroPermissao(o.nome, dec.motivo)
     o.conferir?.(ctx, e, s)
@@ -294,6 +313,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       if (chave) await tx`update idempotencia set status_http = ${env.resultado === 'aguardando_aprovacao' ? 202 : 200}, resposta = ${tx.json(env as never)} where chave = ${chave}`
       return env
     }
+    let lendo = true
     try {
       let r = null as R
       if (o.fora) {
@@ -302,7 +322,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
             const [ja] = await tx`select ferramenta, hash_argumentos, resposta from idempotencia where chave = ${chave}`
             if (ja?.resposta && ja.hash_argumentos === hash) throw new Respondida(ja.resposta as Envelope)
           }
-          const c = await carregar(tx, e, ctx)
+          const c = await ler(tx, e, ctx)
+          lendo = false
           if (autorizar(ctx, e, c.alvo, c.s)) throw new ErroPermissao(o.nome, 'Só uma pessoa faz isto.')
           return c.s
         })
@@ -312,7 +333,9 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
       // O registro do que já saiu para fora não é cortado pelo prazo do pedido; a escrita comum, sim.
       return await (o.fora ? comEscritorio : comEscritorioNoPrazo)(d.sql, ctx.escritorio_id, async (tx) => {
         await reservar(tx)
-        const lido = await carregar(tx, e, ctx)
+        lendo = true
+        const lido = await ler(tx, e, ctx)
+        lendo = false
         const { alvo, s } = lido
         const cartao = autorizar(ctx, e, alvo, s) && !(await o.dispensa_cartao?.(tx, e, s))
         if (cartao) {
@@ -327,7 +350,8 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     } catch (erro) {
       if (erro instanceof Respondida) return erro.envelope
       if (erro instanceof SoValidou) return { resultado: 'ok', dados: { validado: true, ...o.previa?.(erro.dados as Record<string, unknown>) } }
-      if (erro instanceof ErroPermissao) {
+      if (erro instanceof ErroPermissao || (lendo && ehNaoAchou(erro))) {
+        // O que não existe e o que não se vê deixam o mesmo registro: quem pediu lê os próprios eventos.
         await comEscritorio(d.sql, ctx.escritorio_id, (tx) => d.eventos.gravar(tx, ctx, { nome: o.nome, ferramenta: o.nome, nivel: meta.nivel, resultado: 'negado', texto: `Negado: ${erro.message}` }))
       }
       throw erro
@@ -340,13 +364,13 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     definicao: definirFerramenta({ nome: o.nome, versao: o.versao ?? 1, descricao_modelo: o.descricao, entrada: entrada as z.ZodObject, meta, exposta_mcp: o.mcp ?? false, recorte: o.recorte ?? 'geral', executar: (e, ctx) => executar(e as Record<string, unknown>, ctx) }),
     pedir: async (tx, ctx, bruta, do_sistema) => {
       const e = o.entrada.strict().parse(bruta) as z.output<E>
-      const lido = await carregar(tx, e, ctx)
+      const lido = await carregar(tx, e, { ...ctx, pelo_cartao: true })
       autorizar(ctx, e, lido.alvo, lido.s)
       return cartaoDe(tx, ctx, e, lido, do_sistema)
     },
     refazer: async (tx, ctx, bruta, para) => {
       const e = o.entrada.strict().parse(bruta) as z.output<E>
-      const lido = await carregar(tx, e, ctx)
+      const lido = await carregar(tx, e, { ...ctx, pelo_cartao: true })
       const s = o.fixar && para.texto ? o.fixar(lido.s, para.texto) : lido.s
       const estranho = await conferirPedido(tx, para, await paraDe(tx, ctx, e, { ...lido, s }))
       return { resumo: estranho ? '' : ((await o.resumo?.(e, s, tx, para.texto ?? {})) ?? o.descricao), alvo: lido.alvo, estranho }
@@ -354,7 +378,7 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
     aprovada: async (tx, ctx, bruta, quem, cartao_id, para) => {
       const v = o.entrada.strict().safeParse(bruta)
       if (!v.success) throw new ErroEntrada(v.error.issues.map((i) => ({ campo: i.path.join('.') || '(entrada)', mensagem: i.message })))
-      const { alvo, s, certo, dados } = await carregar(tx, v.data as z.output<E>, ctx)
+      const { alvo, s, certo, dados } = await carregar(tx, v.data as z.output<E>, { ...ctx, pelo_cartao: true })
       // A lista do cartão é do dia do pedido. Quem aprova precisa poder fazer isto agora, onde a conversa está agora.
       const pode = autorizarFerramenta(quem, meta, alvo)
       if (!pode.permitido || quem.ator.tipo !== 'pessoa') throw new ErroPermissao(o.nome, pode.permitido ? 'Só uma pessoa decide um cartão de aprovação.' : pode.motivo)

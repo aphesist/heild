@@ -6,6 +6,8 @@ import { CONECTORES } from '../adaptadores/contrato.ts'
 import { adaptadorDe, CLAUSULA_RISCO, conferirSaude, conforme, contextoDoCanal, ehEmail, encerrarSessao, enderecoEmUso, hashDaClausula, lerCanal, mudarSituacao, NUMERO_EM_USO, situacaoDoAceite, triagemDo, type Canal } from '../canal.ts'
 import { fluxoDoCanal } from '../atendimento.ts'
 import { ErroConector } from '../externo.ts'
+import { ehNaoAchou, ve } from '../alcance.ts'
+import { contatoDaIdentidade } from '../conversa.ts'
 import { ferramentaCrm, Id, requisicaoAtual, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { chaveDoFornecedor, ehTelefone, problemaDoTexto } from '../texto.ts'
 
@@ -317,10 +319,13 @@ export function ferramentasDeCanal(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Se a janela de 24 h da API oficial está aberta para um contato e até quando.',
       meta: { nivel: 'ler', setor: 'geral' },
       entrada: z.object({ canal_id: Id, identidade_id: Id }),
-      executar: async ({ tx, e }) => {
+      executar: async ({ tx, ctx, e }) => {
         const c = await lerCanal(tx, e.canal_id)
         if (c.conector !== 'whatsapp_cloud') return { aberta: true, ate: null }
-        const [k] = await tx`select max(ultima_entrada_em) as em from contato_canal where canal_id = ${c.id} and identidade_id = ${e.identidade_id}`
+        // De contato que quem pede não vê, a resposta é a de quem nunca escreveu.
+        const contato = await contatoDaIdentidade(tx, e.identidade_id).catch((x) => { if (ehNaoAchou(x)) return null; throw x })
+        const visto = contato !== null && ve(ctx, { cliente_id: contato.cliente_id })
+        const [k] = visto ? await tx`select max(ultima_entrada_em) as em from contato_canal where canal_id = ${c.id} and identidade_id = ${e.identidade_id}` : []
         const ate = k?.em ? new Date(new Date(k.em).getTime() + 24 * 3_600_000) : null
         return { aberta: ate !== null && ate > d.agora(), ate }
       },

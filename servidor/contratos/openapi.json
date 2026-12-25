@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API da Heild (B1, local)",
-    "version": "9144b2d57c4cded3",
+    "version": "c4b4049cd7e4c8c4",
     "description": "Gerado de pacotes/dominio. Não edite: rode npm run contratos."
   },
   "servers": [
@@ -60985,7 +60985,7 @@
     "/v1/ferramentas/conversa.marcar_lida": {
       "post": {
         "operationId": "conversa_marcar_lida",
-        "summary": "A pessoa leu a conversa: o contador de mensagens não lidas volta a zero para a equipe. Vale também na resolvida.",
+        "summary": "A pessoa leu a conversa até a mensagem dita, a última que a tela mostrou: para a equipe, só contam como não lidas as que chegaram depois dela. Vale também na resolvida.",
         "tags": [
           "crm"
         ],
@@ -61003,6 +61003,11 @@
                     "minLength": 1,
                     "maxLength": 80
                   },
+                  "ate_mensagem_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
                   "validar_apenas": {
                     "type": "boolean"
                   },
@@ -61013,7 +61018,8 @@
                   }
                 },
                 "required": [
-                  "conversa_id"
+                  "conversa_id",
+                  "ate_mensagem_id"
                 ],
                 "additionalProperties": false
               }
@@ -112997,7 +113003,7 @@
           }
         },
         "x-heild-nivel": "ler",
-        "x-heild-setor": "geral",
+        "x-heild-setor": "gestao_atendimento",
         "x-heild-modulo": "crm",
         "x-heild-aprovacao": "nunca",
         "x-heild-idempotencia": "natural",

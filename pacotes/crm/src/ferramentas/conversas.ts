@@ -3,7 +3,8 @@ import { autorizarFerramenta, cancelarCartao, enfileirar, ErroPermissao, ErroReg
 import { enderecoAConfirmar, nomeAConfirmar, NOME_DO_SETOR, semDisfarce, type Destinatario } from '@heild/integrantes'
 import { rotear } from '../atendimento.ts'
 import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from '../canal.ts'
-import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, contatoDaIdentidade, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, lerConversa, levarCadeia, liberarMudanca, marcarLida, nomeDeQuemFala, peloApp, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
+import { anexosDe, contatoDe, conversaDe, ve, type CtxDaLeitura } from '../alcance.ts'
+import { alvoDa, clienteArquivado, assuntoDaConversa, clienteCerto, exigirClienteAtivo, documentosAConfirmar, ANEXO_SEM_CLIENTE, anexosDeFora, atendeSetor, canalDaConversa, canalDoSetor, comCadeia, criarConversa, descadastrar, descadastro, exigirRemetente, falar, gravarMensagem, interromperFluxo, levarCadeia, liberarMudanca, marcarLida, nomeDeQuemFala, peloApp, quemFala, remetenteAConfirmar, responsavelDaCarteira, semProva, type Conversa, type ExtrasDeSaida } from '../conversa.ts'
 import { ctxSistema, Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, requisicaoAtual, setoresVisiveis, type DepsCrm, type FerramentaCrm, type Visiveis } from '../nucleo.ts'
 import { aQuem, destinatarioDaConversa, destinoMudou, mesmoDestinatario } from '../destino.ts'
 import { ehAviso, impedimento, naturezaDoEnvio } from '../saida.ts'
@@ -23,14 +24,14 @@ const DO_SISTEMA = ['triada', 'sem_escolha', 'triagem_perguntou', 'lead', 'opt_o
 const LOTE = 50
 
 /** Uma conversa, ou a seleção (4.3): cada uma é autorizada por si, e todas passam ou nenhuma. */
-export const umaConversa = async (tx: Tx, e: { conversa_id: string }) => {
-  const c = await lerConversa(tx, e.conversa_id)
+export const umaConversa = async (tx: Tx, e: { conversa_id: string }, ctx: CtxDaLeitura) => {
+  const c = await conversaDe(tx, ctx, e.conversa_id)
   return { alvo: alvoDa(c), certo: clienteCerto(c), s: c }
 }
-const variasConversas = (nome: string) => async (tx: Tx, e: { conversa_ids: string[] }, ctx: ContextoExec) => {
+const variasConversas = (nome: string) => async (tx: Tx, e: { conversa_ids: string[] }, ctx: CtxDaLeitura) => {
   const s: Conversa[] = []
   // Em ordem de id: duas seleções cruzadas não se travam.
-  for (const id of [...new Set(e.conversa_ids)].sort()) s.push(await lerConversa(tx, id))
+  for (const id of [...new Set(e.conversa_ids)].sort()) s.push(await conversaDe(tx, ctx, id))
   for (const c of s) {
     const dec = autorizarFerramenta(ctx, metadadosDoCatalogo(nome) ?? { nome, modulo: 'crm', nivel: 'executar', setor: 'alvo' }, alvoDa(c))
     if (!dec.permitido) throw new ErroPermissao(nome, dec.motivo)
@@ -257,8 +258,8 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       meta: { nivel: 'ler' },
       mcp: true,
       entrada: z.object({ conversa_id: Id, visao: z.enum(['compacta', 'tela']).default('compacta'), cursor: Cursor, limite: z.number().int().min(0).max(100).optional() }),
-      carregar: async (tx, e) => {
-        const c = await lerConversa(tx, e.conversa_id, false)
+      carregar: async (tx, e, ctx) => {
+        const c = await conversaDe(tx, ctx, e.conversa_id, { travar: false })
         return { alvo: alvoDa(c), s: c }
       },
       executar: async ({ tx, ctx, e, s: c }) => {
@@ -281,8 +282,8 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       meta: { nivel: 'ler' },
       mcp: true,
       entrada: z.object({ conversa_id: Id, visao: z.enum(['compacta', 'tela']).default('tela'), cursor: Cursor, limite: z.number().int().min(1).max(100).optional() }),
-      carregar: async (tx, e) => {
-        const c = await lerConversa(tx, e.conversa_id, false)
+      carregar: async (tx, e, ctx) => {
+        const c = await conversaDe(tx, ctx, e.conversa_id, { travar: false })
         return { alvo: alvoDa(c), s: c }
       },
       executar: async ({ tx, e, s }) => {
@@ -296,8 +297,8 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       nome: 'conversa.criar',
       descricao: 'Abre uma conversa com um contato pelo número ou caixa do setor; se já houver uma aberta no setor, devolve essa. O assunto do e-mail, só uma pessoa escreve aqui: do integrante, ele vem do modelo ou vai no cartão de email.enviar.',
       entrada: z.object({ setor: Setor, identidade_id: Id, canal_id: Id.optional(), assunto: Assunto.optional() }),
-      carregar: async (tx, e) => {
-        const contato = await contatoDaIdentidade(tx, e.identidade_id)
+      carregar: async (tx, e, ctx) => {
+        const contato = await contatoDe(tx, ctx, e.identidade_id, e.setor, 'conversa.criar')
         return { alvo: { setor_id: e.setor, cliente_id: contato.cliente_id }, s: contato }
       },
       executar: async ({ tx, ctx, e, s: k, evento }) => {
@@ -337,15 +338,17 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
     }),
     ferramentaCrm(d, {
       nome: 'conversa.marcar_lida',
-      descricao: 'A pessoa leu a conversa: o contador de mensagens não lidas volta a zero para a equipe. Vale também na resolvida.',
+      descricao: 'A pessoa leu a conversa até a mensagem dita, a última que a tela mostrou: para a equipe, só contam como não lidas as que chegaram depois dela. Vale também na resolvida.',
       meta: { nivel: 'executar' },
-      entrada: z.object({ conversa_id: Id }),
+      entrada: z.object({ conversa_id: Id, ate_mensagem_id: Id }),
       carregar: umaConversa,
-      executar: async ({ tx, ctx, s: c, evento }) => {
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
         const p = pessoaDe(ctx, 'conversa.marcar_lida')
-        const mudou = await marcarLida(tx, c.id)
+        const [m] = await tx`select id from mensagem where id = ${e.ate_mensagem_id} and conversa_id = any(${await cadeiaDe(tx, c.id)})`
+        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Mensagem não encontrada nesta conversa.', 'ate_mensagem_id')
+        const { mudou, nao_lidas } = await marcarLida(tx, c.id, e.ate_mensagem_id)
         if (mudou) await evento(daConversa(c, 'marcar_lida', `${p.nome} leu a conversa`))
-        return { conversa_id: c.id, nao_lidas: 0 }
+        return { conversa_id: c.id, nao_lidas }
       },
     }),
     ferramentaCrm(d, {
@@ -419,7 +422,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       meta: { nivel: 'executar' },
       entrada: z.object({ conversa_id: Id, quem: z.enum(['cliente', 'interno']), ate: z.iso.datetime({ offset: true }).optional(), tarefa_id: Id.optional() }),
       carregar: umaConversa,
-      executar: async ({ tx, e, s: c, evento }) => {
+      executar: async ({ tx, ctx, e, s: c, evento }) => {
         aberta(c)
         if (c.no_fluxo) throw new ErroRegra('NO_FLUXO', 'A conversa ainda está no atendimento automático. Assuma primeiro.', 'conversa_id')
         const ate = e.ate ? new Date(e.ate) : null
@@ -427,7 +430,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         const tarefa_id = e.tarefa_id ?? c.tarefa_id
         if (e.quem === 'interno') {
           if (!tarefa_id) throw new ErroRegra('FALTA_TAREFA', 'Para aguardar internamente, diga de qual tarefa a conversa depende.', 'tarefa_id')
-          await tarefaDaConversa(tx, c, tarefa_id, true)
+          await tarefaDaConversa(tx, ctx, c, tarefa_id, true)
         }
         await tx`update conversa set status = ${e.quem === 'cliente' ? 'aguardando_cliente' : 'aguardando_interno'}, aguardando_ate = ${ate}, tarefa_id = ${e.quem === 'interno' ? tarefa_id : c.tarefa_id} where id = ${c.id}`
         await evento(daConversa(c, 'marcar_aguardando', e.quem === 'cliente' ? 'Conversa aguardando o cliente' : 'Conversa aguardando tarefa interna', { quem: e.quem, ate, tarefa_id: e.quem === 'interno' ? tarefa_id : null }))
@@ -473,7 +476,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       carregar: umaConversa,
       executar: async ({ tx, ctx, e, s: c, evento }) => {
         let tarefa_id = e.tarefa_id
-        if (tarefa_id) await tarefaDaConversa(tx, c, tarefa_id, false)
+        if (tarefa_id) await tarefaDaConversa(tx, ctx, c, tarefa_id, false)
         else {
           if (!e.titulo) throw new ErroRegra('FALTA_CAMPO', 'Dê um título à tarefa.', 'titulo')
           const setor = e.setor ?? c.setor_id
@@ -681,7 +684,7 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
         // Nem depois de confirmado: a confirmação diz quem escreveu, na palavra de alguém da equipe. Prova é do provedor.
         if (m.sem_prova) throw new ErroRegra('REMETENTE_NAO_CONFIRMADO', 'Este e-mail chegou sem prova de que foi o cliente que mandou. Ele não serve de autorização, nem com o remetente confirmado: peça a resposta por outro meio.', 'mensagem_id')
         if (!c.cliente_id || c.cliente_inferido) throw new ErroRegra('CLIENTE_A_CONFIRMAR', 'Confirme de qual cliente é a conversa antes de registrar a autorização.', 'conversa_id')
-        await tarefaDaConversa(tx, c, e.tarefa_id, false)
+        await tarefaDaConversa(tx, ctx, c, e.tarefa_id, false)
         const prova = { mensagem_id: m.id, conversa_id: c.id, ato: e.ato, texto: cortar(String(m.corpo ?? ''), 500), recebida_em: m.criado_em, registrada_por: idDoAtor(ctx.ator), registrada_em: d.agora() }
         await tx`update tarefa set extras = jsonb_set(coalesce(extras, '{}'::jsonb), '{autorizacoes}', coalesce(extras->'autorizacoes', '[]'::jsonb) || ${tx.json([prova] as never)}) where id = ${e.tarefa_id} and not coalesce(extras->'autorizacoes', '[]'::jsonb) @> ${tx.json([{ mensagem_id: m.id, ato: e.ato }] as never)}`
         await evento(daConversa(c, 'registrar_autorizacao', `Autorização do cliente registrada: ${e.ato}`, { mensagem_id: m.id, tarefa_id: e.tarefa_id, ato: e.ato }))
@@ -693,7 +696,8 @@ export function ferramentasDeConversa(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Envia uma mensagem ao cliente pela conversa, identificada com quem fala. Do integrante, vira cartão para uma pessoa aprovar.',
       entrada: z.object({ conversa_id: Id, texto: Texto, documento_ids: z.array(Id).max(5).default([]), responde_a: Id.optional() }),
       carregar: async (tx, e, ctx) => {
-        const r = await umaConversa(tx, e)
+        const r = await umaConversa(tx, e, ctx)
+        await anexosDe(tx, ctx, e.documento_ids)
         if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, r.s.id)
         return r
       },
@@ -778,10 +782,10 @@ async function assumir(tx: Tx, c: Conversa, usuario_id: string) {
   await tx`update conversa set responsavel_id = ${usuario_id}, status = 'em_atendimento', assumida_em = clock_timestamp(), aguardando_ate = null where id = ${c.id}`
 }
 
-/** Tarefa que se liga à conversa: existe, é do mesmo cliente e, para esperar, ainda está aberta. */
-async function tarefaDaConversa(tx: Tx, c: Conversa, tarefa_id: string, precisa_aberta: boolean) {
-  const [t] = await tx`select cliente_id, status from tarefa where id = ${tarefa_id} and arquivado_em is null`
-  if (!t || (t.cliente_id && c.cliente_id && t.cliente_id !== c.cliente_id) || (t.cliente_id && !c.cliente_id)) throw new ErroRegra('TAREFA_INVALIDA', 'A tarefa não existe ou é de outro cliente.', 'tarefa_id')
+/** Tarefa que se liga à conversa: existe, quem pede a vê, é do mesmo cliente e, para esperar, ainda está aberta. */
+async function tarefaDaConversa(tx: Tx, ctx: ContextoExec, c: Conversa, tarefa_id: string, precisa_aberta: boolean) {
+  const [t] = await tx`select setor_id, cliente_id, status from tarefa where id = ${tarefa_id} and arquivado_em is null`
+  if (!t || !ve(ctx, { setor_id: t.setor_id, cliente_id: t.cliente_id }) || (t.cliente_id && c.cliente_id && t.cliente_id !== c.cliente_id) || (t.cliente_id && !c.cliente_id)) throw new ErroRegra('TAREFA_INVALIDA', 'A tarefa não existe ou é de outro cliente.', 'tarefa_id')
   if (precisa_aberta && (t.status === 'concluida' || t.status === 'cancelada')) throw new ErroRegra('TAREFA_ENCERRADA', 'Essa tarefa já terminou.', 'tarefa_id')
 }
 

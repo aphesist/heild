@@ -108,7 +108,7 @@ describe('responder pelo app', () => {
     expect(await responder([interno])).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO', mensagem: expect.stringContaining('“Mostrar ao cliente”') })
     expect(JSON.stringify(await responder([interno]))).not.toContain('.pdf')
     // Quem não vê a conversa é barrado antes: nem fica sabendo se o arquivo está liberado.
-    expect(await chamar(m, c.esc, 'u-fiscal', 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [interno] })).toMatchObject({ resultado: 'negado' })
+    expect(await chamar(m, c.esc, 'u-fiscal', 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [interno] })).toMatchObject({ codigo: 'NAO_ENCONTRADO', campo: 'conversa_id' })
     expect(await integrante(c, 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [interno] })).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO' })
     const alheio = await guiaLiberada(m, sql, c)
     await sql`update documento set cliente_id = 'c-2' where escritorio_id = ${c.esc} and id = ${alheio}`
@@ -145,24 +145,29 @@ describe('responder pelo app', () => {
 })
 
 describe('marcar como lida', () => {
-  it('zera o contador uma vez, também na resolvida; é de pessoa da equipe que vê a conversa', async () => {
+  it('conta como lida até a mensagem vista, uma vez, também na resolvida; é de pessoa da equipe que vê a conversa', async () => {
     const c = await cenario()
     const a = await noApp(c, { responsavel_id: 'u-ana' })
     await chega(c, a.id, 'nova')
     const previa = (await lerCv(a.id)).extras.tela.previa
     expect((await lerCv(a.id)).extras.tela.naoLidas).toBe(2)
-    expect(await integrante(c, 'conversa.marcar_lida', { conversa_id: a.id })).toMatchObject({ resultado: 'negado' })
-    expect(await chamar(m, c.esc, 'u-fiscal', 'conversa.marcar_lida', { conversa_id: a.id })).toMatchObject({ resultado: 'negado' })
+    const [primeira, vista] = (await mensagensDe(sql, c.esc, a.id)).filter((x) => x.direcao === 'entrada').map((x) => String(x.id))
+    expect(await integrante(c, 'conversa.marcar_lida', { conversa_id: a.id, ate_mensagem_id: vista })).toMatchObject({ resultado: 'negado' })
+    expect(await chamar(m, c.esc, 'u-fiscal', 'conversa.marcar_lida', { conversa_id: a.id, ate_mensagem_id: vista })).toMatchObject({ resultado: 'erro', codigo: 'NAO_ENCONTRADO' })
+    expect(await chamar(m, c.esc, 'u-ana', 'conversa.marcar_lida', { conversa_id: a.id, ate_mensagem_id: 'nao-existe' })).toMatchObject({ codigo: 'NAO_ENCONTRADO', campo: 'ate_mensagem_id' })
     expect((await lerCv(a.id)).extras.tela.naoLidas).toBe(2)
+    // A que chegou entre abrir a conversa e marcar continua por ler.
+    expect(await ok(m, c.esc, 'u-ana', 'conversa.marcar_lida', { conversa_id: a.id, ate_mensagem_id: primeira })).toEqual({ conversa_id: a.id, nao_lidas: 1 })
+    expect((await lerCv(a.id)).extras.tela.naoLidas).toBe(1)
     await sql`update conversa set status = 'resolvida' where id = ${a.id}`
-    for (let n = 0; n < 2; n++) expect(await ok(m, c.esc, 'u-ana', 'conversa.marcar_lida', { conversa_id: a.id })).toEqual({ conversa_id: a.id, nao_lidas: 0 })
+    for (let n = 0; n < 2; n++) expect(await ok(m, c.esc, 'u-ana', 'conversa.marcar_lida', { conversa_id: a.id, ate_mensagem_id: vista })).toEqual({ conversa_id: a.id, nao_lidas: 0 })
     expect((await lerCv(a.id)).extras.tela).toMatchObject({ naoLidas: 0, previa })
-    expect(await sql`select 1 from evento where escritorio_id = ${c.esc} and nome = 'conversa.marcar_lida' and resultado = 'ok'`).toHaveLength(1)
+    expect(await sql`select 1 from evento where escritorio_id = ${c.esc} and nome = 'conversa.marcar_lida' and resultado = 'ok'`).toHaveLength(2)
     // A que nunca teve contador (a dos números) não ganha um.
     const de = novoContato()
     await escreve(m, c.sessao, { de, texto: 'oi' })
     const w = (await conversasDe(sql, c.esc)).at(-1)
-    await ok(m, c.esc, 'u-admin', 'conversa.marcar_lida', { conversa_id: w.id })
+    await ok(m, c.esc, 'u-admin', 'conversa.marcar_lida', { conversa_id: w.id, ate_mensagem_id: (await mensagensDe(sql, c.esc, w.id))[0].id })
     expect((await lerCv(w.id)).extras?.tela).toBeUndefined()
   })
   it('assumir também é ler', async () => {

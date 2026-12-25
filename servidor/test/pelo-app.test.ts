@@ -140,6 +140,61 @@ describe('a conversa do app, escrita pelo cliente', () => {
     expect((await adm`select status from conversa where escritorio_id = ${ESC} and id = ${vazia.id}`)[0]!.status).toBe('aguardando_cliente')
   })
 
+  it('a mensagem vazia é recusada, e a que tem o texto só no item também: a equipe lê a coluna', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    await adm`insert into conversa (escritorio_id, id, setor_id, status, cliente_id, canal_resposta_atual, ultima_mensagem_em) values (${ESC}, 'zz-vazia', 'contabil', 'em_atendimento', 'c1', 'chat_app', now())`
+    const gravar = (id: string, x: object) => operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'mensagem', linha: { id, conversa_id: 'zz-vazia', direcao: 'entrada', canal: 'chat_app', autor_tipo: 'pessoa', origem_externa: true, ...x } }], remover: [] })
+    const item = (x: object) => ({ extras: { item: { tipo: 'mensagem', de: 'cliente', ...x } } })
+    for (const x of [{ corpo: '' }, { corpo: '  ' }, { corpo: null }, item({ texto: 'Só aqui' }), item({ texto: 'Só aqui', anexos: [{ nome: 'x.pdf', tipo: 'pdf' }] })]) {
+      const r = await gravar('zz-vazia-1', x)
+      expect([r.corpo.codigo, r.corpo.campo], JSON.stringify(x)).toEqual(['CAMPO_OBRIGATORIO', 'mensagem.corpo'])
+    }
+    expect(await adm`select 1 from mensagem where escritorio_id = ${ESC} and conversa_id = 'zz-vazia'`).toHaveLength(0)
+    for (const [n, x] of [{ corpo: 'Oi' }, item({ anexos: [{ nome: 'x.pdf', tipo: 'pdf' }] }), item({ audio: { duracao: '0:05', transcricao: '' } })].entries()) expect((await gravar(`zz-vazia-ok-${n}`, x)).status, JSON.stringify(x)).toBe(200)
+  })
+
+  it('o documento que o cliente manda é dele: quem enviou, a origem, a ficha e o caminho são do servidor, e isso não muda depois', async () => {
+    const [p] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Lívia Prado', 'cliente') returning id`
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', pessoa_id: String(p!.id) })
+    const doc = (id: string, x: object = {}) => ({ id, cliente_id: 'c1', tipo: 'extrato', competencia: '2026-10', nome_arquivo: `${id}.pdf`, mime: 'application/pdf', tamanho_bytes: 10, hash_sha256: 'x', caminho: '', backend_id: 'a1', origem: 'upload_cliente_app', visivel_ao_cliente: false, versao: 1, ...x })
+    const gravar = (linha: object) => operacao(app, cliente, { tipo: 'linhas', gravar: [{ tabela: 'documento', linha }], remover: [] })
+    const ler = async (id: string) => (await adm`select * from documento where escritorio_id = ${ESC} and id = ${id}`)[0]
+    const forjado = { origem: 'upload_equipe', enviado_por_tipo: 'usuario', enviado_por_id: 'u1', caminho: `${ESC}/c2/folha.pdf`, versao: 9, criado_em: '2020-01-01T00:00:00.000Z', metadados: { do_escritorio: true, origem_confirmada: 'Bruno Costa' }, extras: { pasta: ['Interno'], quando: 'hoje', tamanho: '10 KB', por: 'Bruno Costa', forcarVisivel: true, entregas: [{ quem: 'Bruno Costa', acao: 'visto' }], s09: { semOrigem: false } } }
+    const r = await gravar(doc('zz-forja', forjado))
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200)
+    const d = await ler('zz-forja')
+    const do_servidor = { origem: 'upload_cliente_app', enviado_por_tipo: 'pessoa', enviado_por_id: p!.id }
+    expect(d).toMatchObject({ ...do_servidor, caminho: '', versao: 1, visivel_ao_cliente: true, metadados: null, nome_arquivo: 'zz-forja.pdf', tipo: 'extrato', competencia: '2026-10' })
+    expect(d!.extras).toEqual({ pasta: ['Interno'], quando: 'hoje', tamanho: '10 KB', por: 'Lívia Prado (cliente)' })
+    expect(Math.abs(Date.now() - new Date(d!.criado_em as string).getTime())).toBeLessThan(60_000)
+    const arquivado = await gravar(doc('zz-forja-2', { arquivado_em: '2026-01-01T00:00:00Z' }))
+    expect([arquivado.status, arquivado.corpo.codigo, arquivado.corpo.campo]).toEqual([403, 'NEGADO', 'documento.arquivado_em'])
+    // Versão nova só de documento da empresa dele.
+    await adm`insert into documento ${adm({ escritorio_id: ESC, ...doc('zz-doc-alheio', { cliente_id: 'c2' }) } as never)}`
+    const versao = await gravar(doc('zz-forja-3', { versao_de: 'zz-doc-alheio' }))
+    expect([versao.status, versao.corpo.codigo, versao.corpo.campo]).toEqual([403, 'NEGADO', 'documento.versao_de'])
+    expect((await gravar(doc('zz-forja-4', { versao_de: 'zz-forja' }))).status).toBe(200)
+    // Depois de gravado, quem enviou também não se troca.
+    await gravar({ ...doc('zz-forja'), ...forjado })
+    expect(await ler('zz-forja')).toMatchObject(do_servidor)
+  })
+
+  it('a conversa nasce num setor que atende o cliente: o que não existe, o interno e o desligado são recusados', async () => {
+    const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1' })
+    const nascer = (id: string, ...setores: string[]) => operacao(app, cliente, { tipo: 'linhas', gravar: setores.map((setor_id) => ({ tabela: 'conversa', linha: { id: id + setor_id, setor_id, status: 'aguardando_cliente', cliente_id: 'c1', canal_resposta_atual: 'chat_app' } })), remover: [] })
+    await adm`update setor set ativo = false where escritorio_id = ${ESC} and codigo = 'consultor'`
+    try {
+      for (const setor of ['nao_existe', 'financeiro_escritorio', 'consultor', '']) {
+        const r = await nascer('zz-setor', setor)
+        expect([r.status, r.corpo.codigo, r.corpo.campo], setor).toEqual([403, 'NEGADO', 'conversa.setor_id'])
+      }
+    } finally {
+      await adm`update setor set ativo = true where escritorio_id = ${ESC} and codigo = 'consultor'`
+    }
+    expect(await adm`select 1 from conversa where escritorio_id = ${ESC} and id like 'zz-setor%'`).toHaveLength(0)
+    expect((await nascer('zz-setor-', 'fiscal', 'notas', 'contabil', 'dp', 'societario', 'consultor', 'bpo_financeiro', 'gestao_atendimento')).status).toBe(200)
+  })
+
   it('o pedido de serviço e o nome confirmado não se apagam: com o papel da API, o `delete` não alcança linha nenhuma', async () => {
     const linhas = {
       interesse_servico: { escritorio_id: ESC, cliente_id: 'c1', servico_id: 'zz-servico', pessoa_nome: 'Lívia Prado' },

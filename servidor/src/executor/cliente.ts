@@ -23,6 +23,7 @@ const LIGACOES: Record<string, string | Partial<Record<string, string>>> = {
   mensagem_id: 'mensagem',
   tarefa_id: 'tarefa',
   tarefa_pai_id: 'tarefa',
+  versao_de: { documento: 'documento' },
   documento_id: { registro_entrega: 'documento', bpo_entrega: 'documento' },
   cobranca_id: 'cobranca',
   contrato_id: 'contrato_honorarios',
@@ -87,6 +88,15 @@ const DA_MENSAGEM = new Set([...DA_LINHA, 'direcao', 'canal', 'autor_tipo', 'aut
 const DOS_EXTRAS = new Set(['item', 'anexos', 'autor_nome', 'cliente_id', 'cliente_certo'])
 /** Na conversa que nasce dele, valem o setor e o pedido a que ela se liga. O resto da lista o servidor escreve por cima. */
 const DA_CONVERSA = new Set(['id', 'escritorio_id', 'cliente_id', 'setor_id', 'tarefa_id', 'pessoa_id', 'pessoa_nome', 'pessoa_nome_cliente', 'status', 'canal_resposta_atual', 'ultima_mensagem_em', 'ordem', 'criado_em', 'atualizado_em', 'versao_linha', 'extras'])
+
+/** Os setores que atendem o cliente: os que o app dele abre (`setoresDas`, em `app/src/cliente/contexto.ts`). Financeiro do escritório e os outros internos, não. */
+const ATENDEM_O_CLIENTE = ['fiscal', 'notas', 'contabil', 'dp', 'societario', 'consultor', 'bpo_financeiro', 'gestao_atendimento']
+/**
+ * Do documento que ele manda, valem o arquivo (nome, tipo, tamanho, competência) e a que ele se liga. Quem enviou, a origem,
+ * se está visível, os dados e a ficha o servidor escreve por cima; outra coluna preenchida é recusada.
+ */
+const DO_DOCUMENTO = new Set(['id', 'escritorio_id', 'cliente_id', 'tipo', 'competencia', 'nome_arquivo', 'mime', 'tamanho_bytes', 'hash_sha256', 'origem', 'enviado_por_tipo', 'enviado_por_id', 'backend_id', 'caminho', 'visivel_ao_cliente', 'versao', 'versao_de', 'tarefa_id', 'mensagem_id', 'metadados', 'extras', 'ordem', 'criado_em', 'atualizado_em', 'versao_linha'])
+const QUEM_ENVIOU = ['origem', 'enviado_por_tipo', 'enviado_por_id'] as const
 
 export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[]): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
@@ -176,6 +186,10 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
         soEstas('mensagem.extras', extras, DOS_EXTRAS)
         const anexos = await documentosDe(extras.anexos)
         const item = itemDoCliente(m, await nomeDoLogin(), anexos)
+        // A mensagem diz algo no próprio texto. O texto que veio só no item seria perdido: quem o lê é a equipe, pela coluna.
+        const texto = textoDe(m.corpo)?.trim()
+        const so_no_item = textoDe((extras.item as Linha | null | undefined)?.texto)?.trim()
+        if (!texto && (so_no_item || !(item.anexos?.length || item.audio))) throw new ErroApi('CAMPO_OBRIGATORIO', { campo: 'mensagem.corpo', mensagem: 'Escreva a mensagem ou anexe um arquivo.' })
         // O que o áudio diz é o que o app dele ouviu, o mesmo do item: sem áudio, não há o que transcrever.
         if (m.transcricao && m.transcricao !== item.audio?.transcricao) throw new ErroApi('NEGADO', { campo: 'mensagem.transcricao', mensagem: 'Isso quem preenche é o escritório.' })
         Object.assign(m, {
@@ -191,6 +205,8 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
     if (tabela === 'conversa' && linha && !antes) {
       const c = linha as Linha
       soEstas('conversa', c, DA_CONVERSA)
+      const [setor] = await tx`select 1 from setor where codigo = ${textoDe(c.setor_id) ?? ''} and codigo = any(${ATENDEM_O_CLIENTE}) and ativo and arquivado_em is null`
+      if (!setor) throw new ErroApi('NEGADO', { campo: 'conversa.setor_id', mensagem: 'Este setor não atende pelo app.' })
       const [x] = await tx`select (select nome from cliente where id = ${meu}) as cliente, (select least(min(ordem), 0) - 1 from conversa) as ordem`
       const nome = (await nomeDoLogin()) ?? ''
       const falou = escritas.some((e) => e.tabela === 'mensagem' && e.linha && !bs.antes('mensagem', e.id) && (e.linha as Linha).conversa_id === c.id && (e.linha as Linha).direcao === 'entrada')
@@ -199,6 +215,20 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
         extras: { pessoa_nome: nome, tela: { cliente: x!.cliente, pessoa: { nome, papel: 'contato', contato: 'app' }, canal: 'app', prazoMin: null, previa: '', janelaAberta: false } },
       })
       c.criado_em = c.atualizado_em = c.ultima_mensagem_em = await agora()
+    }
+    // Quem mandou o arquivo é quem entrou no app: ele não envia por alguém do escritório, nem troca depois quem enviou.
+    if (tabela === 'documento' && linha && antes) for (const c of QUEM_ENVIOU) (linha as Linha)[c] = antes[c]
+    if (tabela === 'documento' && linha && !antes) {
+      const doc = linha as Linha
+      soEstas('documento', doc, DO_DOCUMENTO)
+      const { pasta, quando, tamanho } = (doc.extras ?? {}) as Record<string, unknown>
+      Object.assign(doc, {
+        origem: 'upload_cliente_app', enviado_por_tipo: 'pessoa', enviado_por_id: eu.pessoa_id ?? null, visivel_ao_cliente: true, versao: doc.versao_de ? doc.versao : 1, metadados: null,
+        // O caminho é o do armazenamento, e quem guarda o arquivo é o servidor: daqui ele apontaria para o de outra empresa.
+        caminho: '',
+        extras: { pasta, quando, tamanho, por: `${(await nomeDoLogin()) ?? 'Pessoa'} (cliente)` },
+      })
+      doc.criado_em = doc.atualizado_em = await agora()
     }
     if (tabela === 'tarefa' && antes?.arquivado_em) throw new ErroApi('NEGADO', { campo: 'tarefa.arquivado_em', mensagem: 'Esta tarefa foi arquivada pelo escritório: escreva na conversa.' })
     if (tabela === 'tarefa' && linha && antes) {

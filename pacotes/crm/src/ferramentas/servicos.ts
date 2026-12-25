@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { catalogoServicos } from '@heild/dominio'
 import { autorizarFerramenta, ErroRegra, idDoAtor, type Tx } from '@heild/processos'
 import { avisar, gestores } from '../canal.ts'
+import { exigirVer, naoAchou } from '../alcance.ts'
 import { ferramentaCrm, Id, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 
 const GA = 'gestao_atendimento'
@@ -93,10 +94,13 @@ export function ferramentasDeServico(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Diz no que deu o interesse do cliente num serviço extra: contratado ou sem interesse. Contratar de fato é na ficha do cliente. Depois de encerrado, o cliente pode pedir de novo. O integrante só propõe, por cartão.',
       meta: { nivel: 'executar', setor: GA, exige_aprovacao: 'se_integrante' },
       entrada: z.object({ interesse_id: Id, desfecho: z.enum(['contratado', 'sem_interesse']) }),
-      carregar: async (tx, e) => {
+      carregar: async (tx, e, ctx) => {
         const [i] = await tx`select * from interesse_servico where id = ${e.interesse_id} for update`
-        if (!i) throw new ErroRegra('NAO_ENCONTRADO', 'Interesse não encontrado.', 'interesse_id')
-        return { alvo: { setor_id: GA, cliente_id: String(i.cliente_id) }, s: i }
+        const ausente = naoAchou('Interesse não encontrado.', 'interesse_id')
+        if (!i) throw ausente
+        const alvo = { setor_id: GA, cliente_id: String(i.cliente_id) }
+        exigirVer(ctx, alvo, ausente)
+        return { alvo, s: i }
       },
       resumo: async (e, s, tx) => {
         const [c] = await tx`select nome from cliente where id = ${s.cliente_id}`

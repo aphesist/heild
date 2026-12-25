@@ -3,6 +3,7 @@ import { normalizarCnpj } from '@heild/dominio'
 import { autorizarFerramenta, comEscritorio, ErroPermissao, ErroRegra, idDoAtor, metadadosDoCatalogo, nomeDoAtor } from '@heild/processos'
 import { CATEGORIAS_DE_ENVIO, CategoriaEnvio, type Destinatario, modeloPedePessoa, modoDeEnvioPara, modosDeEnvio, temTexto, VARIAVEIS_DO_SISTEMA } from '@heild/integrantes'
 import { ehEmail, lerCanal, type Canal } from '../canal.ts'
+import { anexosDe, contatoDe, conversaDe, exigirVer, naoAchou, ve } from '../alcance.ts'
 import { alvoDa, assuntoDaConversa, canalDoSetor, clienteCerto, contatoDaIdentidade, criarConversa, descadastro, documentoLimpo, exigirRemetente, lerConversa, liberarMudanca, nomeDeQuemFala, quemFala, responsavelDaCarteira, semProva, type Contato, type Conversa } from '../conversa.ts'
 import { destinatarioDe } from '../destino.ts'
 import { ErroConector } from '../externo.ts'
@@ -45,7 +46,9 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
         .object({ conversa_id: Id.optional(), identidade_id: Id.optional(), setor: Setor.optional(), modelo_id: Id, registro_id: Id.optional(), variaveis: z.record(Variavel, Valor).default({}), documento_ids: z.array(Id).max(5).default([]), quando: z.iso.datetime({ offset: true }).optional(), em_lote: z.boolean().default(false) }),
       carregar: async (tx, e, ctx): Promise<Carregado<Destino & { modelo: Modelo }>> => {
         const [m] = await tx`select id, nome, assunto, setor_id, textos, variaveis, nome_externo, categoria, idioma from modelo_mensagem where id = ${e.modelo_id} and arquivado_em is null`
-        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo de mensagem não encontrado.', 'modelo_id')
+        const ausente = naoAchou('Modelo de mensagem não encontrado.', 'modelo_id')
+        if (!m) throw ausente
+        exigirVer(ctx, { setor_id: String(m.setor_id) }, ausente)
         const modelo = m as unknown as Modelo
         // Entre as redações do modelo, a do dia; a que o cartão mostrou é a que sai.
         const redacao = modelo.textos[soma(`${e.conversa_id ?? e.identidade_id}:${d.agora().toISOString().slice(0, 10)}`) % modelo.textos.length]!
@@ -53,7 +56,10 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           if (!e.registro_id) return null
           const c = CategoriaEnvio.safeParse(modelo.categoria)
           if (!c.success) throw new ErroRegra('REGISTRO_INVALIDO', 'Este modelo não tem categoria: escreva as variáveis dele.', 'registro_id')
-          const r = await lerDoRegistro(tx, { categoria: c.data, id: e.registro_id, cliente_id: certo ? cliente_id : null, variaveis: modelo.variaveis })
+          // A tarefa de um setor que quem pede não vê responde como a que não existe.
+          const [t] = ctx.pelo_cartao ? [] : await tx`select setor_id, cliente_id from tarefa where id = ${e.registro_id}`
+          const visto = !t || ve(ctx, { setor_id: t.setor_id, cliente_id: t.cliente_id })
+          const r = await lerDoRegistro(tx, { categoria: c.data, id: visto ? e.registro_id : '', cliente_id: certo ? cliente_id : null, variaveis: modelo.variaveis })
           const sobrepoe = Object.keys(r.valores).find((v) => v in e.variaveis)
           if (sobrepoe) throw new ErroRegra('VARIAVEL_DO_SISTEMA', `{${sobrepoe}} vem do registro do cliente: não a escreva.`, 'variaveis')
           return r
@@ -67,14 +73,16 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
           return { assunto, assunto_de_integrante, destino: await destinatarioDe(tx, { canal, identidade_id, assunto, assunto_de_integrante }) }
         }
         if (e.conversa_id) {
-          const c = await lerConversa(tx, e.conversa_id)
+          const c = await conversaDe(tx, ctx, e.conversa_id)
+          await anexosDe(tx, ctx, e.documento_ids)
           if (ctx.ator.tipo === 'integrante') await exigirRemetente(tx, c.id)
           const registro = await doRegistro(c.cliente_id, clienteCerto(c))
           return { alvo: alvoDa(c), certo: clienteCerto(c), dados: registro?.valores, s: { conversa: c, contato: null, setor_id: c.setor_id, cliente_id: c.cliente_id, modelo, registro, redacao, ...(await paraOnde(c, c.identidade_id, c.setor_id)) } }
         }
         if (!e.identidade_id) throw new ErroRegra('FALTA_CAMPO', 'Diga a conversa ou o contato.', 'conversa_id')
-        const k = await contatoDaIdentidade(tx, e.identidade_id)
         const setor_id = e.setor ?? modelo.setor_id
+        const k = await contatoDe(tx, ctx, e.identidade_id, setor_id, 'mensagem.enviar_modelo')
+        await anexosDe(tx, ctx, e.documento_ids)
         const certo = k.cliente_id !== null && !k.cliente_inferido
         const registro = await doRegistro(k.cliente_id, certo)
         return { alvo: { setor_id, cliente_id: k.cliente_id }, certo, dados: registro?.valores, s: { conversa: null, contato: k, setor_id, cliente_id: k.cliente_id, modelo, registro, redacao, ...(await paraOnde(null, k.identidade_id, setor_id)) } }
@@ -167,7 +175,9 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       carregar: async (tx, e, ctx) => {
         if (e.modelo_id) {
           const [m] = await tx`select setor_id from modelo_mensagem where id = ${e.modelo_id} for update`
-          if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Modelo não encontrado.', 'modelo_id')
+          const ausente = naoAchou('Modelo não encontrado.', 'modelo_id')
+          if (!m) throw ausente
+          exigirVer(ctx, { setor_id: String(m.setor_id) }, ausente)
           // Trazer o modelo de outro setor exige gerir os dois.
           const dec = autorizarFerramenta(ctx, { nome: 'modelo_mensagem.salvar', modulo: 'crm', nivel: 'executar', setor: 'alvo', gestao: true }, { setor_id: String(m.setor_id) })
           if (!dec.permitido) throw new ErroPermissao('modelo_mensagem.salvar', dec.motivo)
@@ -203,13 +213,15 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Leva uma mensagem que caiu na conversa errada (recebida, ou enviada pelo celular do escritório) para outra conversa da mesma pessoa, com os documentos dela. Com a própria conversa como destino, confirma a mensagem marcada em dúvida. O documento a que alguém já deu outro cliente fica como está.',
       meta: { nivel: 'executar' },
       entrada: z.object({ mensagem_id: Id, conversa_destino_id: Id }),
-      carregar: async (tx, e) => {
+      carregar: async (tx, e, ctx) => {
+        const ausente = naoAchou('Mensagem não encontrada.', 'mensagem_id')
         const [m] = await tx`select id, conversa_id, direcao, origem_externa, extras from mensagem where id = ${e.mensagem_id}`
-        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Mensagem não encontrada.', 'mensagem_id')
+        if (!m) throw ausente
+        await conversaDe(tx, ctx, String(m.conversa_id), { travar: false, ausente })
         // Trava as duas na mesma ordem sempre.
         const ids = [String(m.conversa_id), e.conversa_destino_id].sort()
         const l: Conversa[] = []
-        for (const id of new Set(ids)) l.push(await lerConversa(tx, id))
+        for (const id of new Set(ids)) l.push(await conversaDe(tx, ctx, id))
         const origem = l.find((c) => c.id === m.conversa_id)!
         return { alvo: alvoDa(origem), s: { m, origem, destino: l.find((c) => c.id === e.conversa_destino_id)! } }
       },
@@ -242,10 +254,11 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Transcreve o áudio de uma mensagem recebida, pelo serviço de transcrição ligado.',
       meta: { nivel: 'executar' },
       entrada: z.object({ mensagem_id: Id }),
-      carregar: async (tx, e) => {
+      carregar: async (tx, e, ctx) => {
+        const ausente = naoAchou('Mensagem não encontrada.', 'mensagem_id')
         const [m] = await tx`select id, conversa_id, transcricao, extras from mensagem where id = ${e.mensagem_id}`
-        if (!m) throw new ErroRegra('NAO_ENCONTRADO', 'Mensagem não encontrada.', 'mensagem_id')
-        return { alvo: alvoDa(await lerConversa(tx, String(m.conversa_id), false)), s: m }
+        if (!m) throw ausente
+        return { alvo: alvoDa(await conversaDe(tx, ctx, String(m.conversa_id), { travar: false, ausente })), s: m }
       },
       fora: async (_e, ctx, m) => {
         if (m.transcricao) return null
@@ -273,8 +286,9 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Escreve um e-mail novo a um contato, pela caixa do setor. Para responder um e-mail recebido, use conversa.responder. Do integrante, vira cartão.',
       meta: { nivel: 'executar', irreversivel: true, exige_aprovacao: 'se_integrante' },
       entrada: z.object({ setor: Setor, identidade_id: Id, assunto: Assunto.refine((v) => v.length >= 3, 'Escreva o assunto.'), texto: Texto, documento_ids: z.array(Id).max(5).default([]) }),
-      carregar: async (tx, e) => {
-        const k = await contatoDaIdentidade(tx, e.identidade_id)
+      carregar: async (tx, e, ctx) => {
+        const k = await contatoDe(tx, ctx, e.identidade_id, e.setor, 'email.enviar')
+        await anexosDe(tx, ctx, e.documento_ids)
         const destino = await destinatarioDe(tx, { canal: await canalDoSetor(tx, e.setor, true), identidade_id: k.identidade_id })
         return { alvo: { setor_id: e.setor, cliente_id: k.cliente_id }, certo: k.cliente_id !== null && !k.cliente_inferido, s: { ...k, destino } }
       },
@@ -335,8 +349,8 @@ export function ferramentasDeMensagem(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Uma pessoa confirma o telefone ou o e-mail que um integrante cadastrou ou mudou e, se disser, o nome do contato. Até lá, nada sai sozinho para esse endereço, e o nome não entra em mensagem automática. Repita o endereço como está no cadastro: é o que se está conferindo.',
       meta: { nivel: 'executar' },
       entrada: z.object({ setor: Setor, identidade_id: Id, valor: z.string().trim().min(3).max(200), nome: z.string().trim().min(1).max(120).optional() }),
-      carregar: async (tx, e) => {
-        const k = await contatoDaIdentidade(tx, e.identidade_id)
+      carregar: async (tx, e, ctx) => {
+        const k = await contatoDe(tx, ctx, e.identidade_id, e.setor, 'identidade.confirmar')
         return { alvo: { setor_id: e.setor, cliente_id: k.cliente_id }, s: k }
       },
       conferir: (ctx) => {

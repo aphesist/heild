@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { autorizarFerramenta, ErroPermissao, ErroRegra, hashDe, metadadosDoCatalogo, type Tx } from '@heild/processos'
+import { exigirVer, naoAchou, quemLe, ve, type CtxDaLeitura } from '../alcance.ts'
 import { acharIdentidade, atendeSetor, documentoLimpo } from '../conversa.ts'
 import { Cursor, cursorDe, ferramentaCrm, Id, instante, lerCursor, type DepsCrm, type FerramentaCrm } from '../nucleo.ts'
 import { cnpjCerto, ehTelefone } from '../texto.ts'
@@ -18,11 +19,14 @@ const Regime = z.enum(['simples', 'presumido', 'real', 'mei', 'imune_isento', 'p
 const Qualificacao = z.object({ regime: Regime.optional(), porte: z.string().max(60).optional(), servicos: z.array(z.string().min(2).max(80)).max(20).optional(), contabilidade_atual: z.string().max(200).optional(), observacao: z.string().max(1000).optional() }).strict()
 const Dados = z.object({ empresa_nome: z.string().trim().min(2).max(200).optional(), cnpj: z.string().max(20).optional(), responsavel_id: Id.optional(), qualificacao: Qualificacao.optional(), valor_proposta: z.number().int().min(0).max(100_000_000).optional(), servicos_propostos: z.array(z.string().min(2).max(80)).max(30).optional(), proxima_acao_em: z.iso.datetime({ offset: true }).optional() })
 
-const lerLead = async (tx: Tx, e: { lead_id: string }) => {
+const lerLead = async (tx: Tx, e: { lead_id: string }, ctx: CtxDaLeitura) => {
   const [l] = await tx`select * from lead where id = ${e.lead_id} and arquivado_em is null for update`
-  if (!l) throw new ErroRegra('NAO_ENCONTRADO', 'Lead não encontrado.', 'lead_id')
+  const ausente = naoAchou('Lead não encontrado.', 'lead_id')
+  if (!l) throw ausente
   const lead = l as unknown as Lead
-  return { alvo: { setor_id: GA, cliente_id: lead.cliente_id }, s: lead }
+  const alvo = { setor_id: GA, cliente_id: lead.cliente_id }
+  exigirVer(ctx, alvo, ausente)
+  return { alvo, s: lead }
 }
 const vivo = (l: Lead) => {
   if (l.cliente_id) throw new ErroRegra('LEAD_JA_CLIENTE', 'Este lead já virou cliente.', 'lead_id')
@@ -160,7 +164,7 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
       }),
       carregar: lerLead,
       resumo: (e) => `Fechar o contrato e cadastrar o cliente ${e.perfil_inicial.nome}`,
-      executar: async ({ tx, ctx, e, s, evento }) => {
+      executar: async ({ tx, ctx, e, s, evento, aprovada_por }) => {
         vivo(s)
         if (s.etapa === 'perdido') throw new ErroRegra('LEAD_PERDIDO', 'Reabra o lead antes de fechar o contrato.', 'lead_id')
         const dec = autorizarFerramenta(ctx, metadadosDoCatalogo('cliente.criar')!, {})
@@ -172,8 +176,13 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
         if (!documento) throw new ErroRegra('DOCUMENTO_INVALIDO', 'O CPF ou CNPJ não confere.', 'perfil_inicial.documento')
         // O código é sequencial por escritório: a trava evita dois iguais.
         await tx`select pg_advisory_xact_lock(hashtextextended(${`cliente_codigo:${ctx.escritorio_id}`}, 0))`
-        const [ja] = await tx`select c.nome, c.arquivado_em, d.nome as fundido_em from cliente c left join cliente d on d.id = c.fundido_em where ${documentoLimpo(tx, 'c.documento')} = ${documento} limit 1`
+        const [ja] = await tx`select c.id, c.nome, c.arquivado_em, d.id as fundido_id, d.nome as fundido_em from cliente c left join cliente d on d.id = c.fundido_em where ${documentoLimpo(tx, 'c.documento')} = ${documento} limit 1`
         // O documento é único no cadastro, e o arquivado conta (BE-SYNC): não dá para criar outro.
+        // O nome é para juntar o lead ao cliente certo: só o lê quem tem esse cliente, e o da fusão, na carteira.
+        if (ja) {
+          const le = await quemLe(tx, ctx, aprovada_por)
+          if (![ja.id, ja.fundido_id].every((id) => !id || ve(le, { cliente_id: String(id) }))) throw new ErroRegra('CLIENTE_JA_EXISTE', 'Já existe cadastro com esse documento. Fale com quem gere a carteira.', 'perfil_inicial.documento')
+        }
         if (ja?.fundido_em) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} tem esse documento e foi fundido em ${ja.fundido_em}. Junte o lead a ${ja.fundido_em}.`, 'perfil_inicial.documento', 'Use lead.fundir_com_cliente.')
         if (ja?.arquivado_em) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} tem esse documento e está arquivado. Desarquive o cliente e junte o lead a ele.`, 'perfil_inicial.documento')
         if (ja) throw new ErroRegra('CLIENTE_JA_EXISTE', `${ja.nome} já é cliente com esse documento. Junte o lead a ele.`, 'perfil_inicial.documento', 'Use lead.fundir_com_cliente.')
@@ -196,8 +205,8 @@ export function ferramentasDeLead(d: DepsCrm): FerramentaCrm[] {
       descricao: 'O lead já é cliente: liga a pessoa e as conversas dele ao cliente que existe e arquiva o lead. O integrante só propõe, por cartão.',
       meta: { nivel: 'executar', setor: GA, exige_aprovacao: 'se_integrante' },
       entrada: z.object({ lead_id: Id, cliente_id: Id, papel: z.string().trim().min(2).max(60).optional() }),
-      carregar: async (tx, e) => {
-        const { s } = await lerLead(tx, e)
+      carregar: async (tx, e, ctx) => {
+        const { s } = await lerLead(tx, e, ctx)
         return { alvo: { setor_id: GA, cliente_id: e.cliente_id }, s }
       },
       resumo: async (e, s, tx) => {

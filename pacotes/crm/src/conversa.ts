@@ -86,8 +86,16 @@ export async function anotarNaTela(tx: Tx, conversa_id: string, quem: string | n
 }
 
 /** A equipe leu a conversa: o contador de não lidas volta a zero. Falso se já estava. */
-export const marcarLida = async (tx: Tx, conversa_id: string) =>
-  (await tx`update conversa set extras = jsonb_set(extras, '{tela,naoLidas}', '0') where id = ${conversa_id} and coalesce(extras->'tela'->'naoLidas', '0') <> '0' returning id`).length > 0
+export async function marcarLida(tx: Tx, conversa_id: string, ate_mensagem_id: string | null = null): Promise<{ mudou: boolean; nao_lidas: number }> {
+  // Até a mensagem que a pessoa viu: a que chegou depois continua por ler. Sem ela (assumiu, respondeu), a conversa inteira.
+  const [r] = await tx`
+    select coalesce((extras->'tela'->>'naoLidas')::int, 0) as antes, least(coalesce((extras->'tela'->>'naoLidas')::int, 0), (
+      select count(*)::int from mensagem m join mensagem v on v.id = ${ate_mensagem_id} where m.conversa_id = c.id and m.direcao = 'entrada' and (m.criado_em, m.id) > (v.criado_em, v.id))) as nao_lidas
+    from conversa c where id = ${conversa_id}`
+  const { antes, nao_lidas } = r as { antes: number; nao_lidas: number }
+  if (antes !== nao_lidas) await tx`update conversa set extras = jsonb_set(extras, '{tela,naoLidas}', to_jsonb(${nao_lidas}::int)) where id = ${conversa_id}`
+  return { mudou: antes !== nao_lidas, nao_lidas }
+}
 
 /** A conversa é a do app do cliente: sem número nem caixa, quem a lê do outro lado é o login da empresa. Sem empresa, ninguém a leria. */
 export const peloApp = (c: Pick<Conversa, 'canal_id' | 'canal_resposta_atual' | 'cliente_id'>) => !c.canal_id && c.canal_resposta_atual === 'chat_app' && c.cliente_id !== null
