@@ -289,6 +289,8 @@ Nas telas em volume, um clique ("Ver portais", 50 itens, 1024) estourou o tempo 
 
 **Na releitura do `ff71ed67`** o campo de número passou a gravar só ao confirmar, o dinheiro que se grava vai ao centavo, nenhum lote leva cliente encerrado e a régua passou a medir com a tela parada (`prova-regua.cjs`). Estão em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 17.
 
+**Na releitura do `c92b75c4`** o cliente recém-cadastrado voltou a aparecer onde se cuida da entrada dele, o cartão do faturamento passou a mostrar o número que a ação leva, Escape passou a cancelar o campo que grava ao sair e o cartão solto no arrasto some onde está. Estão na seção 18 da mesma entrega.
+
 **O que os prints mostraram e o detector não via** (virou regra quando dava):
 
 - O botão Chat cobria o microfone e o "enviar" do Assistente em 768 e 1024: regra nova, controle coberto.

@@ -83,6 +83,27 @@ async function comportamento(p, largura, registrar) {
         registrar(caso, e.message.split('\n')[0])
       }
     }
+  // O campo que grava ao sair, sem caixa por cima: Escape cancela e volta o valor guardado; sair depois não grava.
+  for (const digitado of ['90', '', 'abc']) {
+    const nome = `numero-escape-${digitado || 'vazio'}`
+    try {
+      const hash = '#/lab/ui/numero?isolado=1'
+      await ir('escolha')
+      await p.goto(base + hash)
+      await p.waitForFunction((h) => window.__labDesenhado === h, hash, { timeout: 30000 })
+      const campo = p.locator('input[data-grava]').first()
+      const era = [await campo.inputValue(), await campo.getAttribute('data-valor')]
+      await campo.fill(digitado)
+      await p.keyboard.press('Escape')
+      const voltou = await campo.inputValue()
+      await campo.press('Tab')
+      await p.waitForTimeout(150)
+      const ficou = [await campo.inputValue(), await campo.getAttribute('data-valor')]
+      registrar(nome, voltou === era[0] && ficou.join() === era.join() ? null : `era ${era}, Escape deu ${voltou}, ao sair ficou ${ficou}`)
+    } catch (e) {
+      registrar(nome, e.message.split('\n')[0])
+    }
+  }
   await caso('hora-escrita-8h45', 'hora', async () => (await caixa().getByRole('textbox').fill('8h45'), await enter()), '08:45')
   await caso('hora-escrita-1730', 'hora', async () => (await caixa().getByRole('textbox').fill('1730'), await enter()), '17:30')
   await caso('hora-invalida-nao-grava', 'hora', async () => {

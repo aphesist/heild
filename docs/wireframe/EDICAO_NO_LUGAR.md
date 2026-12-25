@@ -130,7 +130,7 @@ Também foram corrigidos no kit, durante a conversão:
 
 ## Campo de número sem botão de salvar
 
-O campo que vale na hora usa `onGravar`, do `CampoNumero`: grava ao sair ou no Enter, só se o texto inteiro vale. No meio da digitação nada se grava, e com erro fica o valor de antes. Em gaveta e modal o campo usa `onMudar`, que devolve `null` enquanto não vale, e o botão fica travado.
+O campo que vale na hora usa `onGravar`, do `CampoNumero`: grava ao sair ou no Enter, só se o texto inteiro vale. No meio da digitação nada se grava, e com erro fica o valor de antes. Escape cancela: volta o valor guardado e sair do campo depois não grava; sem nada digitado, o Escape segue para a gaveta em volta. Em gaveta e modal o campo usa `onMudar`, que devolve `null` enquanto não vale, e o botão fica travado.
 
 ## Em aberto
 

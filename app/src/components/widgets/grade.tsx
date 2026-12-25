@@ -436,7 +436,8 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
             ))}
           </div>
         </SortableContext>
-        <DragOverlay dropAnimation={reduzir ? null : undefined}>
+        {/* Ao soltar, o levantado some na hora: a volta animada do dnd-kit passaria por cima dos vizinhos. */}
+        <DragOverlay dropAnimation={null}>
           {ativo ? (() => {
             const it = itens.find((i) => i.id === ativo)
             if (!it) return null
@@ -446,7 +447,7 @@ export function GradeWidgets({ chave, catalogo, padrao, titulo, className }: Pro
             const vaoPx = el ? parseFloat(getComputedStyle(el).columnGap) || 16 : 16
             const larguraCelula = el ? (el.clientWidth - (colunas - 1) * vaoPx) / colunas : 200
             return (
-              <div style={{ width: v.colunas * larguraCelula + (v.colunas - 1) * vaoPx, height: v.linhas * MODULO_PX - VAO_PX }} className="rotate-1">
+              <div style={{ width: v.colunas * larguraCelula + (v.colunas - 1) * vaoPx, height: v.linhas * MODULO_PX - VAO_PX }} data-levantado className="rotate-1">
                 {/* Levantado: cresce um pouco e ganha a sombra funda (sem o crescimento, com movimento reduzido). */}
                 <motion.div className="h-full" initial={{ scale: 1 }} animate={{ scale: reduzir ? 1 : 1.02 }} transition={{ duration: 0.15 }}>
                   <Widget def={defDe(it.id)} tamanho={it.tamanho} className="shadow-2xl" />

@@ -9,6 +9,7 @@ import { carteiraAgregada } from '@/nucleo/semente/s07'
 import { BarrasReais, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Numero, PaginaFin, Pergunta, plural } from './comum'
 import { margemDe } from './ContratosTela'
 import { projecaoCaixa, useFin, useTitularEscritorio } from './dados'
+import { numerosDoLote } from './cartoes'
 import { COMPETENCIA_ATUAL, diasDeAtraso, rotuloCompetencia, servicos } from './dominio'
 import { FluxoMensal, SeloTitular } from './pecas'
 import { porcento } from '@/lib/numeros'
@@ -70,6 +71,7 @@ export function VisaoFinTela() {
   const aConciliar = fin.lancamentos.filter((l) => l.situacao === 'sugerido' || l.situacao === 'nao_conciliado')
   const caixaHoje = fin.contasBancarias.filter((b) => b.saldo > 0).reduce((s, b) => s + b.saldo, 0)
   const lote = fin.lotes.find((l) => l.situacao === 'preparado')
+  const doLote = lote && numerosDoLote(lote)
   const loteSemDecisao = lote && (!lote.cartao_id || !loja.estado.decisoes[lote.cartao_id]) && !fin.pendentes.some((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
   const comunicados = fin.aditivos.filter((a) => a.tipo === 'reajuste' && a.situacao === 'comunicado')
   const estouradas = fin.contratos.filter((c) => c.faixa_estourada)
@@ -131,7 +133,7 @@ export function VisaoFinTela() {
             <Caixa>
               <Pergunta descricao="Gestão por exceção: só aparece o que pede uma decisão sua.">Precisa de você</Pergunta>
               <ul className="divide-border/70 flex flex-col divide-y">
-                {lote && loteSemDecisao && <Decisao icone={<CalendarCheckIcon className="size-5" />} titulo={`Lote de ${rotuloCompetencia(lote.competencia)}: ${plural(lote.quantidade, 'cliente', 'clientes')}, ${brl(lote.total)}`} detalhe={`${lote.decimos} com 13º · ${plural(lote.excecoes.length, 'exceção', 'exceções')} · cartão do Financeiro`} destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Decidir" />}
+                {lote && doLote && loteSemDecisao && <Decisao icone={<CalendarCheckIcon className="size-5" />} titulo={`Lote de ${rotuloCompetencia(lote.competencia)}: ${plural(doLote.quantidade, 'cliente', 'clientes')}, ${brl(doLote.total)}`} detalhe={`${doLote.decimos} com 13º · ${plural(lote.excecoes.length, 'exceção', 'exceções')} · cartão do Financeiro`} destino={{ modulo: 'financeiro', aba: 'cobranca' }} rotulo="Decidir" />}
                 {comunicados.length > 0 && <Decisao icone={<TrendUpIcon className="size-5" />} titulo={`${plural(comunicados.length, 'reajuste comunicado', 'reajustes comunicados')} para aplicar na data-base`} detalhe="as cartas saíram; aplicar é cartão do Administrador" destino={{ modulo: 'financeiro', aba: 'contratos' }} rotulo="Contratos" />}
                 {aAprovar.length > 0 && <Decisao icone={<ReceiptIcon className="size-5" />} titulo={`${plural(aAprovar.length, 'conta', 'contas')} a pagar esperando aprovação`} detalhe={`${brl(aAprovar.reduce((s, c) => s + c.valor, 0), true)} · ${aAprovar.filter((c) => c.alerta).length} com alerta de duplicidade ou fornecedor novo`} destino={{ modulo: 'financeiro', aba: 'pagar' }} rotulo="Contas a pagar" />}
                 {vencidasTopo.map((c) => (

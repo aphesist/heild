@@ -698,10 +698,10 @@ export function ImportarFinanceiro({ onFechar }: Fechar) {
         repos.contratosHonorarios.criar({ cliente_id: p.cliente.id, numero: `CT-${p.cliente.codigo}`, versao: 1, vigente_de: virada, situacao: 'ativo', dia_vencimento: p.dia, meio_pagamento: 'boleto', indice: 'IPCA', data_base: Number(virada.slice(5, 7)), politica_13o: 'dezembro', retencoes: [], centro_custo_id: 'cc-contabil', extras: { importado_de: origem } }, { texto: `Contrato de ${p.cliente.nome} importado de ${origem}` }),
       )
       if (!c) continue
-      executar(() => repos.itensContrato.criar({ contrato_id: c.id, servico: 'contabil', descricao: p.cliente.tipo === 'pf' ? 'IRPF e carnê-leão' : 'Contabilidade, fiscal e folha', setor_id: tabServicos.contabil.setor, valor: p.valor, tipo_cobranca: 'fixo', vigente_de: virada }))
-      n++
+      if (executar(() => repos.itensContrato.criar({ contrato_id: c.id, servico: 'contabil', descricao: p.cliente.tipo === 'pf' ? 'IRPF e carnê-leão' : 'Contabilidade, fiscal e folha', setor_id: tabServicos.contabil.setor, valor: p.valor, tipo_cobranca: 'fixo', vigente_de: virada }))) n++
     }
-    if (fin.politica) executar(() => repos.politicasFinanceiras.atualizar(fin.politica!.id, { importacao: { origem, virada, paridade: n ? `${plural(n, 'contrato importado', 'contratos importados')}; em aberto na origem = aqui` : 'sem diferença', concluida: true } }, { texto: `Financeiro trazido de ${origem}: virada em ${rotuloCompetencia(virada)}` }))
+    const agendou = !fin.politica || executar(() => repos.politicasFinanceiras.atualizar(fin.politica!.id, { importacao: { origem, virada, paridade: n ? `${plural(n, 'contrato importado', 'contratos importados')}; em aberto na origem = aqui` : 'sem diferença', concluida: true } }, { texto: `Financeiro trazido de ${origem}: virada em ${rotuloCompetencia(virada)}` }))
+    if (!agendou && !n) return
     loja.toast(n ? `${plural(n, 'contrato trazido', 'contratos trazidos')} de ${origem}. As cobranças saem daqui a partir de ${rotuloCompetencia(virada)}.` : `Paridade com ${origem} conferida. Virada agendada para ${rotuloCompetencia(virada)}.`, { modulo: 'financeiro', aba: 'contratos' }, 'Ver contratos')
     onFechar()
   }

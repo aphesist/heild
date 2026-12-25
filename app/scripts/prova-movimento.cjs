@@ -1,6 +1,7 @@
 // Prova de movimento da grade de widgets: em nenhum quadro um widget cobre o outro. Amostra a posição de todos a cada quadro
 // enquanto o conteúdo cresce e encolhe, e enquanto a pessoa move, redimensiona, esconde, desfaz e arrasta, com e sem
-// movimento reduzido. A régua (ui-lab-qa.cjs) mede a tela parada; esta mede o caminho até ela.
+// movimento reduzido. Ao soltar o arrasto, o cartão levantado some onde está, sem deslizar por cima dos vizinhos; e quem foi
+// movido pelo menu fica com o foco do teclado. A régua (ui-lab-qa.cjs) mede a tela parada; esta mede o caminho até ela.
 //
 // Uso: URL_APP=http://localhost:6300/ node scripts/prova-movimento.cjs
 const { chromium } = require('./lib/navegador.cjs')
@@ -14,9 +15,13 @@ const ok = (c, t) => {
 
 /** Roda na página: a cada quadro, a maior área coberta entre dois widgets, e quantas vezes alguém mudou de lugar ou de tamanho. */
 function filmar() {
-  const filme = { quadros: 0, cobertos: 0, pior: '', maior: 0, mudancas: 0, rodando: true }
+  const filme = { quadros: 0, cobertos: 0, pior: '', maior: 0, mudancas: 0, levantado: 0, deslizou: 0, rodando: true }
   window.__filme = filme
   let antes = ''
+  // Soltar conta do botão do mouse para cima: dali em diante o levantado não pode mais mudar de lugar.
+  let soltou = false
+  let solto = ''
+  window.addEventListener('pointerup', () => (soltou = true), { once: true, capture: true })
   const quadro = () => {
     if (!filme.rodando) return
     const xs = [...document.querySelectorAll('[data-item-grade] > article')].map((e) => ({ id: e.parentElement.dataset.itemGrade, r: e.getBoundingClientRect() }))
@@ -34,6 +39,13 @@ function filmar() {
     const foto = xs.map(({ id, r }) => [id, r.x, r.y - topo, r.width, r.height].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join()).sort().join('|')
     if (antes && foto !== antes) filme.mudancas++
     antes = foto
+    const levantado = document.querySelector('[data-levantado]')?.getBoundingClientRect()
+    if (levantado) {
+      filme.levantado++
+      const lugar = `${Math.round(levantado.x)},${Math.round(levantado.y)}`
+      if (soltou && solto && solto !== lugar) filme.deslizou++
+      if (soltou) solto = lugar
+    }
     filme.quadros++
     if (cobriu) filme.cobertos++
     // Depois do quadro pintado: o que se mede é o que a pessoa viu.
@@ -61,6 +73,7 @@ function filmar() {
           await agir()
           await espera(900)
           const f = await p.evaluate(() => ((window.__filme.rodando = false), window.__filme))
+          if (nome === 'arrastar pela alça') ok(f.levantado > 0 && f.deslizou === 0, `${onde}: ao soltar, o cartão levantado ${f.levantado ? (f.deslizou ? `desliza por ${f.deslizou} quadros` : 'some onde está') : 'não foi visto, a cena não provou nada'}`)
           ok(f.cobertos === 0 && f.mudancas > 0, `${onde}: ${nome}, ${f.quadros} quadros, ${f.mudancas} com mudança${f.cobertos ? `; ${f.cobertos} com um widget por cima do outro (${f.pior})` : f.mudancas ? '' : '; nada mudou, a cena não provou nada'}`)
         }
         // Um item entra em cada widget, um de cada vez, e depois sai: quem ainda não chegou ao teto cresce e encolhe.
@@ -76,8 +89,11 @@ function filmar() {
         await cena('um item entra e sai de cada widget', () => entra(2))
         const celular = largura < 700
         if (celular) await p.locator('button[title^="Mover pelo teclado"]').first().click()
+        let idDe = ''
+        let movido = ''
         const menu = async (i, item) => {
           const w = p.locator('[data-item-grade]').nth(i)
+          idDe = await w.getAttribute('data-item-grade')
           await w.scrollIntoViewIfNeeded()
           if (!celular) await w.hover()
           await w.locator('[data-menu-widget]').click()
@@ -88,11 +104,13 @@ function filmar() {
           for (let k = i; k < i + 4; k++) {
             await menu(k, item)
             await espera(300)
-            if (await p.evaluate(() => window.__filme.mudancas > 0)) return
+            if (await p.evaluate(() => window.__filme.mudancas > 0)) return (movido = idDe)
           }
         }
         await cena('mover para depois', () => mover(0, 'Mover para depois'))
         await cena('mover para antes', () => mover(2, 'Mover para antes'))
+        const comFoco = await p.evaluate(() => document.activeElement?.closest('[data-item-grade]')?.dataset.itemGrade ?? document.activeElement?.tagName)
+        ok(movido && comFoco === movido, `${onde}: depois de mover, o foco do teclado fica no movido (${movido}; está em ${comFoco})`)
         await cena('esconder', () => menu(1, 'Esconder'))
         await cena('desfazer', async () => {
           // O aviso de um integrante pode chegar na frente: como a pessoa, abre a pilha e clica no aviso certo. No celular só

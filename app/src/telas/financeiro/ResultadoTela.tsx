@@ -1,4 +1,4 @@
-import { centavos, porcento, variacao } from '@/lib/numeros'
+import { centavos, porcento, repartir, variacao } from '@/lib/numeros'
 import { comMilhar, concorda } from '@/lib/plural'
 import { CalculatorIcon, ChartBarIcon, LockSimpleIcon, LockSimpleOpenIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
@@ -284,12 +284,13 @@ export function ResultadoTela() {
               </ul>
               {admin && (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" className="rounded-full" disabled={resultadoMes <= 0} title={resultadoMes <= 0 ? 'Sem resultado no mês para antecipar' : undefined} onClick={() => setModal('distribuir')}>
+                  <Button size="sm" variant="outline" className="rounded-full" disabled={resultadoMes <= 0} onClick={() => setModal('distribuir')}>
                     <UsersThreeIcon /> Antecipar lucros
                   </Button>
                   <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setModal('regras')}>
                     Regras de comissão e PLR
                   </Button>
+                  {resultadoMes <= 0 && <span className="text-muted-foreground w-full text-xs">Nada a antecipar: o mês não tem lucro até agora.</span>}
                 </span>
               )}
             </Caixa>
@@ -377,8 +378,9 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
   const [regra, setRegra] = useState<'participacao' | 'carteira'>('participacao')
   const distribuivel = centavos(Math.max(0, resultado * (1 - reserva / 100)))
   const parte = (s: (typeof socios)[number]) => (regra === 'participacao' ? s.participacao / 100 : s.nome.startsWith('Fernanda') ? 0.55 : 0.45)
-  // A conta de cada sócio é o que a tela mostra, ao centavo; o último leva a diferença do arredondamento, e a soma fecha.
-  const contas = socios.reduce<number[]>((xs, s, i) => [...xs, i < socios.length - 1 ? centavos(distribuivel * parte(s)) : centavos(distribuivel - xs.reduce((a, b) => a + b, 0))], [])
+  // A conta de cada sócio é o que a tela mostra, ao centavo; quem tem a maior parte leva a sobra do arredondamento, e a soma fecha.
+  const contas = repartir(distribuivel, socios.map(parte))
+  const nadaASobrar = distribuivel <= 0
   return (
     <GavetaFormulario
       aberta
@@ -386,9 +388,10 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
       titulo="Antecipar lucros aos sócios"
       descricao="Gera a memória de cálculo e uma conta a pagar por sócio, que segue a alçada como qualquer conta. Fase 4: montado na v1."
       acao="Gerar antecipação"
+      acaoDesabilitada={nadaASobrar}
       onAcao={() => {
-        for (const [i, s] of socios.entries()) executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: contas[i], vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${porcento(reserva)} × ${porcento(Math.round(parte(s) * 100))}` } }))
-        executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel)} gerada: as contas estão em Contas a pagar, para aprovar.` })
+        const foi = socios.every((s, i) => !contas[i] || executar(() => repos.contasPagar.criar({ titular_tipo: 'escritorio', fornecedor: `Antecipação de lucros · ${s.nome}`, categoria: 'Distribuição de lucros', valor: contas[i], vencimento: '2026-11-30', competencia: '2026-11', origem: 'manual', situacao: 'aguardando_aprovacao', centro_custo_id: 'cc-estrutura', extras: { memoria: `resultado ${brl(resultado)} − reserva ${porcento(reserva)} × ${porcento(Math.round(parte(s) * 100))}` } })))
+        if (foi) executar(() => undefined, { sucesso: `Antecipação de ${brl(distribuivel)} gerada: as contas estão em Contas a pagar, para aprovar.` })
         onFechar()
       }}
     >
@@ -423,6 +426,7 @@ function Distribuir({ resultado, onFechar }: { resultado: number; onFechar: () =
           </li>
         ))}
       </ul>
+      {nadaASobrar && <Nota tom="alerta">Nada a antecipar: com este resultado e esta reserva, não sobra lucro.</Nota>}
       <p className="text-muted-foreground text-xs">Regra por carteira só vale se estiver no contrato social; a apuração anual acerta a diferença.</p>
     </GavetaFormulario>
   )

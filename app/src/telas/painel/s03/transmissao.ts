@@ -20,7 +20,7 @@ export const impedimento = (d: DeclaracaoS03, e: EstadoFiscal, conector?: string
 export const porQueNaoSai = (cliente: Cliente | undefined, declId: string, e: EstadoFiscal, conector?: string): string => {
   const d = cliente && fiscalS03(perfilS03(cliente)).declaracoes.find((x) => x.id === declId)
   if (!cliente || !d) return 'a declaração não está mais no mês do cliente'
-  if (!emAtendimento(cliente)) return 'o escritório não atende mais este cliente'
+  if (!emAtendimento(cliente)) return cliente.situacao === 'encerrado' ? 'o cliente encerrou com o escritório' : 'a rotina deste cliente ainda não começou'
   const i = impedimento(d, e, conector)
   if (i.recibo) return `já transmitida, recibo ${i.recibo}`
   return [i.falta && faltam(i.falta), i.parado, i.conferencia && faltam(i.conferencia)].filter(Boolean).join(' · ')

@@ -2015,7 +2015,7 @@ Formato de cada registro:
 
 #### 2026-12-24 · WF-QA-A · O número se grava ao confirmar, e ao centavo
 
-- **Decisão:** campo de número grava ao sair ou no Enter, e só se o texto inteiro vale; enquanto não vale, nada muda e nenhum botão o aceita. O valor em reais que se grava é o que a tela mostrou, ao centavo; no rateio, o último leva a diferença.
+- **Decisão:** campo de número grava ao sair ou no Enter, e só se o texto inteiro vale; enquanto não vale, nada muda e nenhum botão o aceita. O valor em reais que se grava é o que a tela mostrou, ao centavo; no rateio, quem tem a maior parte leva a sobra, e nenhuma parte fica negativa. Escape desfaz o que ainda não foi gravado.
 - **Por quê:** digitar 9999 num campo de até 744 deixava 99 gravado, a antecipação de lucros criava a conta arredondada e o cenário do Caixa salvava zero com o campo inválido.
 - **Telas e ações:** 50 campos em 25 arquivos; Financeiro › Resultado e Caixa; custo-hora; crédito de SLA.
 - **Impacto no plano:** nenhum.
@@ -2024,7 +2024,7 @@ Formato de cada registro:
 
 #### 2026-12-24 · WF-QA-A · Nenhum lote leva cliente encerrado
 
-- **Decisão:** todo lote parte dos clientes que o escritório atende, sem lista fixa, e o cartão confere de novo na aprovação.
+- **Decisão:** todo lote deixa de fora quem encerrou, sem lista fixa, e o cartão confere de novo na aprovação. Quem acabou de entrar ("aceito") não é encerrado: aparece no contrato e nos acessos, e é faturado se tem contrato ativo. O cartão do faturamento mostra o número que a aprovação leva.
 - **Por quê:** sete lotes ainda alcançavam quem já tinha saído, entre eles o faturamento e o reajuste.
 - **Telas e ações:** Painel, Financeiro, BPO, CRM › Comunicados.
 - **Impacto no plano:** nenhum.

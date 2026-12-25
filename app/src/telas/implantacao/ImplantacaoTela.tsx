@@ -14,8 +14,9 @@ import { agoraDemo } from '@/dados/timesheet-tempo'
 import { definirEstadoConector, useEstadoConector } from '@/dados/conectores'
 import { CHAVE_IMPLANTACAO, estadoImplantacaoInicial, modelosPapel, passosImplantacao, previaImportacao, type EstadoImplantacao, type IdPasso } from '@/dados/implantacao'
 import { useColecao } from '@/dados/s02/colecao'
+import { useTabela } from '@/nucleo/react'
 import { CHAVE_RAIOX, estadoRaioXInicial, type EstadoRaioX } from '@/dados/raiox'
-import { doContabil } from '@/lib/carteira'
+import { jaECliente } from '@/lib/carteira'
 import { cn } from '@/lib/utils'
 import { formatarCnpj } from '@/nucleo/cnpj'
 import { registrar, repos } from '@/nucleo/repositorios'
@@ -472,10 +473,11 @@ function PassoCampanha({ e }: { e: EstadoImplantacao }) {
   const loja = useLoja()
   const { usuario } = useSessao()
   const acessos = useColecao<AcessoOrgao>('acessos', acessosSemente)
-  // Quem falta é quem o Societário mostra em falta: nenhum acesso confirmado ainda, ou algum por confirmar. Cliente só de BPO não tem procuração a pedir; encerrado e proposta, também não.
+  const noBanco = useTabela('cliente')
+  // Quem falta é quem o Societário mostra em falta: nenhum acesso confirmado ainda, ou algum por confirmar. Quem acabou de entrar é quem mais precisa. Cliente só de BPO não tem procuração a pedir; encerrado, prospect e proposta, também não.
   const semAcesso = loja.clientes.filter((c) => {
     const dele = acessos.filter((a) => a.cliente_id === c.id)
-    return doContabil(c) && (!dele.length || dele.some((a) => a.situacao !== 'confirmada'))
+    return (!c.servicos || c.servicos.includes('contabil')) && jaECliente(noBanco.find((x) => x.id === c.id)) && (!dele.length || dele.some((a) => a.situacao !== 'confirmada'))
   })
   const disparar = () => {
     loja.mensagemTime('i-societario', {

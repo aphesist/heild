@@ -497,7 +497,7 @@ export function ConectarGaveta({ tipo, perfil, nome, onFechar }: { tipo: 'erp' |
         if (atual) repos.bpo.conexoes.atualizar(atual.id, linha, { texto: `Conectou o ${provedor} de ${nome}` })
         else repos.bpo.conexoes.criar({ cliente_id: perfil.cliente_id, ...linha }, { texto: `Conectou o ${provedor} de ${nome}` })
       }
-      executar(() => repos.bpo.perfis.atualizar(perfil.id, { onboarding: { ...perfil.onboarding, [tipo === 'banco' ? 'bancos' : 'erp']: true } }, { ferramenta: 'bpo.onboarding' }))
+      if (!executar(() => repos.bpo.perfis.atualizar(perfil.id, { onboarding: { ...perfil.onboarding, [tipo === 'banco' ? 'bancos' : 'erp']: true } }, { ferramenta: 'bpo.onboarding' }))) return setEstado({})
       loja.toast(tipo === 'banco' ? `${instituicao} conectado por Open Finance (demonstração)` : provedor === 'sem ERP' ? 'Livro próprio ligado: a empresa não tem ERP' : `${provedor} conectado (demonstração)`)
       onFechar()
     } catch (err) {

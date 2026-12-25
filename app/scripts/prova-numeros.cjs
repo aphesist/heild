@@ -49,6 +49,17 @@ async function conta() {
   const doChat = (x) => s.suporDoTexto(x, { clientes: [], setores: [] }).find((y) => y.campo === 'valor')?.valor ?? null
   const chat = [['Cobrar R$ 1.500,00 do cliente', 1500], ['Cobrar R$ 1 500,00 do cliente', null], ['Cobrar R$ 1,5 mi', null], ['Cobrar 360 reais', 360], ['Pedir 12 notas', null]].filter(([x, v]) => doChat(x) !== v)
   ok(!chat.length, `a sugestão do chat lê o valor pela mesma conta${chat.length ? `: ${chat.map(([x]) => `"${x}" deu ${doChat(x)}`).join(', ')}` : ''}`)
+  // O rateio: a soma fecha no total, nenhuma parte é negativa e quem tem a maior parte leva a sobra.
+  const sete = Array.from({ length: 7 }, () => 1 / 7)
+  const totais = [0, 0.01, 0.02, 0.04, 0.05, 1, 99.99, 28405, 1234567.89]
+  const pesos = [[1], [55, 45], [0.55, 0.45], [0.55, 0.45, 0.45], [0.6, 0.6, 0.6, 0.6], sete, [1, 0, 0], [3, 2, 2, 1, 1, 1], [0.001, 99.999]]
+  const cent = (v) => Math.round(v * 100)
+  const maus = totais.flatMap((v) => pesos.filter((w) => {
+    const partes = n.repartir(v, w)
+    return partes.length !== w.length || partes.some((x) => x < 0 || centavos(x) !== x) || partes.reduce((a, b) => a + cent(b), 0) !== cent(v) || w.some((x, i) => x === 0 && partes[i] !== 0)
+  }).map((w) => `${v} por ${w.length}`))
+  ok(!maus.length, `rateio: em ${totais.length * pesos.length} casos a soma fecha e ninguém fica negativo${maus.length ? `; falhou em ${maus.join(', ')}` : ''}`)
+  confere0('rateio', [[n.repartir(28405, [0.55, 0.45]).join(), '15622.75,12782.25'], [n.repartir(0.04, sete).join(), '0.04,0,0,0,0,0,0'], [n.repartir(-10, [1, 1]).join(), '0,0'], [n.repartir(10, [0, 0]).join(), '0,0'], [n.repartir(100, [1, 2]).join(), '33.33,66.67']])
   confere0('centavos', [[n.centavos(15622.749999), 15622.75], [n.centavos(1.005), 1.01], [n.centavos(0.1 + 0.2), 0.3], [n.centavos(-2.345), -2.34], [n.centavos(100), 100]])
   confere0('R$ mil com três casas', [['1,234', 1.234], ['-1,5', -1.5], ['1.234,5', 1234.5], ['1,2345', null]].map(([x, v]) => [n.conferirNumero(x, { tipo: 'dinheiro', emMil: true, min: -999999, max: 999999 }).valor, v]))
   const conferidos = [
@@ -520,6 +531,12 @@ async function gravado(base) {
     const soma = Math.round(contas.reduce((s, v) => s + v, 0) * 100) / 100
     ok(contas.length === 2 && JSON.stringify([...contas].sort()) === JSON.stringify(linhas.slice(1).sort()) && soma === linhas[0], `gravado: antecipação com reserva de ${reserva}%, ${regra.toLowerCase()}: a tela mostra ${linhas.slice(1).join(' e ')}, as contas são ${contas.join(' e ')}, a soma é ${soma}`)
   }
+  // Sem lucro a antecipar (nenhum contrato, resultado zero), a ação não acontece nem diz que aconteceu.
+  const eramContratos = JSON.stringify(await tabela('contrato_honorarios'))
+  await p.evaluate(() => localStorage.setItem('heild:banco:esc-andrade:contrato_honorarios', '[]'))
+  await ir('#/financeiro/resultado')
+  ok((await p.getByRole('button', { name: /^Antecipar lucros/ }).first().isDisabled()) && /Nada a antecipar/.test(await p.evaluate(() => document.body.innerText)), 'gravado: sem lucro a antecipar, o botão fica desligado e a tela diz por quê')
+  await p.evaluate((c) => localStorage.setItem('heild:banco:esc-andrade:contrato_honorarios', c), eramContratos)
   await ir('#/financeiro/caixa')
   await p.getByRole('radio', { name: /Do meu jeito/ }).or(p.getByRole('button', { name: /Do meu jeito/ })).first().click()
   const salvar = p.getByRole('button', { name: 'Salvar cenário' })
@@ -546,6 +563,20 @@ async function gravado(base) {
   await ir('#/crm/numeros')
   await p.getByRole('tab', { name: /^Mensagens automáticas/ }).or(p.getByRole('button', { name: /^Mensagens automáticas/ })).or(p.getByRole('radio', { name: /^Mensagens automáticas/ })).filter({ visible: true }).first().click()
   ok((await minutos.inputValue()) === '45', 'gravado: a espera do atendimento continua 45 depois de sair da tela e voltar')
+  // Escape cancela: volta o valor guardado e nada se grava, nem ao sair do campo depois. Olha só a chave deste campo: o resto do
+  // banco muda sozinho enquanto os integrantes trabalham.
+  const naChave = async () => JSON.stringify((await tabela('registro_tela')).filter((r) => r.id.includes('crm.cfg.atend.espera')).map((r) => r.valor))
+  const guardada = await naChave()
+  ok(/45/.test(guardada), `gravado: a espera está no banco (${guardada})`)
+  for (const texto of ['90', '', 'abc', '45,5']) {
+    await minutos.fill(texto)
+    await minutos.press('Escape')
+    const voltou = await minutos.inputValue()
+    await minutos.press('Tab')
+    await espera(700)
+    const fim = JSON.stringify([voltou, await minutos.inputValue(), (await naChave()) === guardada, (await minutos.getAttribute('aria-invalid')) === 'true'])
+    ok(fim === '["45","45",true,false]', `gravado: Escape com ${texto ? `“${texto}”` : 'o campo vazio'} volta a 45 e nada se grava${fim === '["45","45",true,false]' ? '' : ` (${fim})`}`)
+  }
   // A mesma data não entra duas vezes no calendário: nem no do atendimento, nem no do escritório.
   for (const [rota, abrir, data] of [
     ['#/crm/numeros', async () => p.getByRole('tab', { name: /^Horário/ }).or(p.getByRole('button', { name: /^Horário/ })).or(p.getByRole('radio', { name: /^Horário/ })).filter({ visible: true }).first().click().then(() => espera()).then(() => p.getByRole('switch', { name: /Atender só dentro do horário/ }).or(p.getByRole('checkbox', { name: /Atender só dentro do horário/ })).first().click()), '25/12'],

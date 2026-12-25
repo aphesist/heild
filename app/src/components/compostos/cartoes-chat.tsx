@@ -10,6 +10,8 @@ import { clientePorNome, integranteDoSetor, useFluxos } from '@/ambiente/fluxos'
 import { usePedirIntegrante } from '@/ambiente/pedir'
 import { useLoja, useNavegacao } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
+import { ehCartaoDeLote } from '@/telas/financeiro/cartoes'
+import { ValorDoLote } from '@/telas/financeiro/numeros-lote'
 import { ValorEditavel, textoDoValor, type QualquerValor } from '@/components/kit/valor-editavel'
 import { banco } from '@/nucleo/banco'
 import { repos } from '@/nucleo/repositorios'
@@ -117,7 +119,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           {args.map((a, i) => (
             <div key={`${i}-${a.rotulo}`} className="contents">
               <dt className="text-muted-foreground min-w-0 break-words">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words tabular-nums">{a.editavel && a.campo && !decidido ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : ehCartaoDeLote(cartao.id) ? <ValorDoLote cartao={cartao.id} rotulo={a.rotulo} valor={a.valor} /> : a.valor}</dd>
             </div>
           ))}
         </dl>

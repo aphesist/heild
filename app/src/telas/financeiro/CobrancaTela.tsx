@@ -14,7 +14,7 @@ import { useItemNaRota } from '@/nucleo/rotas'
 import { repos } from '@/nucleo/repositorios'
 import { servicos as apis } from '@/servicos'
 import { comMilhar } from '@/lib/plural'
-import { linhasDoMes } from './cartoes'
+import { numerosDoLote } from './cartoes'
 import { Falta, brl, CabecalhoFin, Caixa, CartoesDaAba, ListaRolavel, Nota, Numero, PaginaFin, Pergunta, plural, SeloSituacao } from './comum'
 import { NovoPassoRegua, ListaRegua } from './configuracao'
 import { useFin, useIntegranteFin, usePodeFin, type Fin } from './dados'
@@ -52,28 +52,23 @@ export function CobrancaTela({ faturaInicial }: { faturaInicial?: string }) {
   const preparando = integrante.fazendo('lote')
 
   const prepararLote = () => {
-    const clientes = fin.vigentes
-    let total = 0
-    let decimos = 0
-    for (const c of clientes) {
-      const { linhas } = linhasDoMes(c.cliente_id, PROXIMA_COMPETENCIA)
-      total += linhas.reduce((s, l) => s + l.valor, 0)
-      if (linhas.some((l) => l.tipo === 'decimo')) decimos++
-    }
-    const novo = repos.lotesFaturamento.criar({ competencia: PROXIMA_COMPETENCIA, situacao: 'preparado', quantidade: clientes.length, total, decimos, avulsos: fin.avulsos.filter((a) => a.situacao === 'a_faturar').length, excecoes: fin.semContrato.map((c) => ({ cliente_id: c.id, motivo: 'sem contrato estruturado' })), mudancas: [`${plural(decimos, 'contrato', 'contratos')} com 13º`], cartao_id: null })
+    const rascunho = { competencia: PROXIMA_COMPETENCIA, situacao: 'preparado' as const, excecoes: fin.semContrato.map((c) => ({ cliente_id: c.id, motivo: 'sem contrato estruturado' })), quantidade: 0, total: 0, decimos: 0, avulsos: 0, cartao_id: null }
+    const numeros = numerosDoLote(rascunho)
+    const { quantidade, total, decimos } = numeros
+    const novo = repos.lotesFaturamento.criar({ ...rascunho, ...numeros, mudancas: [`${plural(decimos, 'contrato', 'contratos')} com 13º`] })
     integrante.trabalhar({
       id: 'lote',
       titulo: `Preparar o lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)}`,
       inicio: `Preparando as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com os contratos vigentes, os extras aceitos e os reembolsos conferidos.`,
-      etapas: [`Lendo ${plural(clientes.length, 'contrato vigente', 'contratos vigentes')}`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
-      fim: `Lote pronto: ${plural(clientes.length, 'cobrança', 'cobranças')}, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
+      etapas: [`Lendo ${plural(quantidade, 'contrato vigente', 'contratos vigentes')}`, 'Somando extras e reembolsos', 'Separando os serviços em linhas e as notas por serviço', 'Conferindo contra o mês anterior'],
+      fim: `Lote pronto: ${plural(quantidade, 'cobrança', 'cobranças')}, ${brl(total)}. Quem tem contabilidade e BPO recebe uma cobrança só, com os serviços em linhas e uma NFS-e por serviço.`,
       aviso: `Financeiro: lote de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} pronto para aprovar`,
       cartao: {
         id: `lote-${novo.id}`,
         acao: { tipo: 'lote', lote_id: novo.id },
         resumo: `Gerar as cobranças de ${rotuloCompetencia(PROXIMA_COMPETENCIA)} com NFS-e`,
         argumentos: [
-          { rotulo: 'Clientes', valor: String(clientes.length) },
+          { rotulo: 'Clientes', valor: String(quantidade) },
           { rotulo: 'Total', valor: brl(total) },
           { rotulo: 'Exceções', valor: String(fin.semContrato.length) },
         ],
@@ -204,14 +199,15 @@ function BlocoLote({ fin, lote }: { fin: Fin; lote: Fin['lotes'][number] }) {
   const efeitos = useEfeitosCartao()
   const decidido = lote.cartao_id ? loja.estado.decisoes[lote.cartao_id] : undefined
   const cartaoS07 = fin.pendentes.find((c) => (c.argumentos as { lote_id?: string }).lote_id === lote.id)
+  const n = numerosDoLote(lote)
   return (
     <Caixa>
-      <Pergunta descricao={`${plural(lote.quantidade, 'cobrança', 'cobranças')} · ${brl(lote.total)} · ${lote.decimos} com 13º · ${plural(lote.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
+      <Pergunta descricao={`${plural(n.quantidade, 'cobrança', 'cobranças')} · ${brl(n.total)} · ${n.decimos} com 13º · ${plural(n.avulsos, 'extra', 'extras')}${lote.agregado ? ` · ${plural(lote.agregado.clientes, 'cliente', 'clientes')} da carteira só nos totais` : ''}`}>Lote de {rotuloCompetencia(lote.competencia)}</Pergunta>
       {/* A decisão vem primeiro; no computador, fica à direita da pilha do que mudou e das exceções. */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div data-pilha className="min-w-0 lg:order-last">
           {lote.situacao === 'preparado' && lote.cartao_id && !decidido && (
-            <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(lote.quantidade) }, { rotulo: 'Total', valor: brl(lote.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
+            <CartaoAprovacao cartao={{ tipo: 'aprovacao', id: lote.cartao_id, resumo: `Gerar as cobranças de ${rotuloCompetencia(lote.competencia)} com NFS-e`, argumentos: [{ rotulo: 'Clientes', valor: String(n.quantidade) }, { rotulo: 'Total', valor: brl(n.total) }, { rotulo: 'Saem em', valor: `01/${lote.competencia.slice(5)} às 06:00` }], expiraEm: 'expira em 5 dias' }} onDecidir={(d) => efeitos(lote.cartao_id!, d)} />
           )}
           {lote.situacao === 'preparado' && cartaoS07 && <Nota>O cartão do lote está no topo da aba e no chat do Financeiro.</Nota>}
           {lote.situacao === 'preparado' && !lote.cartao_id && !cartaoS07 && <Nota>O integrante está terminando de montar o lote…</Nota>}

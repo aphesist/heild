@@ -7,7 +7,7 @@ import type { Fotografia, Id, NomeTabela, Registro } from '../modelo/entidades'
  * Mudou a semente? Some 1 aqui, descreva em MUDANCAS e atualize a digital em `scripts/lib/digital-semente.json`
  * (`node scripts/nucleo-desfazer.cjs` acusa quando falta).
  */
-export const VERSAO_SEMENTE = 3
+export const VERSAO_SEMENTE = 4
 
 interface Mudanca {
   /** Linhas que não existiam. Entram juntas ou não entram: se a pessoa já criou uma delas, o conjunto fica como ela deixou. */
@@ -40,6 +40,10 @@ const MUDANCAS: Record<number, Mudanca> = {
       ['bpo_documento', 'bd-hortifruti'],
       ...['ch-c5-ad4', 'ch-c1-ad3', 'ch-c3-ad2', 'ch-c2-ad2'].map((id): [NomeTabela, Id] => ['aditivo', id]),
     ],
+  },
+  4: {
+    // O lote de dezembro soma o que a aprovação leva: 7 clientes daqui e 135 da carteira.
+    corrigidas: [['lote_faturamento', 'lf-2026-12']],
   },
 }
 

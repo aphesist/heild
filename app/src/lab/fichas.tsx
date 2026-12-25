@@ -370,7 +370,7 @@ function FichaCampos({ p }: { p: ParamsLab }) {
 }
 
 /** O valor guardado e o que está escrito: o erro só aparece no que a pessoa escreveu, então a ficha escreve por ela. */
-function Digitado({ texto, ...x }: Omit<ComponentProps<typeof CampoNumero>, 'valor' | 'onMudar' | 'onGravar'> & { texto?: string; inicial: number | null }) {
+function Digitado({ texto, grava, ...x }: Omit<ComponentProps<typeof CampoNumero>, 'valor' | 'onMudar' | 'onGravar'> & { texto?: string; /** Sem botão de salvar: grava ao sair ou no Enter, e Escape cancela. */ grava?: boolean; inicial: number | null }) {
   const { inicial, ...campo } = x
   const [v, setV] = useState(inicial)
   const caixa = useRef<HTMLDivElement>(null)
@@ -383,7 +383,7 @@ function Digitado({ texto, ...x }: Omit<ComponentProps<typeof CampoNumero>, 'val
   }, [texto])
   return (
     <div ref={caixa} className="contents">
-      <CampoNumero {...campo} valor={v} onMudar={setV} />
+      {grava ? <CampoNumero {...campo} valor={v} onGravar={setV} /> : <CampoNumero {...campo} valor={v} onMudar={setV} />}
     </div>
   )
 }
@@ -410,6 +410,11 @@ function FichaNumero({ p }: { p: ParamsLab }) {
         <span className="min-w-0 flex-1 basis-32">{textoDe(p.texto, 0)}</span>
         <Digitado solto aria-label="Horas da linha" tipo="horas" max={744} {...comum} className="h-8 w-20" inicial={vazio ? null : 8} texto={erro ? '2.300' : undefined} />
         <span className="text-muted-foreground text-xs">horas</span>
+      </div>
+      <div className="bg-sunken/50 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm">
+        <span className="min-w-0 flex-1 basis-32">Grava ao sair; Escape cancela</span>
+        <Digitado grava solto aria-label="Espera, em minutos" tipo="minutos" max={1440} {...comum} className="h-8 w-20" inicial={vazio ? null : 45} texto={erro ? '2,5' : undefined} />
+        <span className="text-muted-foreground text-xs">minutos</span>
       </div>
     </div>
   )

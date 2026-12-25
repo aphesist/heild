@@ -574,8 +574,7 @@ function EditarContrato({ fin, contrato, clienteId, onFechar }: { fin: Fin; cont
     const cli = fin.clientes.find((x) => x.id === cliente)!
     const novo = executar(() => repos.contratosHonorarios.criar({ cliente_id: cliente, numero: `CT-${cli.codigo}`, versao: 1, vigente_de: desde, situacao: 'ativo', ...campos }, { texto: `Contrato de ${cli.nome} criado (v1 a partir de ${rotuloCompetencia(desde)})` }))
     if (!novo) return
-    for (const i of dadosItens) executar(() => repos.itensContrato.criar({ ...i, contrato_id: novo.id, vigente_de: desde }))
-    executar(() => undefined, { sucesso: `Contrato de ${cli.nome} criado. Entra no lote de ${rotuloCompetencia(desde)}.` })
+    if (dadosItens.every((i) => executar(() => repos.itensContrato.criar({ ...i, contrato_id: novo.id, vigente_de: desde })))) executar(() => undefined, { sucesso: `Contrato de ${cli.nome} criado. Entra no lote de ${rotuloCompetencia(desde)}.` })
     onFechar()
   }
   return (

@@ -58,8 +58,8 @@ A mesma pasta **retoma de onde parou**: Lab e Telas ficam no `ui-lab-qa.json` ao
 - **Tela que quebra:** se o Lab não desenha o caso pedido, o `ui-lab-qa.cjs` registra um achado `erro` e recarrega a página; antes, os casos seguintes saíam em branco e contavam como certos.
 - **`prova-de-data.cjs`:** as telas com o relógio do navegador em junho de 2027; nada pode mudar.
 - **`qa-grade.cjs`:** a manipulação direta dos widgets, gesto por gesto.
-- **`prova-lotes.cjs`:** cada ação em lote muda exatamente quem devia, e quem fica de fora fica de fora. Roda inteira ou por nome (`node scripts/prova-lotes.cjs guias captura`). Lote novo entra com um caso; a tabela de lotes e casos está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seção 13.
-- **`prova-numeros.cjs`:** a conta de cada tipo de número e, com `URL_APP`, todo campo de número editado no lugar: o foco abre no campo, e Enter sem mexer não muda o texto nem o banco. Também digita quatro escritas em cada `CampoNumero` (lista `DIGITADOS`) e falha se o código tiver um campo que a lista não conhece; e confere a comanda sem valor. `PARTE=digitados SO=<texto>` roda só um pedaço.
+- **`prova-lotes.cjs`:** cada ação em lote muda exatamente quem devia, e quem fica de fora fica de fora. Roda inteira ou por nome (`node scripts/prova-lotes.cjs guias captura`). Lote novo entra com um caso; a tabela de lotes e casos está em [entregas/WF-QA-A.md](entregas/WF-QA-A.md), seções 13, 17 e 18.
+- **`prova-numeros.cjs`:** a conta de cada tipo de número e, com `URL_APP`, todo campo de número editado no lugar: o foco abre no campo, e Enter sem mexer não muda o texto nem o banco. Também digita quatro escritas em cada `CampoNumero` (lista `DIGITADOS`) e falha se o código tiver um campo que a lista não conhece; confere a comanda sem valor, o rateio entre sócios e que Escape cancela o campo que grava ao sair. `PARTE=digitados SO=<texto>` roda só um pedaço.
 
 ### Regras que nasceram da leitura independente do `c9f607e1`
 
@@ -90,7 +90,7 @@ Cada defeito que a leitura achou e a régua não via virou regra, no detector ou
 | `vao`, embaixo da área que rola | detector | O rodapé, o campo de escrever ou a legenda que sobe quando a área acima recua o corte e deixa um vão no fim da coluna |
 | `corpo-sem-linha` | detector | Widget que rola sem mostrar nem uma linha: título, ação e "Ver tudo" tomaram o lugar do conteúdo |
 | `pisca` | `ui-lab-qa.cjs`, todas as frentes | A mesma peça que entra e sai, ou muda de tamanho, sozinha com a tela parada (lista ao vivo que troca a linha antiga pela nova não conta, mesmo com o mesmo texto), medida em doze quadros e, em um caso de cada widget e largura, por um segundo inteiro. Uma foto só pega isso quando cai na metade ruim |
-| `prova-movimento.cjs` | roteiro próprio | Um widget por cima do outro em algum quadro enquanto a grade muda: item que entra e sai, mover, redimensionar, esconder, desfazer e arrastar, com e sem movimento reduzido |
+| `prova-movimento.cjs` | roteiro próprio | Um widget por cima do outro em algum quadro enquanto a grade muda: item que entra e sai, mover, redimensionar, esconder, desfazer e arrastar, com e sem movimento reduzido. Também o cartão que desliza depois de solto, e o foco do teclado que não acompanha o cartão movido |
 | App do cliente | `ui-lab-qa.cjs` | Cada aba só conta com o menu do app à vista. Sem ele (não entrou, ou a sessão caiu), o caso **não conta como certo**: sai na lista "FALHA", no "Casos sem medir" do resumo, e o script termina com erro |
 
 **Esmaecido: o que a regra cobra, e por quê.** `rolagem-sem-esmaecido` vale em repouso (antes de a pessoa rolar) e com 16px ou mais escondidos.

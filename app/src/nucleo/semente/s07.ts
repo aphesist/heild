@@ -246,9 +246,11 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
   })
 
   // Lote de dezembro preparado pelo integrante (o cartão fik1 do chat do Financeiro).
-  const demoDez = moldes.reduce((s, m) => s + m.itens.reduce((x, i) => x + i[2], 0), 0)
-  const decimos = moldes.filter((m) => m.decimo).reduce((s, m) => s + m.itens.filter((i) => i[0] !== 'bpo_financeiro').reduce((x, i) => x + i[2], 0), 0)
-  const demoTotal = demoDez + decimos + 450 + 38.5
+  // O total é o do lote inteiro; o da carteira é o que falta para ele depois dos clientes daqui que o lote leva (as exceções ficam fora).
+  const noLote = moldes.filter((m) => m.cliente !== 'c4')
+  const demoDez = noLote.reduce((s, m) => s + m.itens.reduce((x, i) => x + i[2], 0), 0)
+  const decimos = noLote.filter((m) => m.decimo).reduce((s, m) => s + m.itens.filter((i) => i[0] !== 'bpo_financeiro').reduce((x, i) => x + i[2], 0), 0)
+  const demoTotal = demoDez + decimos + 38.5
   add('lote_faturamento', {
     id: `lf-${PROXIMA_COMPETENCIA}`,
     competencia: PROXIMA_COMPETENCIA,
@@ -264,7 +266,7 @@ export function sementeS07Andrade(_foto: Fotografia, add: Add) {
     ],
     mudancas: ['13º de 61 contratos (política "dezembro")', 'Loja Bela Vista: contagem de notas acima da faixa entra se não houver aditivo até 30/11', 'Metalúrgica Andrade: reembolso de cartório (R$ 38,50)', 'Carlos Menezes: IRPF retificadora (R$ 450,00) em cobrança própria'],
     cartao_id: 'fik1',
-    agregado: { clientes: 134, valor: +(203_120 - demoTotal).toFixed(2) },
+    agregado: { clientes: 142 - noLote.length, valor: +(203_120 - demoTotal).toFixed(2) },
   })
   add('lote_faturamento', { id: 'lf-2026-11', competencia: '2026-11', situacao: 'emitido', quantidade: 141, total: 201_340, decimos: 0, avulsos: 7, excecoes: [], mudancas: [], cartao_id: null, agregado: { clientes: 133, valor: 160_000 } })
   add('fechamento_financeiro', { id: 'ff-2026-10', competencia: '2026-10', situacao: 'fechado', fechado_por: 'Fernanda Lima', fechado_em: '2026-11-05T18:20:00.000Z', custo_hora: 142 })

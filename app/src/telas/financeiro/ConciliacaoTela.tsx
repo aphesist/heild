@@ -57,8 +57,8 @@ export function ConciliacaoTela() {
     })
   }
   const aceitarSeguras = () => {
-    for (const l of seguras) executar(() => repos.lancamentos.atualizar(l.id, { situacao: l.sugestao === 'Transferência entre contas' ? 'transferencia' : 'conciliado', categoria: l.sugestao ?? regraDe(l)?.categoria, regra_id: regraDe(l)?.id }, { texto: `${usuario.nome} aceitou em lote: ${l.descricao_extrato} (regra ${regraDe(l)?.padrao})` }))
-    executar(() => undefined, { sucesso: `${plural(seguras.length, 'lançamento conciliado', 'lançamentos conciliados')} pela regra aprovada.` })
+    const foram = seguras.filter((l) => executar(() => repos.lancamentos.atualizar(l.id, { situacao: l.sugestao === 'Transferência entre contas' ? 'transferencia' : 'conciliado', categoria: l.sugestao ?? regraDe(l)?.categoria, regra_id: regraDe(l)?.id }, { texto: `${usuario.nome} aceitou em lote: ${l.descricao_extrato} (regra ${regraDe(l)?.padrao})` }))).length
+    if (foram) executar(() => undefined, { sucesso: `${plural(foram, 'lançamento conciliado', 'lançamentos conciliados')} pela regra aprovada.` })
   }
   const conciliarAgora = () => {
     const conta = fin.contasBancarias.find((c) => c.situacao === 'ativa' && c.origem === 'open_finance') ?? fin.contasBancarias[0]

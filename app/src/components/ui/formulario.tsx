@@ -205,6 +205,22 @@ export function CampoNumero({
     registrar?.(proprio, !!erro)
     return () => registrar?.(proprio, false)
   }, [registrar, proprio, erro])
+  // Onde o campo grava ao sair, Escape cancela: volta o valor guardado, e sair depois não grava nada. Na captura da janela, para a
+  // gaveta em volta não fechar junto; sem nada digitado, o Escape segue para ela.
+  const campo = useRef<HTMLInputElement>(null)
+  const aGravar = !!onGravar && texto !== paraCampo(valor)
+  useEffect(() => {
+    if (!aGravar) return
+    const cancelar = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.activeElement !== campo.current) return
+      e.stopPropagation()
+      setTexto(paraCampo(valor))
+      setMexeu(false)
+      setSaiu(false)
+    }
+    window.addEventListener('keydown', cancelar, true)
+    return () => window.removeEventListener('keydown', cancelar, true)
+  }, [aGravar, valor])
   const confirmar = () => {
     setSaiu(true)
     if (!onGravar || lido.valor === null || lido.valor === valor || texto === paraCampo(valor)) return
@@ -214,6 +230,7 @@ export function CampoNumero({
   return (
     <span className={solto ? 'contents' : 'flex min-w-0 flex-col gap-1'}>
       <input
+        ref={campo}
         id={id}
         type="text"
         inputMode="decimal"

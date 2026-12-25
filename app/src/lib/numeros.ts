@@ -78,6 +78,19 @@ export const lerNumero = (texto: string) => {
 /** Dinheiro que se grava ou se paga: ao centavo, nunca ao real. É o mesmo arredondamento de `dinheiro`, que o mostra. */
 export const centavos = (v: number) => Math.round(+(v * 100).toFixed(4)) / 100
 
+/**
+ * Reparte um total em dinheiro pelos pesos, que não precisam somar 100. Cada parte vai ao centavo de baixo e a sobra fica com
+ * quem tem a maior: a soma fecha sempre, e nenhuma parte fica negativa. Sem total ou sem peso, tudo é zero.
+ */
+export function repartir(total: number, pesos: number[]): number[] {
+  const soma = pesos.reduce((a, b) => a + b, 0)
+  const inteiro = Math.round(total * 100) // numero: em centavos inteiros
+  if (!(inteiro > 0) || !(soma > 0)) return pesos.map(() => 0)
+  const partes = pesos.map((p) => Math.floor(+((inteiro * p) / soma).toFixed(6))) // numero: em centavos inteiros
+  partes[pesos.indexOf(Math.max(...pesos))] += inteiro - partes.reduce((a, b) => a + b, 0)
+  return partes.map((c) => c / 100)
+}
+
 /** Logo depois do valor, o que muda o valor: outro número, "mil", "a 2.000", "ou", "/h", "por mês", "menos 10%", "x 3". */
 const MUDA_DEPOIS = /^\s*(?:\d|[.,]\d|[/%+*×]|[-–−]\s*(?:R\$|\d)|(?:k|mil|mi|milh\p{L}+|bi|bilh\p{L}+|a|ou|x|por|cada|vezes|menos|mais)(?!\p{L})|(?:e|até)\s+(?:R\$|\d[\d.,]*(?![\d/])))/iu
 /** E logo antes: "2x", "de 300 a", "menos". */

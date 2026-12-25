@@ -1,4 +1,4 @@
-import { atendido } from '@/lib/carteira'
+import { continua } from '@/lib/carteira'
 import { useEffect, useMemo, useState } from 'react'
 import { useLoja, type Destino } from '@/ambiente/loja'
 import { useSessao } from '@/ambiente/sessao'
@@ -89,9 +89,9 @@ export function useFin() {
       })
       .sort((a, b) => a.cliente.localeCompare(b.cliente))
     const contratoDe = (clienteId: string) => contratos.find((c) => c.cliente_id === clienteId && c.situacao !== 'encerrado')
-    // O que se fatura, reajusta ou convida em lote: contrato ativo de quem o escritório ainda atende.
-    const vigentes = contratos.filter((c) => c.situacao === 'ativo' && atendido(tCliente.find((x) => x.id === c.cliente_id)))
-    const semContrato = clientes.filter((c) => !contratoDe(c.id) && atendido(c))
+    // O que se fatura, reajusta ou convida em lote: contrato ativo de quem não encerrou, inclusive quem acabou de entrar.
+    const vigentes = contratos.filter((c) => c.situacao === 'ativo' && continua(tCliente.find((x) => x.id === c.cliente_id)))
+    const semContrato = clientes.filter((c) => !contratoDe(c.id) && continua(c) && c.estado_ciclo !== 'prospect')
     const cobrancas = ativos(cobrancasT).sort((a, b) => b.competencia.localeCompare(a.competencia) || a.vencimento.localeCompare(b.vencimento))
     const informada = (c: Cobranca) => recebimentos.some((r) => r.cobranca_id === c.id && r.situacao === 'informado')
     const situacao = (c: Cobranca) => situacaoDaCobranca(c, HOJE, informada(c))

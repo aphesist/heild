@@ -1,4 +1,3 @@
-import { emAtendimento } from '@/lib/carteira'
 import type { Cliente } from '@/dados/tipos'
 import { SemQuebra } from '@/lib/siglas'
 import { TextoLinha } from '@/components/compostos/texto-linha'
@@ -370,7 +369,7 @@ function NovoComunicado({ clientes, onFechar, onEnviar }: { clientes: Pick<Clien
         {alcance === 'segmento' && segTexto && <p className="text-xs">Segmento escolhido: <span className="font-medium">{segTexto.descricao}</span></p>}
         {alcance === 'clientes' && (
           <ul className="grid max-w-2xl gap-1 sm:grid-cols-2">
-            {clientes.filter(emAtendimento).map((c) => (
+            {clientes.filter((c) => c.situacao !== 'encerrado').map((c) => (
               <li key={c.id}>
                 <label className="hover:bg-sunken flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm">
                   <input type="checkbox" className="accent-foreground size-4" checked={escolhidos.includes(c.id)} onChange={(e) => setEscolhidos((xs) => (e.target.checked ? [...xs, c.id] : xs.filter((x) => x !== c.id)))} />

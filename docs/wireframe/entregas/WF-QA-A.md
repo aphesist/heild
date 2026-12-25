@@ -523,24 +523,32 @@ Três regressões das próprias trocas desta trilha e um lote. O documento dizia
 
 A `regra-numeros` recusa o `onMudar` que joga fora o "não vale" (`v !== null && …`, `v ?? 0`, `if (v)`), com 9 casos novos. A `prova-numeros` digita "99999999999999" tecla a tecla em todo `CampoNumero` do código e confere que nada foi gravado, que o erro aparece e que nenhum botão aceita.
 
-**Dinheiro que se grava vai ao centavo.** A antecipação de lucros mostrava centavos e criava a conta arredondada. Agora a conta é a que está na tela, e o último sócio leva a diferença do rateio, para a soma fechar. A mesma conta (`centavos`, em `lib/numeros.ts`) entrou no custo-hora, no custo por cargo, no honorário e nas variáveis do Timesheet, no crédito de SLA e no rateio do BPO e no custo proposto do Financeiro. A `regra-resumo` passou a acusar `Math.round`, `floor`, `ceil`, `trunc`, `toFixed(0)`, `| 0` e `~~` sobre dinheiro.
+**Dinheiro que se grava vai ao centavo.** A antecipação de lucros mostrava centavos e criava a conta arredondada. Agora a conta é a que está na tela, e a soma fecha (quem leva a diferença do rateio mudou na seção 18). A mesma conta (`centavos`, em `lib/numeros.ts`) entrou no custo-hora, no custo por cargo, no honorário e nas variáveis do Timesheet, no crédito de SLA e no rateio do BPO e no custo proposto do Financeiro. A `regra-resumo` passou a acusar `Math.round`, `floor`, `ceil`, `trunc`, `toFixed(0)`, `| 0` e `~~` sobre dinheiro.
 
 **O cenário do Caixa não salva zero.** Campo vazio ou inválido trava "Salvar cenário", e a tela diz que a projeção à vista é a base. "R$ mil" aceita três casas: 1,234 é R$ 1.234,00.
 
 **Cliente encerrado fica fora de todos os lotes.** Além dos dois apontados, outros cinco não olhavam a situação: régua de certificados, pré-requisitos das Obrigações, faturamento e Pix Automático, reajuste e BPO. Os cartões conferem de novo ao aprovar, porque o cliente pode sair entre o pedido e o "sim". A lista fixa de ids saiu do DP e do comunicado. O caso `encerrados`, da `prova-lotes`, roda cada lote, encerra um cliente da semente que estava nele e roda outra vez; onde há cartão, encerra também entre o pedido e a aprovação.
 
+São 16 no roteiro (lista `LOTES`): os 14 desta releitura e os dois que entraram na seguinte (seção 18).
+
 | Lote | Encerrado antes do pedido | Encerrado antes do "sim" |
 | --- | --- | --- |
-| DP, pedir variáveis | sai | não há cartão |
-| Societário, régua de certificados e autorizações paradas | sai | sai |
-| Obrigações, cobrar pré-requisitos | sai | sai |
-| Financeiro, cartas de reajuste | sai | sai |
-| Financeiro, lote de cobranças e convites do Pix Automático | sai | sem cartão neste caminho |
-| BPO, sincronizar a carteira | sai | não há cartão |
-| Fiscal, PGDAS-D em lote | sai | sai |
-| Notas, captura | sai | não há cartão |
-| Processos, "Gerar agora" | sai | não há cartão |
-| Ações da aba, campanha de acessos e comunicado | sai da lista | não se aplica |
+| 1. DP, pedir variáveis | sai | não há cartão |
+| 2. Societário, régua de certificados | sai | sai |
+| 3. Societário, autorizações paradas | sai | sai |
+| 4. Obrigações, cobrar pré-requisitos | sai | sai |
+| 5. Financeiro, lote de cobranças | sai | o cartão já está na tela: é o mesmo caso |
+| 6. Financeiro, convites do Pix Automático | sai | não há cartão |
+| 7. Financeiro, cartas de reajuste | sai | sai |
+| 8. BPO, sincronizar a carteira | sai | não há cartão |
+| 9. Notas, captura | sai | não há cartão |
+| 10. Fiscal, PGDAS-D em lote | sai | sai |
+| 11. Ações da aba, versionar perfil | sai da lista | não se aplica |
+| 12. Campanha de acessos | sai da lista | não se aplica |
+| 13. Comunicado, escolher clientes | sai da lista | não se aplica |
+| 14. Processos, "Gerar agora" | sai | não há cartão |
+| 15. Fiscal, "Enviar N guias" | a tela do cliente sai com ele | nada é enviado, e o aviso diz por quê |
+| 16. Contábil, lote ao core | a tela do cliente sai com ele | nada é enviado, e o aviso diz por quê |
 
 **Os pequenos.**
 
@@ -575,6 +583,45 @@ A `regra-numeros` recusa o `onMudar` que joga fora o "não vale" (`v !== null &&
 | botão marcado `data-resumo` que aprova, paga ou envia | a régua pela palavra, a `regra-resumo` pelo `onClick` |
 | indicador clicável que aprova | a `regra-resumo`, pelo `onClick`; a régua, só se a palavra estiver na tela |
 | texto de cartão montado em repositório (`resumo_humano`) | a `regra-resumo`, que lê `src` inteiro menos o Lab; a régua, quando o cartão está à vista |
+
+### 18. Releitura do `c92b75c4`: encerrado não é o mesmo que recém-chegado
+
+**A regressão.** O conserto dos encerrados usou uma pergunta só ("é atendido?") para duas coisas diferentes. Quem acabou de entrar pelo CNPJ fica em "aceito", que a tela agrupa com as propostas, e por isso sumia de "Sem contrato", de "Novo contrato" e de "Acessos pendentes"; com contrato ativo, não era faturado. Agora `lib/carteira.ts` tem uma pergunta para cada coisa:
+
+- `continua`: não encerrou. É a dos lotes, da cobrança e dos cartões ao aprovar.
+- `jaECliente`: de "aceito" em diante. É a da campanha de acessos.
+- `emAtendimento` e `doContabil`: a rotina do mês já corre. Ficam só onde o assunto é a rotina.
+
+Cada uso, um por um:
+
+| Onde | Quem fica de fora | Por quê |
+| --- | --- | --- |
+| Financeiro, contratos vigentes (receita, Pix, reajuste) | encerrado | contrato ativo se fatura, mesmo antes da implantação |
+| Financeiro, "Sem contrato" e "Novo contrato" | encerrado e prospect | o contrato é parte da entrada; prospect ainda não fechou |
+| Financeiro, lote do mês, cartas e aplicação do reajuste (ao aprovar) | encerrado | mesma conta da lista |
+| Societário, régua de certificados (lista e aprovação) | encerrado | quem entra pode trazer certificado a vencer |
+| Societário, "Acessos pendentes" (lista e aprovação) | encerrado | é ali que se cuida dos acessos de quem entra |
+| Obrigações, pré-requisitos (lista e aprovação) | encerrado | só entra tarefa que existe; se existe, alguém a espera |
+| DP, variáveis (ao aplicar) | encerrado | quem está na lista só sai dela se encerrar |
+| DP, lista da folha | encerrado, prospect, proposta e aceito | a folha do mês começa com a implantação |
+| CRM, escolher clientes do comunicado | encerrado | a pessoa escolhe um a um |
+| Implantação, campanha de acessos | encerrado, prospect, proposta e só BPO | quem acabou de entrar é quem mais precisa da procuração |
+| BPO, sincronizar a carteira | encerrado no cadastro ou no BPO | já era assim |
+| Fiscal, transmitir o PGDAS-D | encerrado, prospect, proposta e aceito | não há mês a declarar; a frase agora diz qual dos dois casos é |
+| Fiscal, Contábil, Consultoria, gatilhos e Ações da aba (carteira) | encerrado, prospect, proposta, aceito e só BPO | rotina do mês |
+| Fiscal, "Enviar N guias", e Contábil, lote ao core (ao aprovar) | encerrado | novos nesta releitura |
+
+O caso `aceito`, da `prova-lotes`, faz o caminho inteiro na tela: cadastra pelo CNPJ, confere que nasceu em "aceito", pede o acesso, acha o cliente em "Acessos pendentes" e em "Sem contrato", cria o contrato em "Novo contrato" e aprova o lote.
+
+**O cartão do faturamento mostra o que a ação leva.** O 142 estava escrito na semente, e o aviso somava outro número. Agora uma conta só (`numerosDoLote`) alimenta o cartão, no chat, na central e na Cobrança, o bloco, a Visão, o aviso, o histórico e o que fica gravado no lote. Com um cliente a menos, o cartão muda na hora. A semente passou a fechar: 7 clientes com fatura aberta aqui e 135 da carteira só nos totais, 142 ao todo, R$ 203.120,00. Por isso ela subiu para a versão 4.
+
+**Rateio entre sócios.** `repartir`, em `lib/numeros.ts`: cada parte vai ao centavo de baixo e a sobra fica com quem tem a maior. A soma fecha e nenhuma parte fica negativa, com qualquer número de sócios e com pesos que não somam 100. Com 7 sócios iguais e R$ 0,04, o primeiro leva os quatro centavos e os outros, zero; quem fica com zero não ganha conta a pagar. A `prova-numeros` confere 81 combinações.
+
+**Aviso de sucesso só quando aconteceu.** Sem lucro no mês, "Antecipar lucros" fica desligado e a tela diz por quê; a gaveta recusa do mesmo jeito. Os irmãos que diziam "feito" depois de uma recusa: novo contrato com itens, conciliação pela regra, aprovação de contas que esperam o segundo sócio, cartas e reajuste sem ninguém, trazer o financeiro atual, conectar ERP ou banco no BPO e "ficou pausada" na ficha da tarefa.
+
+**Escape cancela.** No campo que grava ao sair, Escape devolve o valor guardado, e sair depois não grava nada. Está na `prova-numeros` (com número, vazio, letra e valor inválido) e no `qa-edicao`, pela ficha "Campo de número" do Lab.
+
+**Ao soltar um arrasto**, o cartão levantado some onde está. A `prova-movimento` acompanha o cartão depois de soltar: com a animação antiga, acusa que ele desliza por 9 quadros. O foco do teclado já ficava no cartão movido, pelo menu e pela alça; a prova agora confere.
 
 ## Contagem
 
@@ -721,6 +768,8 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
 | `telas/crm/{ComunicadosTela,config/Atendimento}.tsx`, `telas/config/{assinatura-s09,escritorio-s09}.tsx`, `telas/bpo/{ConfigBpo,GestaoBpo,dados,operacao/dados}`, `telas/financeiro/{CaixaTela,CobrancaTela,ContratosTela,ResultadoTela,cartoes,dados}` | campo que trava, centavos, feriado repetido e lote sem encerrado (seção 17) |
 | `components/widgets/grade.tsx`, `scripts/prova-movimento.cjs` (novo) | ninguém desliza na grade (seção 17) |
 | `components/compostos/progresso-trabalho.tsx`; `scripts/{prova-de-data,kit-comum,s09d-volume-e-celular}.cjs` | sigla no cartão "está fazendo" e roteiros que não caem por carga (seção 17) |
+| `lib/{carteira,numeros}.ts`, `components/ui/formulario.tsx`, `components/widgets/grade.tsx`, `components/compostos/cartoes-chat.tsx`, `ambiente/efeitos.tsx`, `nucleo/semente/{s07,versao}.ts`, `lab/fichas.tsx` | quem continua, rateio, Escape, soltar o arrasto e o número do cartão do lote (seção 18) |
+| `telas/financeiro/{numeros-lote.tsx (novo),cartoes,dados,CobrancaTela,VisaoFinTela,ResultadoTela,ContratosTela,ConciliacaoTela,configuracao}`, `telas/crm/ComunicadosTela.tsx`, `telas/implantacao/ImplantacaoTela.tsx`, `telas/bpo/FichaEmpresa.tsx` | cliente recém-chegado, lote pela lista e aviso só do que aconteceu (seção 18) |
 | `scripts/lib/medir-parado.cjs`, `scripts/prova-regua.cjs` (novos), `scripts/ui-lab-qa.cjs`, `scripts/lib/detector.cjs`, `scripts/regra-{numeros,resumo}.mjs` | medir com a tela parada e as formas novas das regras (seção 17) |
 | comentário `// numero:` em cerca de 15 arquivos, entre eles `telas/crm/{s05/ConfigS05.tsx,numero-unico/fluxo.ts}` | exceção com o motivo, para a regra (seção 15) |
 
@@ -738,6 +787,10 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
   - a `regra-chaves` pega 3 de 15. Passam `apelido`, `razao_social`, `email`, data, `String(c.nome)`, `c['nome']`, variável local e `join`;
   - a `regra-resumo` pegava 5 de 15. Passaram a ser pegos o indicador e o botão marcado que agem ao clicar; continuam passando o valor arredondado entregue a um cartão dentro de resumo e o `brl(v, centavos)` com `false` em variável;
   - "Todos os clientes", no comunicado, mostra números fixos da demonstração (142 clientes, 168 pessoas), e não os da carteira.
+- **Registrado na releitura do `c92b75c4`, para depois:**
+  - a `regra-numeros` segue pegando 14 das 22 formas de ler campo e 6 das 10 formas de jogar fora o "não vale": passam função externa, `x!`, `Number(x)` e `x as number`;
+  - o extrator de valor ainda responde em "2 h de R$ 90", "metade de R$ 100" e "R$ 360 de desconto";
+  - **achado nesta rodada:** a faixa do topo do Painel mostra dados de exemplo a um cliente recém-cadastrado ("vence em 23 dias", "Procuração e-CAC confirmada"), ao lado do widget que diz "Sem certificado digital cadastrado". Vem de `dados/perfil-cliente.ts` e `dados/painel.ts`, e já era assim. Em Obrigações, a lista de pré-requisitos também traz dois itens fixos como conferidos.
 - **Registrado na releitura do `f9c448fe`, para depois:** as formas que as quatro regras ainda deixam passar (fim da seção 13).
 - **Registrado na releitura do `31c7fc60`, para depois:**
   - a regra `milhar` do detector não vê contagem de 2000 a 2099 nem número depois de "de", "em", "(", "conta" ou "documento" ("de 2466", "Todas (2466)");

@@ -120,6 +120,12 @@ const LOTES = {
   } },
   'Processos, gerar agora': { sai: 'c1', rota: '#/painel/gestao', acao: ({ p }) => p.locator('li').filter({ has: p.getByRole('button', { name: 'Gerar agora' }) }).filter({ hasText: 'Relatório gerencial do mês' }).first().getByRole('button', { name: 'Gerar agora' }).click(), le: (t) => t('tarefa'), tocados: (a, d) => d.filter((x) => x.extras?.processo_id === 'pr1' && !a.some((y) => y.id === x.id)).map((x) => x.cliente_id) },
 }
+// Os dois que levam vários itens de um cliente só: a tela dele sai com ele, e quem encerra depois do pedido não recebe nada.
+const doRegistro = (setor, campo) => ({ le: (t) => t('registro_tela'), tocados: (a, d) => mudou(a.filter((r) => r.id.startsWith(`s03:${setor}:`)), d.filter((r) => r.id.startsWith(`s03:${setor}:`)), (r) => JSON.stringify(campo(r.valor ?? {}) ?? null)).filter((r) => campo(r.valor)).map((r) => r.id.split(':')[2]) })
+Object.assign(LOTES, {
+  'Fiscal, guias ao cliente': { sai: 'c1', rota: '#/painel/fiscal?cliente=c1', botao: /^Enviar \d+ guias? ao cliente/, cartao: /^Enviar \d+ guias? · /, ...doRegistro('fiscal', (v) => (Object.values(v.guias ?? {}).some((g) => g.enviada) ? v.guias : null)) },
+  'Contábil, lote ao core': { sai: 'c5', rota: '#/painel/contabil?cliente=c5', botao: 'Enviar ao core', cartao: /^Enviar lote /, ...doRegistro('contabil', (v) => v.core) },
+})
 const encerrar = (x, id) => x.preparar('cliente', (ls, quem) => ls.map((c) => (c.id === quem ? { ...c, estado_ciclo: 'encerrado' } : c)), id)
 
 const casos = {
@@ -816,6 +822,66 @@ const casos = {
       const depois = await passar(l, sai, 'depois')
       ok(iguais(depois, resto), `${nome}: encerrado o ${sai} entre o pedido e a aprovação, o cartão leva ${depois.join(', ') || 'ninguém'}`)
     }
+  },
+
+  // Quem acabou de entrar não encerrou: aparece onde se cuida da entrada dele e é faturado assim que tem contrato ativo.
+  async aceito({ p, ir, tabela, espera, ate, widget }) {
+    const texto = () => p.evaluate(() => document.body.innerText)
+    await ir('#/painel/societario?cliente=todos')
+    await p.getByRole('button', { name: 'Cadastrar pelo CNPJ' }).first().click()
+    const g = p.getByRole('dialog').last()
+    await g.getByLabel('CNPJ').fill('11.222.333/0001-81')
+    await g.getByRole('button', { name: 'Consultar' }).click()
+    await g.getByRole('button', { name: 'Cadastrar', exact: true }).click({ timeout: 15000 })
+    const novo = async () => (await tabela('cliente')).find((c) => c.documento.replace(/\D/g, '') === '11222333000181')
+    ok(await ate(async () => !!(await novo()), 25000), 'Recém-cadastrado: o cadastro pelo CNPJ cria o cliente')
+    const c = await novo()
+    ok(c.estado_ciclo === 'aceito', `Recém-cadastrado: ${c.nome} nasce em “${c.estado_ciclo}”`)
+    await espera(1500)
+    // Acessos: o pedido dele fica à vista na carteira do Societário e na campanha da implantação.
+    await ir(`#/painel/societario?cliente=${c.id}`)
+    await widget('Acessos e procurações').getByRole('button', { name: 'Pedir ao cliente' }).click()
+    await espera()
+    await p.getByRole('dialog').last().getByRole('button', { name: 'Pedir ao cliente' }).click()
+    ok(await ate(async () => (await tabela('registro_tela')).some((r) => JSON.stringify(r.valor).includes(c.id) && /pedida/.test(JSON.stringify(r.valor))) || (await tabela('evento')).some((e) => e.cliente_id === c.id && /Atendimento pediu/.test(e.texto)), 25000), 'Recém-cadastrado: o pedido de acesso é gravado')
+    await ir('#/painel/societario?cliente=todos')
+    ok((await widget('Acessos pendentes').innerText()).includes(c.nome), 'Recém-cadastrado: está em “Acessos pendentes”')
+    // Sem contrato: não é cobrado; aparece para receber o contrato.
+    const noLote = async () => {
+      await ir('#/financeiro/cobranca')
+      return Number((await p.locator('section').filter({ hasText: 'Lote de dez/26' }).locator('dd').first().innerText()).replace(/\D/g, ''))
+    }
+    const semContrato = await noLote()
+    await ir('#/financeiro/contratos')
+    await p.getByRole('radio', { name: /^Sem contrato/ }).or(p.getByRole('button', { name: /^Sem contrato/ })).first().click()
+    await espera()
+    ok(await p.locator('li').filter({ hasText: c.nome }).filter({ hasText: 'sem contrato' }).count() === 1, 'Recém-cadastrado: está em “Sem contrato”')
+    await p.getByRole('button', { name: 'Novo contrato' }).first().click()
+    const f = p.getByRole('dialog').last()
+    const escolha = f.getByLabel('Cliente', { exact: true })
+    const opcoes = await escolha.locator('option').allInnerTexts()
+    ok(opcoes.includes(c.nome), 'Recém-cadastrado: “Novo contrato” oferece o cliente')
+    await escolha.selectOption({ label: c.nome })
+    await f.getByLabel('Descrição do item 1').fill('Contabilidade')
+    await f.getByLabel('Valor do item 1').fill('1.234,56')
+    await f.getByLabel('Valor do item 1').press('Tab')
+    await f.getByRole('button', { name: 'Criar contrato' }).click()
+    await espera(1000)
+    const contrato = (await tabela('contrato_honorarios')).find((x) => x.cliente_id === c.id)
+    ok(contrato?.situacao === 'ativo', `Recém-cadastrado: o contrato nasce ${contrato?.situacao}`)
+    ok((await novo()).estado_ciclo === 'aceito', 'Recém-cadastrado: segue em “aceito” ao ser faturado')
+    // Faturamento: o cartão conta com ele, e o número do cartão é o que a aprovação leva.
+    const comContrato = await noLote()
+    ok(comContrato === semContrato + 1, `Recém-cadastrado: o cartão do lote vai de ${semContrato} a ${comContrato} clientes`)
+    const antes = new Set((await tabela('cobranca')).map((x) => x.id))
+    await p.locator('section').filter({ hasText: 'Lote de dez/26' }).getByRole('button', { name: 'Aprovar', exact: true }).click()
+    await espera(1800)
+    const cobrancas = (await tabela('cobranca')).filter((x) => !antes.has(x.id))
+    ok(cobrancas.some((x) => x.cliente_id === c.id && x.valor >= 1234.56), 'Recém-cadastrado: é faturado no lote')
+    const lote = (await tabela('lote_faturamento')).find((l) => l.competencia === '2026-12')
+    const aviso = (await texto()).match(/Lote de dez\/26 aprovado: (\d+) cobranças/)?.[1]
+    const historico = (await tabela('evento')).map((e) => e.texto.match(/aprovou o lote de dez\/26: (\d+) cobranças/)?.[1]).find(Boolean)
+    ok([lote.quantidade, cobrancas.length + (lote.agregado?.clientes ?? 0), Number(aviso), Number(historico)].every((n) => n === comContrato), `Faturamento: cartão ${comContrato}, lote ${lote.quantidade}, aviso ${aviso}, histórico ${historico}, cobranças ${cobrancas.length} + ${lote.agregado?.clientes ?? 0} da carteira`)
   },
 
   async revogar({ p, ir, tabela, espera }) {

@@ -23,7 +23,9 @@ import {
   type EstadoFiscal,
   lerEstado,
 } from './estado'
+import { continua } from '@/lib/carteira'
 import { plural } from '@/lib/plural'
+import { repos } from '@/nucleo/repositorios'
 import { porcento } from '@/lib/numeros'
 import { useConectorParado } from './pecas'
 import { porQueNaoSai } from './transmissao'
@@ -204,6 +206,12 @@ export function useEfeitosS03() {
     if (!aprovou) {
       loja.registrar(quem, `Recusou: ${p.cartao.resumo}`)
       loja.toast('Recusado. Nada saiu; o integrante guarda a recusa e a tarefa volta para uma pessoa.')
+      return true
+    }
+    // Entre o pedido e a aprovação o cliente pode ter encerrado: as guias e o lote ao core não saem.
+    if (cli && ['fiscal.guia.enviar', 'contabil.core.enviar'].includes(p.acao) && !continua(repos.clientes.obter(cli.id))) {
+      loja.registrar(quem, `Nada foi enviado: ${p.cliente} encerrou com o escritório · ${p.cartao.resumo}`)
+      loja.toastErro(`Nada foi enviado: ${p.cliente} encerrou com o escritório.`)
       return true
     }
     const d = p.dados as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any

@@ -117,8 +117,8 @@ export function FichaTarefa({ id, onFechar, onCobrar, onFicha, onTrilha, onAbrir
     if (anterior && anterior !== t.id) {
       const a = repos.tarefas.obter(anterior)
       if (a && a.status === 'em_andamento') {
-        executar(() => acoesTarefa.pausar(anterior, `${t.atividade_id} · ${t.titulo}`))
-        loja.toast(`Você estava em ${a.atividade_id} · ${a.titulo}: ficou pausada.`)
+        const pausou = executar(() => (acoesTarefa.pausar(anterior, `${t.atividade_id} · ${t.titulo}`), true))
+        if (pausou) loja.toast(`Você estava em ${a.atividade_id} · ${a.titulo}: ficou pausada.`)
       }
     }
     executar(() => acoesTarefa.iniciar(t.id))
