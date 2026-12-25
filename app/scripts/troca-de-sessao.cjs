@@ -1228,7 +1228,10 @@ const DA_ENTRADA = ['escritorio', 'assinatura', 'usuario', 'vinculo_setor', 'exc
     // Só a administradora vê o Financeiro nos dados de exemplo: aqui, João também cuida dele.
     await sql`insert into vinculo_setor (escritorio_id, id, usuario_id, setor_id, modo, vigente_de) values ('esc-andrade', ${`vs-${m}`}, 'u2', 'financeiro_escritorio', 'gestao', '2026-11-01')`
     const { token } = await doJoao('/v1/auth/demonstracao', { escritorio_id: 'esc-andrade', usuario_id: 'u2' })
-    const pagou = await doJoao('/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'contasPagar.atualizar', argumentos: [contas[0].id, { situacao: 'paga' }, { texto: `João Pereira pagou ${contas[0].fornecedor}` }], ids: [] } }, token)
+    const pagar = () => doJoao('/v1/operacoes', { comando: { tipo: 'operacao', operacao: 'contasPagar.atualizar', argumentos: [contas[0].id, { situacao: 'paga' }, { texto: `João Pereira pagou ${contas[0].fornecedor}` }], ids: [] } }, token)
+    // O servidor guarda o perfil dele por um tempo, e o vínculo novo entrou direto no banco: espera ele ser relido.
+    let pagou
+    await ate(async () => (pagou = await pagar()).resultado !== 'negado', 60000)
     ok(pagou.resultado === 'ok', `João paga uma delas no servidor (${pagou.resultado} ${pagou.mensagem ?? ''})`)
     presa.soltar()
     const situacoes = async () => (await sql`select situacao from conta_pagar where escritorio_id = 'esc-andrade' and id in ${sql(contas.map((c) => c.id))} order by id`).map((l) => l.situacao).join(', ')

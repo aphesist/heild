@@ -880,9 +880,9 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
           })
         despachar({ t: 'evento', evento: { id: novoId('e'), quando: hora(), ator: t.integrante, texto: `Terminou: ${t.titulo}` } })
         if (fim.crm) depois(800, () => enviarAoCliente(t, fim.crm!))
-        // A mensagem ao cliente e a passagem ao próximo saem até aqui.
-        trabalhoEntregue(t.uid, 3400)
         const proximos = (fim.depois ?? []).map((id) => catalogoFluxos[id]).filter(Boolean)
+        // A mensagem ao cliente, a passagem ao próximo e a resposta do Assistente saem em até 3,4 s; sem elas, já acabou.
+        trabalhoEntregue(t.uid, fim.crm || proximos.length || t.origem ? 3400 : 0)
         if (!t.origem) {
           for (const f of proximos) depois(1200, () => passarAdiante(t, f))
           return

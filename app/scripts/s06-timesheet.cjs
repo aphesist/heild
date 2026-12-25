@@ -485,6 +485,8 @@ const { chromium } = require('playwright')
   await shot('escuro-rentabilidade')
 
   // 12. Restaurar
+  // A proposta de reajuste pedida acima foi interrompida ao recarregar, e no modo api o aviso disso fica até fechar.
+  for (const f of await p.getByRole('button', { name: 'Fechar notificação' }).all()) await f.click({ timeout: 2000 }).catch(() => {})
   await painelDemo()
   await p.getByRole('button', { name: /Resetar o ambiente/ }).click()
   await p.getByRole('button', { name: 'Resetar agora' }).click()
