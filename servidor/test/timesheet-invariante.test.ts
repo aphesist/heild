@@ -93,8 +93,10 @@ interface Sessao extends Trecho {
   pendente: boolean
   /** Contestação recusada, ou ajuste do Gestor depois dela: só o Gestor muda. */
   soGestor: boolean
-  /** O horário como a tela o leu: vai na resposta. */
-  periodo: { inicio: string; fim: string }
+  cliente: string | null
+  atividade: string | null
+  /** A sessão como a tela a leu (horário, cliente e atividade): vai na resposta. */
+  periodo: { inicio: string; fim: string; cliente_id: string | null; atividade_id: string | null }
 }
 interface Item extends Trecho {
   id: string
@@ -110,7 +112,7 @@ interface Item extends Trecho {
 
 async function foto() {
   const s = await banco()`
-    select id, origem, confianca, substituida_por, inicio, fim, cortada_por_sessao_id is not null as cortada, coalesce(ao_vivo, false) as ao_vivo,
+    select id, origem, confianca, substituida_por, inicio, fim, cliente_id, atividade_id, cortada_por_sessao_id is not null as cortada, coalesce(ao_vivo, false) as ao_vivo,
       contestacao is not null as contestada, coalesce(contestacao->>'status' = 'pendente', false) as pendente,
       coalesce(contestacao->>'status' = 'recusada' or contestacao->>'so_gestor' = 'true', false) as so_gestor, to_char(inicio at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as dia
     from sessao_trabalho where escritorio_id = ${ESC} and usuario_dono_id = ${PESSOA} and (inicio at time zone 'America/Sao_Paulo')::date in ${banco()(DIAS)} order by inicio, id`
@@ -118,7 +120,7 @@ async function foto() {
     select id, tipo, situacao, sessao_ref_id, dia::text as dia, inicio, fim, sugestao, resultado, chave_derivacao from item_confirmacao
     where escritorio_id = ${ESC} and usuario_id = ${PESSOA} and dia in ${banco()(DIAS)} order by inicio, id`
   return {
-    sessoes: s.map((x): Sessao => ({ id: String(x.id), origem: String(x.origem), confianca: String(x.confianca), substituida_por: (x.substituida_por as string) ?? null, cortada: !!x.cortada, aoVivo: !!x.ao_vivo, contestada: !!x.contestada, pendente: !!x.pendente, soGestor: !!x.so_gestor, periodo: { inicio: new Date(x.inicio as string).toISOString(), fim: new Date(x.fim as string).toISOString() }, dia: String(x.dia), de: minutoDe(String(x.dia), x.inicio), ate: minutoDe(String(x.dia), x.fim) })),
+    sessoes: s.map((x): Sessao => ({ id: String(x.id), origem: String(x.origem), confianca: String(x.confianca), substituida_por: (x.substituida_por as string) ?? null, cortada: !!x.cortada, aoVivo: !!x.ao_vivo, contestada: !!x.contestada, pendente: !!x.pendente, soGestor: !!x.so_gestor, cliente: (x.cliente_id as string) ?? null, atividade: (x.atividade_id as string) ?? null, periodo: { inicio: new Date(x.inicio as string).toISOString(), fim: new Date(x.fim as string).toISOString(), cliente_id: (x.cliente_id as string) ?? null, atividade_id: (x.atividade_id as string) ?? null }, dia: String(x.dia), de: minutoDe(String(x.dia), x.inicio), ate: minutoDe(String(x.dia), x.fim) })),
     itens: i.map((x): Item => {
       const sug = x.sugestao as { minutos?: number; cliente_id?: string | null; atividade_id?: string | null } | null
       const de = minutoDe(String(x.dia), x.inicio)
@@ -150,12 +152,17 @@ const minutos = (lista: Trecho[], dia: string) => {
   return m
 }
 const cruza = (a: Trecho, b: Trecho) => a.dia === b.dia && a.de < b.ate && b.de < a.ate
-/** A sessão capturada, ou a que segue contando, anda até 5 minutos sem invalidar a leitura; o lançamento encerrado, nada. */
+/**
+ * O fim da sessão capturada, ou da que segue contando, anda até 5 minutos sem invalidar a leitura; o
+ * início, nada; o lançamento encerrado, nada.
+ */
 const FOLGA = 5
 const andou = (s: Sessao, lido: Trecho) => {
   const folga = s.origem === 'manual' && !s.aoVivo ? 0 : FOLGA
-  return Math.abs(s.de - lido.de) > folga || Math.abs(s.ate - lido.ate) > folga
+  return s.de !== lido.de || Math.abs(s.ate - lido.ate) > folga
 }
+/** O cliente ou a atividade já não são os que a pessoa leu. */
+const outroDono = (s: Sessao, lido: Sessao) => s.cliente !== lido.cliente || s.atividade !== lido.atividade
 const sessaoDe = (f: Foto, i: Item) => (i.ref ? f.sessoes.find((s) => s.id === i.ref) : undefined)
 /** A resposta pelo item alcança a sessão dele: a que mudou de horário a recusa. */
 const andouDoItem = (f: Foto, i: Item) => {
@@ -192,9 +199,9 @@ function descartaItem(f: Foto, i: Item): Desfecho {
   return atual && atual !== s && viva(atual) && atual.origem === 'confirmacao' ? 422 : 200
 }
 
-/** A resposta pela própria sessão, com o horário `lido`. */
-function respondeSessao(f: Foto, s: Sessao, lido: Trecho, como: 'descartar' | 'confirmar' | 'contestar', parte?: Trecho): Desfecho {
-  if (comOGestor(s) || andou(s, lido)) return 422
+/** A resposta pela própria sessão, com o que foi lido nela. */
+function respondeSessao(f: Foto, s: Sessao, lido: Sessao, como: 'descartar' | 'confirmar' | 'contestar', parte?: Trecho): Desfecho {
+  if (comOGestor(s) || andou(s, lido) || outroDono(s, lido)) return 422
   if (como === 'contestar') return s.confianca === 'estimada' && s.origem !== 'manual' ? 422 : 200
   if (como === 'descartar') return 200
   // Sem escolha de sobreposição: nada que conte pode estar no horário.
@@ -372,7 +379,7 @@ async function rodada(semente: number) {
     } else if (andouDoItem(f, i)) contar('recusa de sessão que andou')
     return status
   }
-  /** Responde pela sessão com o horário `lido` (o de agora, ou o de antes) e confere o desfecho. */
+  /** Responde pela sessão com o que foi `lido` nela (agora, ou antes) e confere o desfecho. */
   const naSessao = async (f: Foto, resp: Resposta, x: Sessao, lido: Sessao, como: 'descartar' | 'confirmar' | 'contestar', corpo: Record<string, unknown> = {}, parte?: Trecho) => {
     const esperado = respondeSessao(f, x, lido, como, parte)
     const status = await usar(pessoa, `timesheet.${como}`, { sessao_id: x.id, periodo: lido.periodo, ...corpo })
@@ -381,7 +388,11 @@ async function rodada(semente: number) {
       if (como === 'descartar') descartouSessao(resp, f, x)
       else if (como === 'confirmar') resp.sessoes.add(x.id)
       contar(`pela sessão: ${como}`)
-    } else if (andou(x, lido)) contar('recusa de horário que andou')
+    } else if (andou(x, lido)) {
+      contar('recusa de horário que andou')
+      if (x.de !== lido.de) contar('recusa de início que andou')
+      else if (Math.abs(x.ate - lido.ate) === FOLGA + 1) contar('recusa a 6 minutos no fim')
+    } else if (outroDono(x, lido)) contar('recusa de cliente ou atividade que mudou')
     return status
   }
   /** Um horário sem sessão nenhuma, de `de5` a `ate5` blocos de 5 minutos. */
@@ -601,22 +612,75 @@ async function rodada(semente: number) {
       },
     ],
     [
-      // A capturada segue contando entre a leitura e a resposta dada pela própria sessão.
+      // A capturada segue contando entre a leitura e a resposta dada pela própria sessão; às vezes um
+      // sinal atrasado puxa o começo para trás.
       'sessão andou',
-      3,
+      4,
       async (antes, resp) => {
         const lido = r.um(antes.sessoes.filter((x) => viva(x) && x.origem !== 'manual' && !comOGestor(x)))
         if (!lido) return null
-        const depois = antes.sessoes.filter((x) => viva(x) && x.dia === lido.dia && x.id !== lido.id && x.de >= lido.ate).map((x) => x.de)
-        const ate = Math.min(lido.ate + (r.sim(0.3) ? 5 : 5 * (2 + r.ate(11))), 18 * 60 + 30, ...depois)
-        if (ate <= lido.ate) return null
-        await banco()`update sessao_trabalho set fim = ${iso(lido.dia, ate)}, ao_vivo = true where id = ${lido.id}`
+        const vizinhas = antes.sessoes.filter((x) => viva(x) && x.dia === lido.dia && x.id !== lido.id)
+        const teto = Math.min(18 * 60 + 30, ...vizinhas.filter((x) => x.de >= lido.ate).map((x) => x.de))
+        const piso = Math.max(7 * 60, ...vizinhas.filter((x) => x.ate <= lido.de).map((x) => x.ate))
+        const atrasado = r.sim(0.25)
+        const de = atrasado ? Math.max(piso, lido.de - r.um([1, 4, 5])) : lido.de
+        const ate = atrasado ? lido.ate : Math.min(teto, lido.ate + r.um([4, 5, 6, 5 * (2 + r.ate(11))]))
+        if (de === lido.de && ate <= lido.ate) return null
+        await banco()`update sessao_trabalho set inicio = ${iso(lido.dia, de)}, fim = ${iso(lido.dia, ate)}, ao_vivo = true where id = ${lido.id}`
         const f = await foto()
         const x = f.sessoes.find((s) => s.id === lido.id)!
         const como = r.um(['descartar', 'confirmar', 'contestar'] as const)
         const s = await naSessao(f, resp, x, lido, como, como === 'contestar' ? { motivo: 'tempo', correcao: 'teste' } : {})
-        if (s === 200 && ate - lido.ate <= FOLGA) contar('aceita com folga')
-        return `${x.dia} ${hm(lido.de)}-${hm(lido.ate)} até ${hm(ate)}, ${como} → ${s}`
+        if (s === 200 && ate - lido.ate >= FOLGA - 1) contar('aceita com folga')
+        return `${x.dia} ${hm(lido.de)}-${hm(lido.ate)} agora ${hm(de)}-${hm(ate)}, ${como} → ${s}`
+      },
+    ],
+    [
+      // Lançamento perguntado, trocado, e respondido por quem ainda não viu a troca: nada a desfaz.
+      'troca do lançamento perguntado',
+      3,
+      async (antes, resp) => {
+        const t = vago(antes, 6, 12)
+        if (!t) return null
+        exigirDesfecho(await usar(pessoa, 'timesheet.lancar', { cliente_id: 'c5', atividade_id: 'FIS-002', inicio: iso(t.dia, t.de), fim: iso(t.dia, t.ate) }), 200, 'o lançamento num horário vago')
+        const lido = (await foto()).sessoes.find((y) => viva(y) && y.origem === 'manual' && y.dia === t.dia && y.de === t.de)!
+        exigirDesfecho(await usar(pessoa, 'timesheet.nao_era_esta', { sessao_id: lido.id, sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010' } }), 200, '"não era esta" no lançamento')
+        const i = (await foto()).itens.find((y) => aberta(y) && y.ref === lido.id)!
+        const muda = r.um(['cliente', 'atividade', 'cliente e horário', 'descrição'] as const)
+        const troca = {
+          cliente: { cliente_id: 'c1' },
+          atividade: { atividade_id: 'FIS-001' },
+          'cliente e horário': { cliente_id: 'c1', fim: iso(t.dia, t.ate - 5), sobreposicao: 'manter' },
+          descrição: { descricao: 'com a ata' },
+        }[muda]
+        exigirDesfecho(await usar(pessoa, 'timesheet.lancamento.editar', { sessao_id: lido.id, ...troca }), 200, `a edição (${muda})`)
+        const g = await foto()
+        const agora = g.itens.find((y) => y.id === i.id)!
+        const novo = g.sessoes.find((y) => y.id === lido.id)!
+        // Só a troca de dono aposenta a pergunta na hora: a de horário fica com a regra dele.
+        const aposentada = muda === 'cliente' || muda === 'atividade'
+        expect(aberta(agora), `semente ${semente}: a pergunta depois de editar ${muda}\n${trilha.join('\n')}`).toBe(!aposentada)
+        if (aposentada) contar('pergunta aposentada pela edição')
+
+        const como = r.um(['confirmar', 'descartar', 'lote'] as const)
+        let s: number | string
+        if (muda === 'descrição') s = await noItem(g, resp, agora, como === 'descartar' ? 'descartar' : 'confirmar', como === 'descartar' ? {} : { sobreposicao: 'manter' })
+        else if (como === 'lote') {
+          const res = await ferramenta(app, pessoa, 'timesheet.confirmar_lote', { item_ids: [i.id], periodos: { [i.id]: i.periodo }, sobreposicao: 'manter' })
+          expect(res.corpo.dados?.confirmados ?? [], `semente ${semente}: o lote confirmou a pergunta antiga (${muda})\n${trilha.join('\n')}`).toEqual([])
+          s = res.status
+          contar('resposta antiga depois da troca')
+        } else {
+          s = await usar(pessoa, `timesheet.${como}`, { item_id: i.id, periodo: i.periodo, ...(como === 'confirmar' ? { sobreposicao: 'manter' } : {}) })
+          exigirDesfecho(s as number, 422, `${como} a pergunta antiga depois de editar ${muda}`)
+          contar('resposta antiga depois da troca')
+        }
+        // Pela sessão, com a leitura de antes, também não (a descrição não conta como troca).
+        if (muda !== 'descrição' && r.sim(0.6)) {
+          const pela = r.um(['descartar', 'confirmar', 'contestar'] as const)
+          await naSessao(g, resp, novo, lido, pela, pela === 'contestar' ? { motivo: 'tempo', correcao: 'teste' } : {})
+        }
+        return `${t.dia} ${hm(t.de)}-${hm(t.ate)}, editou ${muda}, ${como} → ${s}`
       },
     ],
     [
@@ -655,7 +719,7 @@ async function rodada(semente: number) {
         const id = await criarSessao(t, 'automatica')
         exigirDesfecho(await usar(pessoa, 'timesheet.nao_era_esta', { sessao_id: id, sugestao: SUGESTAO }), 200, '"não era esta" em sessão nova')
         const depois = f.sessoes.filter((x) => viva(x) && x.dia === t.dia && x.de >= t.ate).map((x) => x.de)
-        const ate = Math.min(t.ate + (r.sim(0.3) ? 5 : 5 * (2 + r.ate(23))), 18 * 60 + 30, ...depois)
+        const ate = Math.min(t.ate + r.um([4, 5, 6, 5 * (2 + r.ate(23))]), 18 * 60 + 30, ...depois)
         if (ate <= t.ate) return null
         await banco()`update sessao_trabalho set fim = ${iso(t.dia, ate)}, ao_vivo = true where id = ${id}`
         const g = await foto()
@@ -776,7 +840,7 @@ describe('o invariante das perguntas, em ordens sorteadas', () => {
       for (const nome of ['lancar', 'confirmar', 'confirmar_lote', 'marcar', 'descartar', 'contestar', 'decidir_contestacao', 'nao_era_esta', 'lancamento.editar', 'revisar_anomalia']) expect(feitos.get(`timesheet.${nome}`) ?? 0, nome).toBeGreaterThan(0)
       // Passo que só colhe recusa não testa nada: o que os defeitos abaixo atravessam precisa ter sido aceito.
       // Os mínimos valem para 60 rodadas (perto da metade do que o sorteio dá hoje) e acompanham o número delas.
-      const minimos = { 'item em partes': 15, 'portal em parte': 6, 'recusa de tela velha': 7, 'recusa de sessão que andou': 20, 'pela sugestão': 14, 'lote de 2 ou mais': 7, 'lote com leitura velha': 4, 'lançamento editado': 17, 'pela sessão: confirmar': 12, 'pela sessão: descartar': 12, 'pela sessão: contestar': 9, 'recusa de horário que andou': 12, 'aceita com folga': 4 }
+      const minimos = { 'item em partes': 15, 'portal em parte': 6, 'recusa de tela velha': 7, 'recusa de sessão que andou': 20, 'pela sugestão': 14, 'lote de 2 ou mais': 7, 'lote com leitura velha': 4, 'lançamento editado': 17, 'pela sessão: confirmar': 12, 'pela sessão: descartar': 12, 'pela sessão: contestar': 9, 'recusa de horário que andou': 12, 'aceita com folga': 8, 'recusa de início que andou': 10, 'recusa a 6 minutos no fim': 3, 'pergunta aposentada pela edição': 10, 'resposta antiga depois da troca': 16, 'recusa de cliente ou atividade que mudou': 6 }
       for (const [nome, minimo] of Object.entries(minimos)) expect(feitos.get(nome) ?? 0, nome).toBeGreaterThanOrEqual(Math.floor((minimo * Math.min(RODADAS, 600)) / 60))
     },
     Math.max(600_000, RODADAS * 2_000),

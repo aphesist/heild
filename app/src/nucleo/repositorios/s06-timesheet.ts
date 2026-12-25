@@ -272,6 +272,7 @@ export class RepositorioSessoes extends Repositorio<'sessao_trabalho'> {
     if (Date.parse(fim) <= Date.parse(inicio)) throw new ErroRegra('O fim precisa ser depois do início.')
     const antes = { cliente_id: s.cliente_id, atividade_id: s.atividade_id, rotulo: s.rotulo, tarefa_id: s.tarefa_id, inicio: s.inicio, fim: s.fim, descricao: s.descricao, faturavel: s.faturavel }
     const versoes = [...(s.versoes ?? []), { em: agora(), por: idDoAtor(ctx.ator) ?? '', por_nome: nomeDoAtor(ctx.ator), antes }]
+    aposentarPerguntasDaEdicao(s, patch)
     return this.atualizar(id, { ...patch, versoes }, { ...op, ctx, ferramenta: 'timesheet.lancar', texto: `${nomeDoAtor(ctx.ator)} editou o lançamento ${hm(s.inicio)}–${hm(s.fim)} · ${s.rotulo} (versão ${versoes.length + 1})` })
   }
 
@@ -368,30 +369,49 @@ export function exigirCorrigivel(s: SessaoTrabalho) {
     throw new ErroRegra('A contestação desta sessão foi recusada: só o Gestor muda. Para corrigir, aceite a contestação de novo e diga a correção.')
 }
 
-/** O período do item como a pessoa o leu: é o que a resposta dela leva. */
+/**
+ * O que a pessoa leu, e é o que a resposta dela leva: de um item, o período; de uma sessão, o
+ * período, o cliente e a atividade.
+ */
 export interface PeriodoLido {
   inicio: string
   fim: string | null
+  cliente_id?: Id | null
+  atividade_id?: string | null
 }
 export const periodoDe = (i: Pick<ItemConfirmacao, 'inicio' | 'fim'>): PeriodoLido => ({ inicio: i.inicio, fim: i.fim ?? null })
+export const periodoDaSessao = (s: Pick<SessaoTrabalho, 'inicio' | 'fim' | 'cliente_id' | 'atividade_id'>): PeriodoLido => ({ inicio: s.inicio, fim: s.fim, cliente_id: s.cliente_id ?? null, atividade_id: s.atividade_id ?? null })
 
 const mesmoInstante = (a: string | null, b: string | null) => (a && b ? Date.parse(a) === Date.parse(b) : !a && !b)
 
 /**
- * Quanto a sessão capturada, ou a que segue contando, pode andar entre a leitura e a resposta: menos
- * que os 10 minutos a partir dos quais se pergunta (05). Lançamento encerrado só muda quando a pessoa
- * o edita: nele não há folga.
+ * Quanto o fim da sessão capturada, ou da que segue contando, pode andar entre a leitura e a
+ * resposta: menos que os 10 minutos a partir dos quais se pergunta (05). O início não tem folga (só
+ * muda com sinal atrasado, e a pessoa precisa ver), e o lançamento encerrado, que só muda quando ela
+ * o edita, também não.
  */
 export const FOLGA_DA_SESSAO_MS = 5 * 60_000
 export function sessaoAndou(s: Pick<SessaoTrabalho, 'inicio' | 'fim' | 'origem' | 'ao_vivo'>, lido: PeriodoLido): boolean {
   const folga = (s.origem as string) === 'manual' && !s.ao_vivo ? 0 : FOLGA_DA_SESSAO_MS
-  return !lido.fim || Math.abs(Date.parse(s.inicio) - Date.parse(lido.inicio)) > folga || Math.abs(Date.parse(s.fim) - Date.parse(lido.fim)) > folga
+  return !lido.fim || !mesmoInstante(s.inicio, lido.inicio) || Math.abs(Date.parse(s.fim) - Date.parse(lido.fim)) > folga
 }
 
-/** Quem responde pela própria sessão diz o horário que leu nela. */
+/** Quem responde pela própria sessão diz o que leu nela: o horário, o cliente e a atividade. */
 export function exigirSessaoLida(s: SessaoTrabalho, lido: PeriodoLido | undefined) {
-  if (!lido) throw new ErroRegra('Diga o horário da sessão como você o leu (início e fim): a resposta vale para o que foi lido.')
+  if (!lido || lido.cliente_id === undefined || lido.atividade_id === undefined) throw new ErroRegra('Diga a sessão como você a leu (início, fim, cliente e atividade): a resposta vale para o que foi lido.')
   if (sessaoAndou(s, lido)) throw new ErroRegra('O horário da sessão mudou: veja a sessão de novo.')
+  if (lido.cliente_id !== (s.cliente_id ?? null) || lido.atividade_id !== (s.atividade_id ?? null)) throw new ErroRegra('O cliente ou a atividade da sessão mudou: veja a sessão de novo.')
+}
+
+/**
+ * A edição que troca o cliente, a atividade ou a tarefa de um lançamento aposenta a pergunta aberta
+ * sobre ele: respondida depois, ela desfaria a troca. Quando o horário também muda, fica com a regra
+ * do horário (a resposta é recusada e a derivação volta a perguntar o trecho que sobrou).
+ */
+export function aposentarPerguntasDaEdicao(s: SessaoTrabalho, patch: Partial<Pick<SessaoTrabalho, 'cliente_id' | 'atividade_id' | 'tarefa_id' | 'inicio' | 'fim'>>) {
+  const trocou = (['cliente_id', 'atividade_id', 'tarefa_id'] as const).some((c) => patch[c] !== undefined && (patch[c] ?? null) !== (s[c] ?? null))
+  if (!trocou || !mesmoInstante(patch.inicio ?? s.inicio, s.inicio) || !mesmoInstante(patch.fim ?? s.fim, s.fim)) return
+  fecharPerguntas(s.id, { situacao: 'expirado', resultado: 'recalculado', sessao_id: null })
 }
 
 /**

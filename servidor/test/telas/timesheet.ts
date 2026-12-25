@@ -20,6 +20,8 @@ const ausencia = (id: string, inicio: string, mais: Record<string, unknown> = {}
 
 /** O período que a tela mostra de um item de `item(id, n)` ou de uma sessão de `sessao(id, n)`. */
 const lido = (n: number) => ({ inicio: h(n, '09:00'), fim: h(n, '10:00') })
+/** O que ela mostra de uma sessão vai além do horário: o cliente e a atividade. */
+const lida = (n: number) => ({ ...lido(n), cliente_id: 'c3', atividade_id: 'FIS-010' })
 
 /** O formulário de lançamento como `lancamento.tsx` o monta. */
 const formulario = (n: number, de: string, ate: string, rotulo: string) => ({ cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo, setor_id: 'fiscal', inicio: h(n, de), fim: h(n, ate), descricao: '', faturavel: true })
@@ -30,10 +32,10 @@ const naSessao = (id: string, linha: Record<string, unknown>) => [{ tabela: 'ses
 const noItem = (id: string, linha: Record<string, unknown>) => [{ tabela: 'item_confirmacao', id, linha }]
 
 export const timesheet: CasoDaTela[] = [
-  caso('sessoes.confirmar', 'u7', ['bx-conf', { periodo: lido(30) }], [{ tabela: 'sessao_trabalho', onde: { usuario_dono_id: 'u7', inicio: h(30, '09:00'), confianca: 'confirmada' }, linha: { atividade_id: 'FIS-010', cliente_id: 'c3' } }], { preparar: sessao('bx-conf', 30, { confianca: 'estimada' }) }),
-  caso('sessoes.corrigir', 'u7', ['bx-corr', [interna(31)], { periodo: lido(31) }], [{ tabela: 'sessao_trabalho', onde: { usuario_dono_id: 'u7', inicio: h(31, '09:00'), confianca: 'confirmada' }, linha: { atividade_id: 'INT-REUNIAO', cliente_id: null, setor_id: 'fiscal' } }], { preparar: sessao('bx-corr', 31) }),
-  caso('sessoes.descartar', 'u7', ['bx-desc', { motivo: 'não era trabalho', periodo: lido(32) }], naSessao('bx-desc', { substituida_por: 'descartada' }), { preparar: sessao('bx-desc', 32) }),
-  caso('sessoes.contestar', 'u7', ['bx-cont', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: h(33, '09:00'), fim: h(33, '09:30') }, nota: 'saí antes' }, { periodo: lido(33) }], naSessao('bx-cont', { contestacao: { motivo: 'tempo', status: 'pendente', correcao: '09:00–09:30', nota: 'saí antes' } }), { preparar: sessao('bx-cont', 33) }),
+  caso('sessoes.confirmar', 'u7', ['bx-conf', { periodo: lida(30) }], [{ tabela: 'sessao_trabalho', onde: { usuario_dono_id: 'u7', inicio: h(30, '09:00'), confianca: 'confirmada' }, linha: { atividade_id: 'FIS-010', cliente_id: 'c3' } }], { preparar: sessao('bx-conf', 30, { confianca: 'estimada' }) }),
+  caso('sessoes.corrigir', 'u7', ['bx-corr', [interna(31)], { periodo: lida(31) }], [{ tabela: 'sessao_trabalho', onde: { usuario_dono_id: 'u7', inicio: h(31, '09:00'), confianca: 'confirmada' }, linha: { atividade_id: 'INT-REUNIAO', cliente_id: null, setor_id: 'fiscal' } }], { preparar: sessao('bx-corr', 31) }),
+  caso('sessoes.descartar', 'u7', ['bx-desc', { motivo: 'não era trabalho', periodo: lida(32) }], naSessao('bx-desc', { substituida_por: 'descartada' }), { preparar: sessao('bx-desc', 32) }),
+  caso('sessoes.contestar', 'u7', ['bx-cont', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: h(33, '09:00'), fim: h(33, '09:30') }, nota: 'saí antes' }, { periodo: lida(33) }], naSessao('bx-cont', { contestacao: { motivo: 'tempo', status: 'pendente', correcao: '09:00–09:30', nota: 'saí antes' } }), { preparar: sessao('bx-cont', 33) }),
   caso('sessoes.decidirContestacao', 'u1', ['bx-dec', false, 'o horário bate com os eventos'], naSessao('bx-dec', { contestacao: { status: 'recusada', motivo_recusa: 'o horário bate com os eventos' } }), {
     preparar: sessao('bx-dec', 34, { contestacao: { motivo: 'tempo', correcao: '09:00–09:30', status: 'pendente', em: h(34, '12:00') } }),
   }),

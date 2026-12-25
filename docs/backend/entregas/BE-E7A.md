@@ -460,7 +460,7 @@ Em `app/`, além da migração, há a entrada `timesheet.lancar` no catálogo de
 
 | Na tela (repositório ou serviço) | Chamar |
 | --- | --- |
-| `sessoes.confirmar`, `sessoes.corrigir`, `itensConfirmacao.confirmar` | `timesheet.confirmar` (`sessao_id` ou `item_id` com o `periodo` lido; `partes` corrige ou divide) |
+| `sessoes.confirmar`, `sessoes.corrigir`, `itensConfirmacao.confirmar` | `timesheet.confirmar` (`sessao_id` ou `item_id` com o `periodo` lido; o da sessão inclui `cliente_id` e `atividade_id`; `partes` corrige ou divide) |
 | `itensConfirmacao.confirmarLote`, `.marcar`, `.atribuir` | `timesheet.confirmar_lote` (com `periodos`), `.marcar`, `.atribuir_artefato` |
 | `sessoes.descartar`, `itensConfirmacao.descartar` | `timesheet.descartar` (no item, com o `periodo` lido) |
 | `sessoes.contestar`, `.decidirContestacao`, `.revisarAnomalia` | `timesheet.contestar`, `.decidir_contestacao`, `.revisar_anomalia` |
@@ -537,10 +537,12 @@ Decisão da coordenação: não some calado. Medido no navegador, modo `api`, mu
 A mesma regra dos cartões, no item **e na própria sessão**.
 
 - **Item:** `timesheet.confirmar` e `timesheet.descartar` com `item_id` levam `periodo` (`inicio` e `fim` como a tela os mostrou); `timesheet.confirmar_lote` leva `periodos` por item. Por `/v1/operacoes`, `itensConfirmacao.confirmar`, `.descartar` e `.confirmarLote` levam o mesmo nas opções. A pergunta marcada para o lote que **cresce** volta a "pendente".
-- **Sessão:** `timesheet.confirmar` (inteira ou em partes), `timesheet.descartar` e `timesheet.contestar` com `sessao_id` levam o `periodo` da sessão; `sessoes.confirmar`, `.corrigir`, `.descartar` e `.contestar`, o mesmo nas opções. Recusa: "O horário da sessão mudou: veja a sessão de novo."
-- Sem o período, a resposta é recusada. As telas mandam o que estavam mostrando, inclusive a gaveta aberta antes da mudança.
+- **Sessão:** `timesheet.confirmar` (inteira ou em partes), `timesheet.descartar` e `timesheet.contestar` com `sessao_id` levam no `periodo` o que foi lido na sessão: `inicio`, `fim`, `cliente_id` e `atividade_id` (os dois últimos podem ser nulos); `sessoes.confirmar`, `.corrigir`, `.descartar` e `.contestar`, o mesmo nas opções. Recusas: "O horário da sessão mudou: veja a sessão de novo." e "O cliente ou a atividade da sessão mudou: veja a sessão de novo." Cliente e atividade não têm folga.
+- Sem isso, a resposta é recusada. As telas mandam o que estavam mostrando, inclusive a gaveta aberta antes da mudança.
 
-**Folga de 5 minutos (proposta à coordenação).** A sessão capturada, ou a que segue contando, anda a cada pulso: exigir o instante exato recusaria quase toda resposta. Ela pode mudar até 5 minutos em cada ponta, menos que os 10 a partir dos quais se pergunta. Lançamento encerrado só muda quando a pessoa o edita e não tem folga. A mesma medida vale para o item ligado a sessão (`nao_era_esta`, `sessao_longa`, `conflito`): se a sessão mudou mais que isso, **para mais ou para menos**, o item recusa ("... A sessão dela mudou de horário: responda na própria sessão.") e a resposta pela sessão fecha o item.
+**Folga de 5 minutos, só no fim** (decisão da coordenação). A sessão capturada, ou a que segue contando, anda a cada pulso: exigir o instante exato recusaria quase toda resposta. O **fim** pode mudar até 5 minutos, menos que os 10 a partir dos quais se pergunta; o início não tem folga (só muda com sinal atrasado, e a pessoa precisa ver), e o lançamento encerrado, que só muda quando ela o edita, também não. Pior caso: 5 minutos que a pessoa não viu entram (confirmar) ou saem (descartar), porque a resposta grava a sessão como está no servidor. Não acumula: a resposta encerra a sessão, e cada uma se compara com o que ela mesma leva. A mesma medida vale para o item ligado a sessão (`nao_era_esta`, `sessao_longa`, `conflito`): se a sessão mudou mais que isso, **para mais ou para menos**, o item recusa ("... A sessão dela mudou de horário: responda na própria sessão.") e a resposta pela sessão fecha o item.
+
+**Lançamento trocado.** A edição que troca o cliente, a atividade ou a tarefa de um lançamento aposenta a pergunta aberta sobre ele (`resultado = 'recalculado'`): respondida depois, ela desfaria a troca sem aviso. A resposta atrasada recebe "O período foi recalculado: esta pergunta saiu da lista." Se a mesma edição muda o horário, vale a regra do horário (abaixo): a resposta é recusada e o que sobrou do horário antigo volta a ser perguntado. Editar só a descrição não mexe na pergunta.
 
 **Cronômetro rodando.** "Não era esta" e o pedido de correção sobre ele são recusados ("O cronômetro ainda conta: só se pergunta sobre ele depois que parar."): o horário só existe quando ele para, e o item sairia sem aviso.
 
@@ -552,8 +554,8 @@ A pergunta sobre um **lançamento** cujo horário a pessoa mudou sai da lista co
 
 ### Limites conhecidos
 
-- Dentro da folga, "não era trabalho" leva até 5 minutos que a tela ainda não mostrava.
-- Edição que só troca o cliente ou a atividade não muda o período: a resposta dada depois pelo item aberto sobre o lançamento grava o que a pessoa escolheu nele, por cima da troca.
+- Dentro da folga, "não era trabalho" e confirmar levam até 5 minutos que a tela ainda não mostrava.
+- Salvar o formulário de um lançamento aberto antes de outra edição grava por cima dela: a edição não leva o que foi lido (é edição, não resposta a pergunta).
 - As decisões do Gestor (`decidir_contestacao`, `revisar_anomalia`) e a contestação de um descarte não levam `periodo`: a primeira e a segunda valem pela sessão como está no servidor, e o descarte contestado já não muda.
 - No modo `api`, o aviso do lote conta o que a tela já sabia recusar; o que o servidor recusar além disso chega pelo aviso de recusados.
 
@@ -604,7 +606,7 @@ O que fica de fora, por regra:
 | Dia sem sessão nenhuma e sem pergunta anterior não se pergunta | Folga e ausência, como antes |
 | Confirmar só uma parte do "sem registro" responde o intervalo inteiro | Decisão da coordenação: a gaveta diz antes do botão "os outros 25 min ficam como não trabalhados", e isso fica no `resultado` do item. Vale só para `buraco` e `sem_pista`, onde não há sinal de atividade |
 
-**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos e edições de lançamento, confirmações inteiras, parciais, pela sugestão e em lote, marcar, correções, descartes de item e de sessão, respostas de tela velha (de item, de sessão que andou e de lançamento editado), "não era esta" (também sobre sessão que segue contando), contestações, revisão de anomalia, prazo que passa, e derivações dos dois dias ou de um só. Onde o sorteio não acha alvo (sugestão, lote, edição), o passo o cria antes. Cada passo de resposta **calcula antes** se ela entra ou é recusada, por regras escritas de novo no teste (inclusive a folga de 5 minutos), exige esse status e só então anota o que a pessoa respondeu; no lote, só entram itens de desfecho conhecido e o servidor tem de confirmar exatamente esses. A exceção é a decisão do Gestor que aceita ajuste de tempo, cujo status não é exigido. Pergunta fechada fora disso é falha. Do banco vêm as horas gravadas e as perguntas que a tela mostraria. Depois de cada derivação, inclusive a que prepara o alvo de um passo, confere o invariante minuto a minuto, que item recalculado não segura chave e que nem ela nem o descarte de item mudam hora confirmada.
+**Prova por modelo** (`servidor/test/timesheet-invariante.test.ts`): sorteia sessões, pulsos atrasados de presença e de portal, lançamentos e edições de lançamento (de horário, de cliente, de atividade e de descrição, seguidas da resposta de quem não viu), confirmações inteiras, parciais, pela sugestão e em lote, marcar, correções, descartes de item e de sessão, respostas de tela velha (de item, de sessão que andou 4, 5, 6 ou mais minutos no fim ou que ganhou minutos no começo, e de lançamento editado), "não era esta" (também sobre sessão que segue contando), contestações, revisão de anomalia, prazo que passa, e derivações dos dois dias ou de um só. Onde o sorteio não acha alvo (sugestão, lote, edição), o passo o cria antes. Cada passo de resposta **calcula antes** se ela entra ou é recusada, por regras escritas de novo no teste (inclusive a folga de 5 minutos no fim), exige esse status e só então anota o que a pessoa respondeu; no lote, só entram itens de desfecho conhecido e o servidor tem de confirmar exatamente esses. A exceção é a decisão do Gestor que aceita ajuste de tempo, cujo status não é exigido. Pergunta fechada fora disso é falha. Do banco vêm as horas gravadas e as perguntas que a tela mostraria. Depois de cada derivação, inclusive a que prepara o alvo de um passo, confere o invariante minuto a minuto, que item recalculado não segura chave e que nem ela nem o descarte de item mudam hora confirmada.
 
 Semente `20261224`, 60 rodadas (`SEMENTE_INVARIANTE`, `RODADAS_INVARIANTE`), cerca de 39 s nesta máquina; o teto do dia é 1, 3 ou 8. Com o defeito reposto, o padrão acusa (rodadas das 60):
 
@@ -640,12 +642,12 @@ group by 1, 2;
 | Arquivo | Acréscimo |
 | --- | --- |
 | `app/src/nucleo/permissoes/ferramentas.ts` | `timesheet.lancar` no catálogo |
-| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta; a sessão resolvida fecha a pergunta; o descarte não apaga hora confirmada; o resto da confirmação parcial; `exigirPeriodoLido`/`periodoDe`, `exigirSessaoLida`, `exigirCronometroParado` e `exigirCorrigivel`; o lote segue depois de um item recusado |
-| `app/src/telas/timesheet/MeuTempoTela.tsx`, `ConfirmacoesTela.tsx` e `acoes.tsx` | a resposta a um item ou a uma sessão leva o período mostrado; o pedido de correção revisa antes de criar o item |
+| `app/src/nucleo/repositorios/s06-timesheet.ts` | `exigirItemAberto`: confirmar e descartar só a pergunta aberta; a sessão resolvida fecha a pergunta; o descarte não apaga hora confirmada; o resto da confirmação parcial; `exigirPeriodoLido`/`periodoDe`, `exigirSessaoLida`/`periodoDaSessao`, `aposentarPerguntasDaEdicao`, `exigirCronometroParado` e `exigirCorrigivel`; o lote segue depois de um item recusado |
+| `app/src/telas/timesheet/MeuTempoTela.tsx`, `ConfirmacoesTela.tsx` e `acoes.tsx` | a resposta a um item ou a uma sessão leva o que estava mostrado; o pedido de correção revisa antes de criar o item |
 | `app/src/dados/timesheet-tempo.ts` | `minutosDeFora` e `textoDoResto` |
 | `app/src/telas/timesheet/acoes.tsx` e `ConfirmacoesTela.tsx` | o aviso do resto na gaveta; recalculado fora do aviso e da conta de "expirou" |
 | `servidor/src/executor/executor.ts` | a violação de `e7a_sem_registro_uma_vez` → `REGRA_DE_NEGOCIO` |
-| `pacotes/dominio/src/index.ts` | exporta `exigirItemAberto`, `exigirPeriodoLido`, `exigirSessaoLida`, `exigirCronometroParado`, `FOLGA_DA_SESSAO_MS` e `exigirCorrigivel` |
+| `pacotes/dominio/src/index.ts` | exporta `exigirItemAberto`, `exigirPeriodoLido`, `exigirSessaoLida`, `exigirCronometroParado`, `aposentarPerguntasDaEdicao`, `FOLGA_DA_SESSAO_MS` e `exigirCorrigivel` |
 | `app/src/telas/timesheet/ConfirmacoesTela.tsx` | o aviso de item que venceu com a aba aberta (decisão da coordenação) |
 | `app/src/nucleo/permissoes/leitura.ts` e `servidor/src/executor/sincronizar.ts` | `veCustoHora`; evento de tempo, de ausência e de vínculo da extensão como dado da pessoa; recorte do custo em `projetarLinha`; `ausencia` na janela; o Colaborador busca só o próprio; o delta do cliente sem ids; a ausência de colega como `ausente` |
 | `app/src/nucleo/permissoes/regras-leitura.ts` | bloco do Timesheet em `TABELAS_DO_SERVIDOR` |
@@ -670,7 +672,7 @@ group by 1, 2;
 | `app/src/telas/timesheet/{dados.ts, acoes.tsx, MeuTempoTela.tsx}` e `modelo/entidades.ts` | o texto do ajuste depois da recusa (`contestacao.ajuste` e `.volta`) |
 | `app/scripts/s06-timesheet.cjs` | retira `pulso_portal` da sincronização no modo `api` e confere os portais em "Meu tempo"; tira essa interceptação antes de fechar (um pedido em voo derrubava o roteiro depois das 80 checagens) |
 | `app/scripts/s06b-lancamento-manual.cjs` | a cópia de ontem vai para um horário livre antes de repetir |
-| `app/src/telas/timesheet/lancamento.tsx` | o relógio do cronômetro |
+| `app/src/telas/timesheet/lancamento.tsx` | o relógio do cronômetro; o descarte leva o lançamento como estava quando a gaveta abriu |
 | `app/src/nucleo/banco/api.ts` e `traducao.ts` (BE-SYNC), na leitura do #83 | validade na fila (`vale_ms` → `vence`); a recusa da tradução (`ErroRegra`) chega à tela; mensagem da porta genérica |
 | `app/src/telas/timesheet/{captura.tsx, captura-linha.ts, configuracao.tsx, lancamento.tsx}` | reabrir a ao vivo que deixou de contar; o aviso do "não era esta" recusado; a gaveta de vínculo com o servidor; o aviso do custo-hora de mês fechado; os ids das capturas mostradas |
 | `app/src/nucleo/banco/api.ts` (BE-SYNC), na leitura do delta | o aviso do lote leva todos os motivos |

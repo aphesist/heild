@@ -58,10 +58,11 @@ export async function periodoDoItem(id: string) {
   return i ? { inicio: new Date(i.inicio as string).toISOString(), fim: i.fim ? new Date(i.fim as string).toISOString() : null } : { inicio: new Date(0).toISOString(), fim: null }
 }
 export async function periodoDaSessao(id: string) {
-  const [s] = await banco()`select inicio, fim from sessao_trabalho where id = ${id}`
-  return s ? { inicio: new Date(s.inicio as string).toISOString(), fim: new Date(s.fim as string).toISOString() } : { inicio: new Date(0).toISOString(), fim: new Date(0).toISOString() }
+  const [s] = await banco()`select inicio, fim, cliente_id, atividade_id from sessao_trabalho where id = ${id}`
+  const lido = (inicio: unknown, fim: unknown) => ({ inicio: new Date(inicio as string).toISOString(), fim: new Date(fim as string).toISOString(), cliente_id: (s?.cliente_id ?? null) as string | null, atividade_id: (s?.atividade_id ?? null) as string | null })
+  return s ? lido(s.inicio, s.fim) : lido(0, 0)
 }
-/** A entrada de quem responde pela própria sessão, com o horário que acabou de ler nela. */
+/** A entrada de quem responde pela própria sessão, com o que acabou de ler nela. */
 export const daSessao = async (sessao_id: string) => ({ sessao_id, periodo: await periodoDaSessao(sessao_id) })
 /** A entrada de quem responde um item, ou um lote, com o que acabou de ler. */
 export const doItem = async (item_id: string) => ({ item_id, periodo: await periodoDoItem(item_id) })

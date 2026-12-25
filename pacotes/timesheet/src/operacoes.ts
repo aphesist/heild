@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
   exigirCorrigivel,
   exigirItemAberto,
-  exigirPeriodoLido, exigirSessaoLida, exigirCronometroParado,
+  exigirPeriodoLido, exigirSessaoLida, exigirCronometroParado, aposentarPerguntasDaEdicao,
   type PeriodoLido,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
@@ -1192,6 +1192,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       // O dia em que o lançamento está também entra: mudar só o fim pode cruzar quem está lá.
       const [s] = await p.tx`select inicio from sessao_trabalho where id = ${d.sessao_id}`
       preparado.set(d, await prepararLancamento(p, d, [d.sessao_id], s ? [new Date(String(s.inicio)).toISOString()] : []))
+      await carregarPerguntas(p, [d.sessao_id])
     },
     executar: (d: DadosLancamento & { sessao_id: string }) => {
       const x = preparado.get(d) as Preparado
@@ -1217,6 +1218,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       }
       const antes = Object.fromEntries(CAMPOS_EDITAVEIS.map((c) => [c, s[c] ?? null]))
       const versoes = [...(s.versoes ?? []), { em: agoraIso(), por: exigirPessoa(ctx, 'editar'), por_nome: nomeDoAtor(ctx.ator), antes }]
+      aposentarPerguntasDaEdicao(s, patch)
       const editada = devolvendo(x.e, () => {
         const nova = repos.sessoes.atualizar(
           s.id,

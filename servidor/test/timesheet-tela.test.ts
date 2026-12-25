@@ -36,6 +36,7 @@ const lancamento = { cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null,
 const parte = { cliente_id: null, atividade_id: 'INT-REUNIAO', rotulo: 'Reunião interna', inicio, fim }
 
 const lido = { inicio, fim }
+const lida = { ...lido, cliente_id: 'c3', atividade_id: 'FIS-010' }
 
 /** Os argumentos como as telas mandam (já sem o `ctx`), por chamada. */
 const DA_TELA: Record<string, unknown[][]> = {
@@ -44,10 +45,10 @@ const DA_TELA: Record<string, unknown[][]> = {
   'sessoes.fecharAoVivo': [['ss-1', fim, 'saiu', {}]],
   'sessoes.atualizar': [['ss-1', { fim }]],
   'sessoes.criar': [[{ origem: 'confirmacao', ...parte, setor_id: 'gestao_atendimento' }, {}]],
-  'sessoes.confirmar': [['ss-1', { periodo: lido }]],
-  'sessoes.corrigir': [['ss-1', [{ ...parte, setor_id: 'fiscal', tarefa_id: null }], { periodo: lido }]],
-  'sessoes.descartar': [['ss-1', { motivo: 'lançamento manual descartado', periodo: lido }]],
-  'sessoes.contestar': [['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio, fim }, nota: '' }, { periodo: lido }]],
+  'sessoes.confirmar': [['ss-1', { periodo: lida }]],
+  'sessoes.corrigir': [['ss-1', [{ ...parte, setor_id: 'fiscal', tarefa_id: null }], { periodo: lida }]],
+  'sessoes.descartar': [['ss-1', { motivo: 'lançamento manual descartado', periodo: lida }]],
+  'sessoes.contestar': [['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio, fim }, nota: '' }, { periodo: lida }]],
   'sessoes.decidirContestacao': [['ss-1', false, 'o horário bate com os eventos'], ['ss-1', true, '']],
   'sessoes.revisarAnomalia': [['ss-1', 'descartada'], ['ss-1', 'corrigida'], ['ss-1', 'mantida']],
   'sessoes.lancarManual': [[lancamento, { sobreposicao: 'substituir', cfg: {} }], [{ ...lancamento, inicio, fim: inicio }, { cronometro: true }]],
