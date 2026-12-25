@@ -375,7 +375,7 @@ export function trabalhoParaModelo(t: Trabalho): SemRegistro<ItemFila> {
   }
 }
 
-export const trabalhoParaTela = (i: ItemFila): Trabalho => ({ ...(i.extras?.trabalho as Trabalho), situacao: i.status === 'concluido' ? 'concluido' : 'rodando', ...(i.concluido_em ? { fimEm: Date.parse(i.concluido_em) } : {}) })
+export const trabalhoParaTela = (i: ItemFila): Trabalho => ({ ...(i.extras?.trabalho as Trabalho), situacao: i.status === 'concluido' ? 'concluido' : 'rodando', ...(i.extras?.interrompido ? { interrompido: true } : {}), ...(i.concluido_em ? { fimEm: Date.parse(i.concluido_em) } : {}) })
 
 /* ---------- Nota emitida ---------- */
 

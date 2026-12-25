@@ -39,6 +39,11 @@ export interface DecisaoEmCurso {
   duvida?: boolean
   /** O cartão decidido: a tela diz nele o que ainda falta ir. */
   cartao?: string
+  /** O cartão, para a pessoa, e quando ela o decidiu: vão no aviso do efeito que não foi. */
+  oque?: string
+  em: number
+  /** A versão da linha que a decisão viu, ou a que um efeito dela deixou. O servidor recusa o efeito se a linha já é outra. */
+  versaoVista?: (tabela: string, id: string) => number | undefined
 }
 /** Um `Destino` da loja, sem trazer as telas para cá. */
 export interface OndeRefazer {
@@ -64,6 +69,8 @@ export function comecarDecisao(d: DecisaoEmCurso) {
     if (emCurso === d) emCurso = null
   })
 }
+/** A pessoa vai decidir outro cartão: o que vier não é efeito do anterior, nem se este for recusado antes de sair da tela. */
+export const largarDecisao = () => void (emCurso = null)
 /** Roda `f` como efeito de `d`. */
 export function comDecisao(d: DecisaoEmCurso | null, f: () => void) {
   const antes = emCurso

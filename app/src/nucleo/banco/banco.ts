@@ -70,6 +70,12 @@ export class Banco {
   aoTransacao: ((marcas: MarcaEscrita[]) => void) | null = null
 
   /**
+   * Uma pessoa vai decidir este cartão. Devolve por que ela ainda não pode (o que a tela mostra dele pode não ser o que
+   * o servidor tem), ou nada. O adaptador `api` responde; a demonstração e o servidor não têm o que esperar.
+   */
+  antesDeDecidir: ((cartao: Id) => string | null) | null = null
+
+  /**
    * A pessoa mudou, e a leitura da nova ainda não chegou: a memória já não tem nada da anterior, e a tela espera.
    * `sem_resposta`: o servidor não respondeu, e o adaptador segue tentando. `nao_abriu`: respondeu, mas sem o escritório.
    */
@@ -250,6 +256,11 @@ export class Banco {
   aoTrocarSessao(esquecer: () => void): () => void {
     this.aoTrocar.add(esquecer)
     return () => this.aoTrocar.delete(esquecer)
+  }
+
+  /** O escritório como está agora. As listas não mudam no lugar: guardar isto não custa uma cópia. */
+  retrato(): Fotografia {
+    return { ...this.foto }
   }
 
   /** Cópia do escritório inteiro (exportar, depurar). */

@@ -27,8 +27,9 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
   }, [concluido])
   const dur = duracaoTrabalho(t)
   const preparando = !concluido && agora < t.inicioEm
-  const pct = concluido ? 1 : Math.max(0, Math.min(1, (agora - t.inicioEm) / dur))
-  const atual = concluido ? t.etapas.length : preparando ? -1 : Math.min(t.etapas.length - 1, Math.floor((agora - t.inicioEm) / (t.seg * 1000)))
+  const parou = !!t.interrompido
+  const pct = parou ? 0 : concluido ? 1 : Math.max(0, Math.min(1, (agora - t.inicioEm) / dur))
+  const atual = parou ? -1 : concluido ? t.etapas.length : preparando ? -1 : Math.min(t.etapas.length - 1, Math.floor((agora - t.inicioEm) / (t.seg * 1000)))
   const quem = integrantes.find((i) => i.id === t.integrante)
   const ap = quem ? aparencia(quem) : undefined
   const nome = ap?.nome ?? 'Integrante'
@@ -37,20 +38,20 @@ export function ProgressoTrabalho({ trabalho: t, compacto, className }: { trabal
   return (
     <div role="status" aria-live="polite" data-concluido={concluido || undefined} className={cn('bg-surface shadow-cartao flex flex-col gap-3 rounded-cartao p-4', className)}>
       <div className="flex items-center gap-3">
-        {ap && <Orb cor={ap.cor} corOlhos={ap.corOlhos} estado={concluido ? 'concluido' : 'trabalhando'} tamanho={compacto ? 28 : 36} animado modo="drift" extras={false} cutucavel={false} />}
+        {ap && <Orb cor={ap.cor} corOlhos={ap.corOlhos} estado={parou ? 'disponivel' : concluido ? 'concluido' : 'trabalhando'} tamanho={compacto ? 28 : 36} animado modo="drift" extras={false} cutucavel={false} />}
         <div className="min-w-0 flex-1">
-          <Troca ligado={concluido} className="text-sm font-medium" antes={`${nome} está fazendo: ${t.titulo}`} depois={`${nome} fez: ${t.titulo}`} />
+          <Troca ligado={concluido} className="text-sm font-medium" antes={`${nome} está fazendo: ${t.titulo}`} depois={`${nome} ${parou ? 'parou no meio' : 'fez'}: ${t.titulo}`} />
           <Troca
             ligado={concluido}
             className="text-muted-foreground text-xs"
             antes={cliente + (preparando ? 'preparando…' : pct >= 1 ? 'escrevendo o resultado…' : `etapa ${atual + 1} de ${t.etapas.length}`)}
-            depois={`${cliente}${t.etapas.length} de ${t.etapas.length} etapas${fim ? ` · concluído às ${fim}` : ''}`}
+            depois={parou ? `${cliente}a página ou a sessão acabou antes do fim` : `${cliente}${t.etapas.length} de ${t.etapas.length} etapas${fim ? ` · concluído às ${fim}` : ''}`}
           />
         </div>
         <span className="grid shrink-0 justify-items-end text-xs">
           <span className={cn('text-muted-foreground tabular-nums transition-opacity duration-300 [grid-area:1/1]', concluido && 'opacity-0')}>{Math.round(pct * 100)}%</span>
-          <span className={cn('text-success-text flex items-center gap-1 font-medium transition-[opacity,translate] duration-500 [grid-area:1/1]', concluido ? 'opacity-100' : 'translate-y-1 opacity-0')}>
-            <CheckIcon className="size-4" weight="bold" /> Concluído
+          <span className={cn('flex items-center gap-1 font-medium transition-[opacity,translate] duration-500 [grid-area:1/1]', parou ? 'text-warning-text' : 'text-success-text', concluido ? 'opacity-100' : 'translate-y-1 opacity-0')}>
+            {parou ? 'Interrompido' : <><CheckIcon className="size-4" weight="bold" /> Concluído</>}
           </span>
         </span>
       </div>

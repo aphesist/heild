@@ -287,6 +287,9 @@ export type ResultadoDecisaoServidor =
   | { resultado: 'mudou'; cartaoNovo: string; mensagem: string }
   | { resultado: 'recusado_pelo_servidor'; mensagem: string }
 
+/** A decisão de um cartão da tela: `nao_valeu` quando ela mesma a recusou (já decidido, sem permissão, à espera do servidor). */
+export type ResultadoDaDecisao = ResultadoDecisaoServidor | { resultado: 'nao_valeu' }
+
 /** Espera a linha do cartão chegar ao cache (delta), até `ms`. */
 function esperarCartao(id: string, ms = 6000): Promise<boolean> {
   if (banco.obter('cartao_aprovacao', id)) return Promise.resolve(true)
@@ -306,6 +309,8 @@ export async function decidirCartaoDoServidor(linha: CartaoAprovacao, decisao: s
   const falhou = (mensagem: string): ResultadoDecisaoServidor => ({ resultado: 'recusado_pelo_servidor', mensagem })
   if (!api) return falhou('Este cartão só se decide com o servidor ligado.')
   if ((andamentos[c.id] ?? VAZIO).enviando) return falhou('A decisão já foi enviada: espere o servidor responder.')
+  const espera = banco.antesDeDecidir?.(c.id)
+  if (espera) return falhou(espera)
   const recusar = decisao === 'recusar'
   const correcoes = correcoesDe(c.id)
   const corrigiu = Object.keys(correcoes).length > 0

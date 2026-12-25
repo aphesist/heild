@@ -8,11 +8,11 @@ import { cn } from '@/lib/utils'
 import { useTema } from '@/theme/ThemeProvider'
 import { useLoja } from '@/ambiente/loja'
 import { abrirAprovacoes } from '@/ambiente/cartoes-aprovacao'
-import { BotoesDecisao, ResultadoDecisao, useConferindo, type Decisao } from './botoes-decisao'
+import { BotoesDecisao, ResultadoDecisao, seNaoValeu, useConferindo, type Decisao } from './botoes-decisao'
 
 interface Props {
   aviso: Aviso
-  onDecidir?: (d: Decisao) => void
+  onDecidir?: (d: Decisao) => unknown
   onAbrirChat?: () => void
   /** Dentro do chat do integrante: sem cabeçalho nem "abrir chat" (a mensagem já diz quem é). */
   embutido?: boolean
@@ -81,7 +81,7 @@ export function AvisoIntegrante({ aviso, onDecidir, onAbrirChat, embutido, idDec
               onCorrigir={onCorrigir ?? (idDecisao ? () => abrirAprovacoes({ cartao: idDecisao }) : undefined)}
               onDecidir={(d) => {
                 setDecidido(d)
-                onDecidir?.(d)
+                seNaoValeu(onDecidir?.(d), () => setDecidido(null))
               }}
             />
           )

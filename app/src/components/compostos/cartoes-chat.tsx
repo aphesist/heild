@@ -24,7 +24,7 @@ import { useTema } from '@/theme/ThemeProvider'
 import { AvisoIntegrante } from './aviso-integrante'
 import { CartaoRespostaLegal } from './cartoes-legal'
 import { ProgressoTrabalho } from './progresso-trabalho'
-import { BotoesDecisao, ResultadoDecisao, useConferindo, type Decisao } from './botoes-decisao'
+import { BotoesDecisao, ResultadoDecisao, seNaoValeu, useConferindo, type Decisao } from './botoes-decisao'
 import { CartaoTarefa } from './cartao-tarefa'
 import { CartaoAjuda, CartaoCalculo, CartaoEscolha, CartaoPreviaMensagem, CartaoRegra } from './cartoes-s01'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
@@ -60,7 +60,7 @@ function alteracoesGuardadas(id: string): { rotulo: string; de: string; para: st
  * opcional ao aprovar ("Comentar") e oferecido ao recusar. O comentário segue
  * com a decisão e vira lição do integrante.
  */
-export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => void; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
+export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, className }: { cartao: Por<'aprovacao'>; onDecidir?: (d: Decisao, comentario?: string) => unknown; semEditar?: boolean; /** Campo curto e opcional de comentário (vira lição do integrante). */ comentario?: boolean; className?: string }) {
   const loja = useLoja()
   const { usuario } = useSessao()
   const [local, setDecidido] = useState<Decisao | null>(null)
@@ -101,9 +101,10 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
   useEffect(() => {
     if (etapa !== 'botoes') campoNota.current?.focus()
   }, [etapa])
+  const conferindo = useConferindo(cartao.id)
   const corrigir = (i: number, v: QualquerValor) => {
     const a = args[i]
-    if (!a.editavel || !a.campo) return
+    if (!a.editavel || !a.campo || conferindo) return
     if (servidor) return corrigirCartaoDoServidor(servidor.linha, a.campo, v)
     const texto = textoDoValor(a.editavel, v)
     const novos = args.map((x, k) => (k === i ? { ...x, valor: texto, bruto: v } : x))
@@ -124,9 +125,8 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
     if (servidor) return onDecidir?.(d === 'aprovar' && servidor.corrigido ? 'editar_e_aprovar' : d, nota.trim() || undefined)
     const final: Decisao = d === 'aprovar' && alteracoes.length ? 'editar_e_aprovar' : d
     setDecidido(final)
-    onDecidir?.(final, nota.trim() || undefined)
+    seNaoValeu(onDecidir?.(final, nota.trim() || undefined), () => setDecidido(null))
   }
-  const conferindo = useConferindo(cartao.id)
   const idNota = `nota-${cartao.id}`
   return (
     <div data-cartao-pendente={!decidido || undefined} className={cn(casca, !decidido && 'border-warning/60', className)}>
@@ -148,7 +148,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           {args.map((a, i) => (
             <div key={a.rotulo} className="contents">
               <dt className="text-muted-foreground">{a.rotulo}</dt>
-              <dd className="min-w-0 font-medium break-words whitespace-pre-line tabular-nums">{a.editavel && a.campo && !decidido && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
+              <dd className="min-w-0 font-medium break-words whitespace-pre-line tabular-nums">{a.editavel && a.campo && !decidido && !conferindo && !servidor?.enviando ? <ValorEditavel rotulo={a.rotulo} valor={a.bruto ?? a.valor} config={a.editavel} formatar={() => args[i].valor} desfazer={false} onMudar={(v) => corrigir(i, v)} /> : a.valor}</dd>
             </div>
           ))}
         </dl>
@@ -163,7 +163,7 @@ export function CartaoAprovacao({ cartao, onDecidir, comentario: comComentario, 
           Você corrigiu {alteracoes.map((x) => `${x.rotulo.toLowerCase()} (${x.de} → ${x.para})`).join(', ')}. Assinatura dos argumentos: <code className="font-mono">{original}</code> → <code className="font-mono">{atual}</code>.
         </p>
       )}
-      {!decidido && comComentario && etapa !== 'botoes' && (
+      {!decidido && !conferindo && comComentario && etapa !== 'botoes' && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={idNota} className="text-xs font-medium">
             {etapa === 'recusando' ? 'Por quê? O integrante aprende com isso' : 'Comentário'} <span className="text-muted-foreground font-normal">(opcional)</span>

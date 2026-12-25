@@ -296,7 +296,7 @@ export function decidirCartaoFin(cartao: string, decisao: string, ctx: { loja: L
       return true
     }
   }
-  loja.decidir(cartao, decisao)
+  if (!loja.decidir(cartao, decisao)) return true
   if (decisao === 'recusar') {
     loja.toast('Recusado. O integrante Financeiro não executa; o item continua como estava.')
     return true

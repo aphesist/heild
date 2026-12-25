@@ -60,7 +60,7 @@ export function CartaoRegra({ cartao }: { cartao: Por<'regra'> }) {
   const [regra, setRegra] = useState(cartao.regra)
   const corrigida = regra !== cartao.regra
   const decidir = (d: Decisao) => {
-    loja.decidir(cartao.id, d)
+    if (!loja.decidir(cartao.id, d)) return
     if (d === 'recusar') return loja.toast('Descartado. Nada vai ser vigiado.')
     criar({ integrante: cartao.integrante, titulo: cartao.pedido.replace(/^me avis[ea] (quando|se)\s*/i, '').slice(0, 60) || 'Regra do chat', regra, quando: cartao.linhas.find((l) => l.rotulo === 'Quando confere')?.valor ?? 'todo dia, 08:00', tipo: 'agendado', ativo: true, custo: 0.08 })
     loja.registrar(usuario.nome, `Criou a regra para ${i.nome}${corrigida ? ` (corrigiu antes de ligar; sugerida: ${cartao.regra})` : ''}: ${regra}`)
@@ -156,7 +156,7 @@ export function CartaoPreviaMensagem({ cartao }: { cartao: Por<'previa_mensagem'
   const [canal, setCanal] = useState(cartao.canal)
   const [pedindo, setPedindo] = useState(false)
   const decidir = (d: Decisao) => {
-    loja.decidir(cartao.id, d)
+    if (!loja.decidir(cartao.id, d)) return
     if (d === 'recusar') return loja.toast('Mensagem descartada. Nada saiu.')
     const cv = conversaDe(cartao.cliente, cartao.setor, cartao.para)
     loja.mensagemCrm(cv, { tipo: 'mensagem', de: 'atendente', autor: usuario.nome, canal, texto: texto.trim(), entrega: 'enviada' })

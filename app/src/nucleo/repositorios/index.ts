@@ -106,6 +106,8 @@ export class RepositorioCartoes extends Repositorio<'cartao_aprovacao'> {
     registrarEvento(tx, ctx, { nome: `cartao_aprovacao.${acao}`, ferramenta: linha.ferramenta || ferramenta, resultado_ref: linha.id, texto, argumentos_resumo: argumentos, ...alvoDoCartao(linha) })
   }
   decidir(id: Id, status: 'aprovado' | 'recusado' | 'editado_e_aprovado', op: OpcoesEscrita & { comentario?: string; argumentos_editados?: Record<string, unknown>; criarSeFaltar?: Partial<CartaoAprovacao> } = {}): CartaoAprovacao {
+    const espera = bancoAtual().antesDeDecidir?.(id)
+    if (espera) throw new ErroRegra(espera)
     const ctx = op.ctx ?? contextoAtual()
     if (ctx.ator.tipo === 'integrante' || ctx.ator.tipo === 'sistema') throw new ErroRegra('Aprovar é decisão de uma pessoa: o integrante prepara, quem decide é você.')
     // No servidor, toda decisão confere quem pode decidir. O cartão simulado que só existe na tela (sem setor) ela registra.

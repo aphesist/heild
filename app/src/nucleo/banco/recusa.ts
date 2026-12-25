@@ -30,16 +30,22 @@ export const decisaoParada = (oque = 'um cartão', talvez = false) =>
   talvez ? `a resposta sobre a sua decisão não chegou (${oque}). Não decida de novo: assim que o servidor responder, o cartão mostra o que valeu.` : `a sua decisão sobre ${oque} não foi enviada. Veja o cartão e decida de novo.`
 /** A correção de um cartão vale para a decisão que vem depois dela: também não espera. */
 export const correcaoParada = (oque = 'um cartão', talvez = false) =>
-  talvez ? `a resposta sobre a sua correção não chegou (${oque}). Veja o cartão antes de decidir.` : `a sua correção não foi enviada (${oque}). Veja o cartão, que voltou ao que era, e corrija de novo.`
+  talvez ? `a resposta sobre a sua correção não chegou (${oque}). Assim que o servidor responder, o cartão mostra o que valeu, e você decide.` : `a sua correção não foi enviada (${oque}). Veja o cartão, que voltou ao que era, e corrija de novo.`
 /** A resposta tinha se perdido, e o servidor disse que a decisão está gravada. */
 export const decisaoValeu = (oque = 'um cartão') => `a sua decisão sobre ${oque}. O que ela faz também vai.`
 /** A resposta tinha se perdido, e o servidor disse que ela não gravou. `quem`: quem decidiu o cartão antes. */
 export const decisaoNaoValeu = (oque = 'um cartão', quem?: { nome: string; recusou: boolean } | null) =>
   quem ? `${quem.nome} já tinha ${quem.recusou ? 'recusado' : 'aprovado'} ${oque}. A sua decisão não valeu, e nada do que ela faria foi feito.` : `a sua decisão sobre ${oque}, e nada do que ela faria foi feito. Veja o cartão e decida de novo.`
+/** O mesmo, com a correção de um cartão: ele espera a resposta para poder ser decidido. */
+export const correcaoValeu = (oque = 'um cartão') => `a sua correção (${oque}). O cartão já mostra o valor novo e espera a sua decisão.`
+export const correcaoNaoValeu = (oque = 'um cartão') => `a sua correção (${oque}). O cartão mostra o que vale agora: corrija de novo, se ainda for o caso.`
+export const CARTAO_CONFERINDO = 'O servidor ainda não respondeu sobre este cartão. Assim que ele responder, o cartão mostra o que valeu, e você decide.'
 /** Não deu para saber, nem perguntando ao servidor. */
 export const decisaoSemResposta = (oque = 'um cartão') => `não consegui confirmar a sua decisão sobre ${oque}, e o que ela faria não foi feito. Veja o cartão e confira.`
 /** A decisão valeu, e algo que ela faria esperava um serviço quando a página fechou ou a pessoa saiu. */
 export const faltouDaDecisao = ({ nome, semEle }: { nome: string; semEle: string }) => `${nome.charAt(0).toUpperCase()}${nome.slice(1)} ${semEle}. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte. Toque para abrir e refazer.`
+/** O trabalho de um integrante que a pessoa pôs para andar, e a sessão ou a página dela acabou antes do fim. */
+export const trabalhoParou = (titulos: string[]) => `${titulos.length > 1 ? 'Pararam' : 'Parou'} no meio: ${algunsNomes(titulos)}. A página ou a sua sessão acabou antes do fim. Confira o que falta e peça de novo.`
 /** Os três primeiros nomes e quantos são os outros. */
 export const algunsNomes = (nomes: string[]) => {
   const citados = nomes.length > 4 ? [...nomes.slice(0, 3), `mais ${nomes.length - 3}`] : nomes
@@ -47,6 +53,13 @@ export const algunsNomes = (nomes: string[]) => {
 }
 /** O mesmo, quando são vários da mesma tela. */
 export const faltaramDaDecisao = (nomes: string[]) => `Falta concluir ${algunsNomes(nomes)}. A sua decisão valeu, mas a página ou a sessão acabou antes desta parte. Toque para abrir e refazer.`
+/** O efeito que esperava, e a linha que ele mudaria já é outra: outra pessoa mexeu nela antes. */
+export const efeitoPorCima = (oque = 'um registro', d: { quem?: unknown; fez?: unknown; foi_voce?: unknown } | null | undefined, cartao = 'um cartão') =>
+  `${d?.foi_voce ? 'Você' : typeof d?.quem === 'string' ? d.quem : 'Outra pessoa'} já tinha mudado ${oque}${typeof d?.fez === 'string' ? ` (“${d.fez}”)` : ''}, e o que a sua decisão sobre ${cartao} faria ali não foi feito. A decisão valeu: confira ${oque} e faça o que faltar.`
+/** O efeito que esperou demais: um prazo, um mês ou uma mensagem já podem ser outros. */
+export const efeitoVencido = (cartao = 'um cartão', dia: string, horas: number) => `era efeito da sua decisão de ${dia} sobre ${cartao}, passou de ${horas} horas sem ser enviado e não vai mais. A decisão valeu: confira e faça o que faltar.`
+/** Alguém apagou, na tela de entrada, efeitos de decisões que valeram. */
+export const efeitosApagados = (nomes: string[], quando: string) => `${algunsNomes(nomes)}: faltava enviar isto de decisões suas, e foi apagado nesta máquina em ${quando}. Confira e faça o que faltar.`
 /** Ficou no navegador além do prazo: o conteúdo é apagado, e a pessoa só fica sabendo que havia algo. */
 export const passouDoPrazo = (dia: string, dias: number) => `o que você fez em ${dia} ficou neste navegador por mais de ${dias} dias, foi apagado e não vai mais. Confira e refaça o que faltar.`
 /** Alguém apagou, na tela de entrada, o que esperava por ela. */

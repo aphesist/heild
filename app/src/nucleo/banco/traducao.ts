@@ -38,9 +38,9 @@ export interface Traducao {
 }
 
 /** O corpo que o adaptador `api` manda para a ferramenta: a entrada e o envelope da tela. A bancada dos módulos usa o mesmo. */
-export const corpoDaFerramenta = (c: { entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string }) => ({
+export const corpoDaFerramenta = (c: { entrada: Record<string, unknown>; ids: { p: string; id: string }[]; texto?: string; vistas?: Record<string, Record<string, number>> }) => ({
   ...c.entrada,
-  heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}) },
+  heild_tela: { ids: c.ids, ...(c.texto !== undefined ? { texto: c.texto } : {}), ...(c.vistas ? { vistas: c.vistas } : {}) },
 })
 
 /** Métodos genéricos do `Repositorio`: nas tabelas da F1, só por ferramenta tipada. */

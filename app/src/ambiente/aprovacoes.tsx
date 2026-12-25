@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, CheckIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { CartaoAprovacao } from '@/components/compostos/cartoes-chat'
-import type { Decisao } from '@/components/compostos/botoes-decisao'
+import { useConferindoEntre, type Decisao } from '@/components/compostos/botoes-decisao'
 import { useConfirmar } from '@/components/kit/confirmar'
 import { Carregando, EstadoErro, EstadoVazio } from '@/components/kit/estados'
 import { ValorEditavel } from '@/components/kit/valor-editavel'
@@ -24,7 +24,7 @@ import type { SetorIntegrante } from '@/theme/tipos'
 import { argumentosDaLinha, argumentosParaGuardar, clienteDaLinha, clienteDoTexto, decideOCliente, EVENTO_ABRIR_APROVACOES, expiraDaLinha, filtroDoParametro, parametroDoFiltro, podeAprovarCartao, setorDaLinha, type FiltroAprovacoes } from './cartoes-aprovacao'
 import { useMeusIntegrantes } from './contadores-s01'
 import { quemPodeAprovar } from '@/nucleo/permissoes/decisao'
-import { argumentosDoServidor, donoDoCartao, useAndamentos, type ResultadoDecisaoServidor } from './cartoes-servidor'
+import { argumentosDoServidor, donoDoCartao, useAndamentos, type ResultadoDaDecisao, type ResultadoDecisaoServidor } from './cartoes-servidor'
 import { useEfeitosCartao } from './efeitos'
 import { useLoja } from './loja'
 import { useSessao } from './sessao'
@@ -144,7 +144,7 @@ export interface PropsPainelAprovacoes {
   filtro: FiltroAprovacoes
   onFiltro: (f: FiltroAprovacoes) => void
   /** Decide um cartão (com o comentário opcional). */
-  onDecidir: (item: ItemAprovacao, d: Decisao, comentario?: string) => Promise<ResultadoDecisaoServidor> | void
+  onDecidir: (item: ItemAprovacao, d: Decisao, comentario?: string) => Promise<ResultadoDecisaoServidor> | ResultadoDaDecisao | void
   /** Nome do cliente pelo id (para o filtro). */
   nomeCliente: (id: string) => string | undefined
   className?: string
@@ -160,6 +160,7 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
   const setorAtivo = filtro.setor && setores.includes(filtro.setor as SetorIntegrante) ? (filtro.setor as SetorIntegrante) : null
   const visiveis = setorAtivo ? doCliente.filter((i) => i.setor === setorAtivo) : doCliente
   const grupos = (setorAtivo ? [setorAtivo] : setores).map((s) => ({ setor: s, itens: visiveis.filter((i) => i.setor === s) })).filter((g) => g.itens.length)
+  const esperam = useConferindoEntre(itens.map((i) => i.cartao.id))
   const emFoco = filtro.cartao ? itens.find((i) => i.cartao.id === filtro.cartao) : undefined
   const clientesNaLista = [...new Set([...itens.map((i) => i.clienteId), filtro.cliente].filter((x): x is string => !!x))]
   const opcoesCliente = [{ valor: 'todos', rotulo: 'todos os clientes' }, ...clientesNaLista.map((id) => ({ valor: id, rotulo: nomeCliente(id) ?? id }))]
@@ -174,7 +175,8 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
   const decidir = async (item: ItemAprovacao, d: Decisao, comentario?: string) => {
     // Cartão do servidor: só conta como decidido quando ele responde (recusa ou 409 deixam a central onde está).
     const espera = onDecidir(item, d, comentario)
-    if (espera && (await espera).resultado !== 'decidido') return
+    const r = await espera
+    if (r && r.resultado !== 'decidido') return r
     // Decidido o cartão em foco, a central volta a mostrar o resto.
     if (emFoco?.cartao.id === item.cartao.id) onFiltro({ ...filtro, cartao: undefined })
     setUltima(`${d === 'recusar' ? 'Recusado' : 'Aprovado'}: ${item.cartao.resumo}.`)
@@ -240,6 +242,8 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
         ) : (
           grupos.map((g) => {
             const t = aparencia({ setor: g.setor })
+            // O que espera o servidor dizer o que valeu não entra no lote: a tela pode mostrar um valor que não é o dele.
+            const livres = g.itens.filter((i) => !esperam.has(i.cartao.id))
             return (
               <section key={g.setor} aria-labelledby={`grupo-aprovacao-${g.setor}`} className="flex flex-col gap-2.5">
                 <header className="flex items-center gap-2">
@@ -247,16 +251,16 @@ export function PainelAprovacoes({ itens, carregando, erro, onTentar, filtro, on
                   <h3 id={`grupo-aprovacao-${g.setor}`} className="min-w-0 flex-1 truncate text-sm font-medium">
                     {rotuloSetorCurto[g.setor]} <span className="text-muted-foreground font-normal tabular-nums">· {g.itens.length}</span>
                   </h3>
-                  {g.itens.length > 1 && (
-                    <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-full" onClick={() => void aprovarLote(g.setor, g.itens)}>
-                      <CheckIcon weight="bold" /> Aprovar os {g.itens.length}
+                  {livres.length > 1 && (
+                    <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-full" onClick={() => void aprovarLote(g.setor, livres)}>
+                      <CheckIcon weight="bold" /> Aprovar os {livres.length}
                     </Button>
                   )}
                 </header>
                 <ul className="flex flex-col gap-2.5">
                   {g.itens.map((i) => (
                     <li key={i.cartao.id} id={`aprovacao-${i.cartao.id}`}>
-                      <CartaoAprovacao cartao={i.cartao} comentario onDecidir={(d, c) => void decidir(i, d, c)} className={cn('bg-raised', emFoco?.cartao.id === i.cartao.id && 'ring-warning/50 ring-2')} />
+                      <CartaoAprovacao cartao={i.cartao} comentario onDecidir={(d, c) => decidir(i, d, c)} className={cn('bg-raised', emFoco?.cartao.id === i.cartao.id && 'ring-warning/50 ring-2')} />
                       {(() => {
                         // O cliente só aparece embaixo quando o cartão não diz qual é.
                         const nome = i.clienteId && !filtro.cliente ? nomeCliente(i.clienteId) : undefined

@@ -319,8 +319,9 @@ export function CentralAvisos({ onPreferencias }: { onPreferencias?: () => void 
                 abrirAprovacoes({ cartao: pendente.cartao.id })
               }}
               onDecidir={(d) => {
-                efeitos(pendente.cartao.id, d)
-                repos.notificacoes.ler(n.id, usuario.id)
+                // Recusada aqui mesmo, a decisão ainda espera a pessoa: o aviso continua por ler.
+                const r = efeitos(pendente.cartao.id, d)
+                if (!r || r instanceof Promise) repos.notificacoes.ler(n.id, usuario.id)
               }}
             />
           </div>

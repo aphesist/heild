@@ -4,10 +4,10 @@ import { classeDaTabela } from '../permissoes/leitura'
 import { ErroAdaptador, type Adaptador } from './adaptador'
 import type { Banco, MaisDoAviso, MarcaEscrita } from './banco'
 import { FOTO_POR_LER, fotografiaVazia } from './navegador'
-import { aoEsperarEfeito, comecarDecisao, decisaoEmCurso, type DecisaoEmCurso, type EfeitoQueFalta, type OndeRefazer } from '../continuar'
+import { aoEsperarEfeito, comecarDecisao, decisaoEmCurso, type DecisaoEmCurso, type EfeitoQueFalta, largarDecisao, type OndeRefazer } from '../continuar'
 import { concluirSaida, contaGuardada } from '../sessao-guardada'
 import { ErroRegra } from '../permissoes/autorizar'
-import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, correcaoParada, decisaoNaoValeu, decisaoParada, decisaoSemResposta, decisaoValeu, desistiu, faltaramDaDecisao, faltouDaDecisao, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
+import { AINDA_GRAVANDO, apagadoNestaMaquina, ARMAZENAMENTO_CHEIO, avisoApagado, avisoDeRecusa, CARTAO_CONFERINDO, correcaoNaoValeu, correcaoParada, correcaoValeu, decisaoNaoValeu, decisaoParada, decisaoSemResposta, decisaoValeu, desistiu, efeitoPorCima, efeitosApagados, efeitoVencido, faltaramDaDecisao, faltouDaDecisao, O_RESTO_ESPERA, passouDoPrazo, puladosDoLote, recusaParaPessoa, type RecusaDita, SEM_ACESSO, SEM_RESPOSTA, semSessao, SESSAO_ACABOU_ANTES, sessaoCaiuNoMeio } from './recusa'
 import { corpoDaFerramenta, traduzirOperacao, type Traducao } from './traducao'
 import { operacaoDoModulo } from './traducao/modulos'
 
@@ -95,8 +95,14 @@ interface ItemFila {
    * Sem comando nenhum, é a própria pergunta por fazer: há uma por decisão, tenha ela efeitos ou não.
    */
   duvida?: boolean
+  /** A pergunta é sobre a correção de um cartão, e não sobre a decisão dele. */
+  correcao?: boolean
   /** O cartão de cuja decisão isto decorre. */
   doCartao?: string
+  /** Efeito de decisão: o cartão, para a pessoa, e quando ela decidiu. Ele vale por `HORAS_DO_EFEITO`. */
+  efeito?: { de?: string; em: number }
+  /** A versão que a decisão viu de cada linha que este efeito muda. Se já é outra, o servidor recusa. */
+  vistas?: Record<string, Record<string, number>>
   /** Não é escrita: é o efeito que ainda espera um serviço responder. Se a página ou a sessão acabar antes, vira aviso. */
   espera?: EfeitoQueFalta
   /** Decisão ou correção de cartão: a sessão da tela em que foi feita. Só vai nela. */
@@ -149,6 +155,7 @@ const daEntrada = (x: { tabela: NomeTabela; linha: Registro }) => DA_ENTRADA.has
 const soDaEntrada = (tabelas: Partial<Record<NomeTabela, Registro[]>>) =>
   Object.fromEntries(Object.entries(tabelas).map(([t, ls]) => [t, ls.filter((linha) => daEntrada({ tabela: t as NomeTabela, linha }))])) as Partial<Record<NomeTabela, Registro[]>>
 const chaveLinha = (tabela: string, id: string) => `${tabela} ${id}`
+const partesDaLinha = (k: string): [string, string] => [k.slice(0, k.indexOf(' ')), k.slice(k.indexOf(' ') + 1)]
 /** Acima disto (caracteres), a escrita não guarda a cópia das linhas: o armazenamento é da fila, e não da tela. */
 const COPIA_MAX = 20_000
 const naTelaDoItem = (x: ItemFila) =>
@@ -164,6 +171,14 @@ const PREFIXO_FILA = 'heild:fila-api:'
 const PREFIXO_ABA = 'heild:aba:'
 /** Quanto uma escrita que não saiu fica no navegador depois que a aba de quem fez fechou, ou que outra conta entrou. */
 const DIAS_GUARDADA = 7
+/** Quanto o efeito de uma decisão pode esperar para ir: depois disso, o mundo em que ela foi tomada já é outro. */
+const HORAS_DO_EFEITO = 24
+const efeitoPassou = (x: ItemFila) => !!x.efeito && !x.recusa && !ehPergunta(x) && Date.now() - x.efeito.em > HORAS_DO_EFEITO * 3_600_000
+/** O aviso do efeito que não vai mais. O nome fica: a decisão valeu, e a pessoa precisa saber o que completar. Vale mais uma semana. */
+const efeitoVenceu = (x: ItemFila): ItemFila => {
+  const dia = new Date(x.efeito!.em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  return { escritorio: x.escritorio, chave: x.chave, ator: x.ator, feita_em: Date.now(), comando: { tipo: 'linhas', gravar: [], remover: [] }, oque: x.oque, efeito: x.efeito, recusa: { tecnica: `${rotuloDe(x.comando)}: passou de ${HORAS_DO_EFEITO} horas`, pessoa: efeitoVencido(x.efeito!.de, dia, HORAS_DO_EFEITO), ...(x.enviado || x.semResposta ? { talvez: true } : {}) } }
+}
 const chaveFila = (escritorioId: Id, aba = ABA) => `${PREFIXO_FILA}${escritorioId}:${aba}`
 function novaChaveDe(p: string) {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
@@ -264,6 +279,7 @@ async function apagarVencidas() {
         const vencida = (x: ItemFila) => x.recusa?.tecnica !== APAGADO && Date.now() - (x.feita_em ?? Date.now()) > DIAS_GUARDADA * 86_400_000
         const itens = guardada(chave)
         const ficam = itens.flatMap((x): ItemFila[] => {
+          if (efeitoPassou(x)) return x.silenciosa ? [] : [efeitoVenceu(x)]
           // De antes de a fila anotar quando foi: o prazo conta de agora.
           if (!vencida(x)) return [{ ...x, feita_em: x.feita_em ?? Date.now() }]
           if (x.silenciosa) return []
@@ -382,7 +398,7 @@ export interface AdaptadorApi extends Adaptador {
    * O que a tela ainda não pode dar por feito neste cartão. `conferindo`: a resposta da decisão se perdeu, e o servidor
    * ainda não disse se ela valeu. `enviando`: ela não foi respondida. `falta`: valeu, e um efeito dela ainda não chegou.
    */
-  estadoDoCartao(cartao: Id): 'conferindo' | 'enviando' | 'falta' | null
+  estadoDoCartao(cartao: Id): 'corrigindo' | 'conferindo' | 'enviando' | 'falta' | null
   /** Os efeitos de decisão que ainda esperam um serviço: se a pessoa sair agora, não vão ser feitos. */
   efeitosPorConcluir(): string[]
   /** Avisa quando a fila desta aba muda. */
@@ -424,7 +440,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   const tirarDaFila = (escritorio: Id, chaves: string[]) => guardarFila(escritorio, lerFila(escritorio).filter((x) => !chaves.includes(x.chave)))
   /** O comando não vai mais, e a pessoa tem de saber. O que ele levava sai: guardar o aviso não pode ocupar mais que a escrita. */
   const guardarAviso = (item: ItemFila, tecnica: string, dita: RecusaDita, itens?: RecusaDita[]) => {
-    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, ...(item.feita_em ? { feita_em: item.feita_em } : {}), comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(dita.valeu ? { valeu: true } : {}), ...(ehPergunta(item) ? { resolve: item.decorre } : {}), ...(item.espera ? { destino: item.espera.destino } : {}), ...(itens ? { itens } : {}) } }
+    const aviso: ItemFila = { escritorio: item.escritorio, chave: item.chave, ator: item.ator, ...(item.feita_em ? { feita_em: item.feita_em } : {}), comando: { tipo: 'linhas', gravar: [], remover: [] }, ...(item.oque ? { oque: item.oque } : {}), ...(item.efeito ? { efeito: item.efeito } : {}), recusa: { tecnica: `${rotuloDe(item.comando)}: ${tecnica}`, pessoa: dita.pessoa, ...(dita.talvez ? { talvez: true } : {}), ...(dita.valeu ? { valeu: true } : {}), ...(ehPergunta(item) ? { resolve: item.decorre } : {}), ...(item.espera ? { destino: item.espera.destino } : {}), ...(itens ? { itens } : {}) } }
     trocarNaFila(aviso)
   }
   const recusar = (item: ItemFila, tecnica: string, dita: RecusaDita) => {
@@ -448,6 +464,12 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       }
     }
     if (ehCorrecao(item)) {
+      // A resposta se perdeu: o servidor pode ter o valor novo, e a tela mostra o antigo. Até ele dizer, o cartão não se decide.
+      const doCartao = cartaoDe(item)
+      if (dita.talvez && doCartao) {
+        const { escritorio, ator, feita_em, sessao: daSessao, oque } = item
+        guardarFila(escritorio, [...lerFila(escritorio), { escritorio, chave: novaChave(), comando: { tipo: 'linhas', gravar: [], remover: [] }, ator, feita_em, sessao: daSessao, oque, decorre: item.chave, duvida: true, correcao: true, semResposta: true, doCartao }])
+      }
       // A decisão que vinha atrás aprovava o cartão corrigido: sem a correção, seria outra.
       const cartao = item.toca?.find((k) => k.startsWith('cartao_aprovacao '))
       for (const x of lerFila(item.escritorio).filter((x) => !x.recusa && ehDecisao(x) && !!cartao && x.toca?.includes(cartao))) recusar(x, 'a correção de que ela dependia não valeu', paradaDita(x, !!(x.enviado || x.semResposta)))
@@ -478,19 +500,51 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   aoEsperarEfeito((d, espera) => {
     const escritorio = banco?.escritorioId
     if (!escritorio || d.parou) return () => {}
-    const item: ItemFila = { escritorio, chave: novaChave(), comando: { tipo: 'linhas', gravar: [], remover: [] }, ator: autorDe(escritorio, atorLeitor()), feita_em: Date.now(), sessao: nomeDaSessao(), decidida: nomeDaSessao(), espera, decorre: d.chave, oque: espera.nome, ...(d.cartao ? { doCartao: d.cartao } : {}), ...(d.duvida ? { duvida: true } : {}) }
+    const item: ItemFila = { escritorio, chave: novaChave(), comando: { tipo: 'linhas', gravar: [], remover: [] }, ator: autorDe(escritorio, atorLeitor()), feita_em: Date.now(), sessao: nomeDaSessao(), decidida: nomeDaSessao(), espera, decorre: d.chave, efeito: { de: d.oque, em: d.em }, oque: espera.nome, ...(d.cartao ? { doCartao: d.cartao } : {}), ...(d.duvida ? { duvida: true } : {}) }
     guardarFila(escritorio, [...lerFila(escritorio), item])
     const de = sessao
     return () => {
       if (de === sessao) tirarDaFila(escritorio, [item.chave])
     }
   })
-  /** O cartão, lido agora, para dizer à pessoa quem o decidiu. */
-  const quemDecidiu = async (de: number, escritorio: Id, cartao: Id | undefined, conta: string | null) => {
+  /** A versão em que cada escrita desta aba deixou a linha: não é mudança de outra pessoa. */
+  const deixadas = new Map<string, number>()
+  /** O servidor gravou estas linhas a pedido desta aba. O efeito que ainda vai mudar uma delas parte daqui. */
+  const deixou = (escritorio: Id, linhas: { tabela: NomeTabela; linha: Registro }[]) => {
+    const novas = new Map(linhas.flatMap((l) => (versaoDa(l.linha) ? [[chaveLinha(l.tabela, l.linha.id), versaoDa(l.linha)] as const] : [])))
+    if (!novas.size) return
+    novas.forEach((v, k) => deixadas.set(k, v))
+    const fila = lerFila(escritorio)
+    if (!fila.some((x) => x.efeito && x.toca?.some((k) => novas.has(k)))) return
+    guardarFila(escritorio, fila.map((x) => {
+      const suas = x.efeito && !x.recusa ? (x.toca ?? []).filter((k) => novas.has(k)) : []
+      if (!suas.length) return x
+      const vistas = { ...x.vistas }
+      for (const k of suas) {
+        const [tabela, id] = partesDaLinha(k)
+        vistas[tabela] = { ...vistas[tabela], [id]: novas.get(k)! }
+      }
+      return { ...x, vistas }
+    }))
+  }
+  /** O que a pessoa está vendo ao decidir. A linha que outra pessoa mudar depois disto o efeito não muda. */
+  const vistoAgora = () => {
+    const retrato = banco!.retrato()
+    return (tabela: string, id: string) => {
+      const antes = (retrato[tabela as NomeTabela] as Registro[] | undefined)?.find((l) => l.id === id)
+      const agora = banco?.obter(tabela as NomeTabela, id) as Registro | undefined
+      if (!antes) return agora && versaoDa(agora) ? versaoDa(agora) : undefined
+      const minha = deixadas.get(chaveLinha(tabela as NomeTabela, id)) ?? 0
+      return (minha > versaoDa(antes) && (!agora || versaoDa(agora) === minha) ? minha : versaoDa(antes)) || undefined
+    }
+  }
+  /** O cartão, lido agora: a tela passa a mostrar o que o servidor tem, e a pessoa fica sabendo quem o decidiu. */
+  const lerCartao = async (de: number, escritorio: Id, cartao: Id | undefined, conta: string | null) => {
     const r = await pedirComo(de, escritorio, atorLeitor(), 'GET', '/v1/sincronizar?classes=1,2', undefined, {}, prazoDeLeitura())
-    if (r.status !== 200) throw new ErroAdaptador('api', `Não li o cartão da decisão sem resposta (${r.status}).`, SEM_RESPOSTA)
+    if (r.status !== 200) throw new ErroAdaptador('api', `Não li o cartão sem resposta (${r.status}).`, SEM_RESPOSTA)
     const tabelas = (r.json.tabelas ?? {}) as { cartao_aprovacao?: (Registro & { status?: string; decidido_por?: string | null; extras?: { decidido_por_nome?: string } })[]; usuario?: (Registro & { nome?: string })[] }
     const c = tabelas.cartao_aprovacao?.find((l) => l.id === cartao)
+    if (c && de === sessao && naTela(escritorio)) banco!.aplicarDoServidor([{ tabela: 'cartao_aprovacao', linha: c }])
     if (!c?.decidido_por) return null
     const nome = c.decidido_por === conta ? 'Você' : (c.extras?.decidido_por_nome ?? tabelas.usuario?.find((u) => u.id === c.decidido_por)?.nome ?? 'Outra pessoa')
     return { nome, recusou: c.status === 'recusado' }
@@ -513,7 +567,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       // Só a resposta dele vale. O que passa sozinho (rede, limite, o pedido ainda gravando, a sessão) espera a próxima.
       if (r.status !== 200 && (!codigo || r.status >= 500 || [401, 403, 429].includes(r.status) || codigo === 'PEDIDO_EM_ANDAMENTO')) throw new ErroAdaptador('api', `Não soube se a decisão gravou (${r.status} ${String(codigo ?? '')}).`, codigo === 'PEDIDO_EM_ANDAMENTO' ? AINDA_GRAVANDO : SEM_RESPOSTA)
       const valeu = r.status === 200 && (r.json.dados as { gravado?: boolean } | undefined)?.gravado === true
-      const quem = valeu || r.status !== 200 ? null : await quemDecidiu(de, escritorio, pergunta.doCartao, contaDe(pergunta.ator))
+      // A correção: os botões só voltam com o cartão relido, mostrando o valor que será aprovado.
+      const quem = !pergunta.correcao && (valeu || r.status !== 200) ? null : await lerCartao(de, escritorio, pergunta.doCartao, contaDe(pergunta.ator))
       if (de !== sessao) return
       const efeitos = meus().filter((x) => !ehPergunta(x))
       if (valeu) efeitos.forEach(({ duvida: _lida, ...x }) => trocarNaFila(x))
@@ -529,7 +584,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       tirarDaFila(escritorio, [chave])
       if (valeu && naoLido) tirarDaFila(escritorio, [pergunta.chave])
       else
-        guardarAviso(pergunta, valeu ? 'o servidor gravou a decisão' : 'o servidor não gravou a decisão', valeu ? { pessoa: decisaoValeu(pergunta.oque), valeu: true } : { pessoa: r.status === 200 ? decisaoNaoValeu(pergunta.oque, quem) : decisaoSemResposta(pergunta.oque) })
+        guardarAviso(pergunta, `o servidor ${valeu ? '' : 'não '}gravou`, pergunta.correcao ? (valeu ? { pessoa: correcaoValeu(pergunta.oque), valeu: true } : { pessoa: correcaoNaoValeu(pergunta.oque) }) : valeu ? { pessoa: decisaoValeu(pergunta.oque), valeu: true } : { pessoa: r.status === 200 ? decisaoNaoValeu(pergunta.oque, quem) : decisaoSemResposta(pergunta.oque) })
       pedirDelta(escritorio)
     }
     if (!chaves.size) return
@@ -953,6 +1008,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         pararDecisoes(escritorio, (x) => x.chave === proximo.chave, proximo.decidida === nomeDaSessao() ? 'sem rede' : DE_OUTRA_HORA)
         continue
       }
+      if (efeitoPassou(proximo)) {
+        if (proximo.silenciosa) tirarDaFila(escritorio, [proximo.chave])
+        else trocarNaFila(efeitoVenceu(proximo))
+        proximo.toca?.forEach((k) => desfeitas.add(k))
+        aReler.add(escritorio)
+        continue
+      }
       // Sinal de presença vencido chegaria com a hora da chegada, não a do trabalho: sai sem ir.
       if (proximo.vence && Date.now() > proximo.vence) {
         tirarDaFila(escritorio, [proximo.chave])
@@ -966,8 +1028,8 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
         const chave = { 'idempotency-key': item.chave }
         r =
           c.tipo === 'ferramenta'
-            ? await pedirComo(de, escritorio, item.ator, 'POST', `/v1/ferramentas/${c.ferramenta}`, corpoDaFerramenta(c), chave)
-            : await pedirComo(de, escritorio, item.ator, 'POST', '/v1/operacoes', { comando: c }, chave)
+            ? await pedirComo(de, escritorio, item.ator, 'POST', `/v1/ferramentas/${c.ferramenta}`, corpoDaFerramenta({ ...c, vistas: item.vistas }), chave)
+            : await pedirComo(de, escritorio, item.ator, 'POST', '/v1/operacoes', { comando: c, ...(item.vistas ? { vistas: item.vistas } : {}) }, chave)
       } catch (e) {
         // Não chegou a ir: continua como estava, à espera de quem fez.
         if (e instanceof SessaoAcabou) {
@@ -1025,12 +1087,13 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           guardarAviso(item, `${pulados.length} não entraram · ${motivos}`, { pessoa: motivos }, pulados.map((x) => ({ pessoa: x.motivo, oque: x.item_id ? nomeDe('item_confirmacao', x.item_id) : undefined })))
         } else tirarDaFila(escritorio, [item.chave])
         const { linhas, removidas } = linhasDaResposta(r.json)
+        deixou(escritorio, linhas)
         if ((geracao.get(escritorio) ?? 0) !== minha) continue
         if (respostaEDaTela(item)) aplicar(escritorio, linhas, [...removidas, ...fantasmas(escritorio, item, linhas)], de)
         else pedirDelta(escritorio)
         if (item.reler) aReler.add(escritorio)
       } else {
-        recusar(item, `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, recusaParaPessoa(r.json, item.oque, !!item.semResposta))
+        recusar(item, `${String(r.json?.codigo ?? r.status)} · ${String(r.json?.mensagem ?? '')}`, r.json?.codigo === 'VERSAO_DESATUALIZADA' && item.efeito ? { pessoa: efeitoPorCima(item.oque, r.json.detalhes as Record<string, unknown> | undefined, item.efeito.de) } : recusaParaPessoa(r.json, item.oque, !!item.semResposta))
       }
     }
   }
@@ -1673,7 +1736,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
 
     estadoDoCartao(cartao) {
       const meus = banco?.escritorioId ? lerFila(banco.escritorioId).filter((x) => x.doCartao === cartao && !x.recusa && !x.silenciosa && podeSair(x)) : []
-      return meus.some((x) => x.duvida) ? 'conferindo' : meus.some((x) => ehDecisao(x)) ? 'enviando' : meus.length ? 'falta' : null
+      return meus.some((x) => x.correcao) ? 'corrigindo' : meus.some((x) => x.duvida) ? 'conferindo' : meus.some((x) => ehDecisao(x)) ? 'enviando' : meus.length ? 'falta' : null
     },
     efeitosPorConcluir: () => (banco?.escritorioId ? esperasDe(banco.escritorioId).map((x) => x.espera!.nome) : []),
     aoMudarFila(ouvinte) {
@@ -1703,7 +1766,7 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
       if (ehDecisao(item)) {
         const cartao = cartaoDe(item)
         if (cartao) item.doCartao = cartao
-        const d: DecisaoEmCurso = { chave: item.chave, parou: false, ...(cartao ? { cartao } : {}) }
+        const d: DecisaoEmCurso = { chave: item.chave, parou: false, em: item.feita_em!, ...(item.oque ? { oque: item.oque } : {}), ...(cartao ? { cartao } : {}), versaoVista: vistoAgora() }
         emAndamento.set(item.chave, d)
         comecarDecisao(d)
       } else {
@@ -1714,7 +1777,14 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           acessos.set(escritorio, '0'.repeat(32))
           return pedirDelta(escritorio)
         }
-        if (d) item.decorre = d.chave
+        if (d) {
+          item.decorre = d.chave
+          item.efeito = { de: d.oque, em: d.em }
+          for (const [tabela, id] of (toca ?? []).map(partesDaLinha)) {
+            const v = d.versaoVista?.(tabela, id)
+            if (v) ((item.vistas ??= {})[tabela] ??= {})[id] = v
+          }
+        }
         if (d?.cartao) item.doCartao = d.cartao
         if (d?.duvida) item.duvida = true
       }
@@ -1838,10 +1908,21 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
           const itens = guardada(chave)
           // Um aviso por dona e por tipo, sem o conteúdo: ela precisa saber que havia algo.
           const avisos = new Map<string, ItemFila>()
+          // O efeito de uma decisão que valeu fica pelo nome: sem ele, a pessoa não tem como saber o que completar.
+          const efeitos = new Map<string, ItemFila[]>()
           for (const x of itens.filter((x) => apagavel(x) && contaDe(x.ator))) {
+            if (x.efeito && !ehPergunta(x)) {
+              const conta = donaDoItem(x)!
+              efeitos.set(conta, [...(efeitos.get(conta) ?? []), x])
+              continue
+            }
             const talvez = !!(x.enviado || x.semResposta || x.recusa?.talvez)
             const nome = `${donaDoItem(x)} ${!!x.recusa} ${talvez}`
             avisos.set(nome, { escritorio: x.escritorio, chave: x.chave, ator: x.ator, feita_em: agora.getTime(), comando: { tipo: 'linhas', gravar: [], remover: [] }, recusa: { tecnica: APAGADO, pessoa: x.recusa ? avisoApagado(quando) : apagadoNestaMaquina(quando), ...(talvez ? { talvez } : {}) } })
+          }
+          for (const [dona, xs] of efeitos) {
+            const talvez = xs.some((x) => x.enviado || x.semResposta || x.recusa?.talvez)
+            avisos.set(`${dona} efeitos`, { escritorio: xs[0].escritorio, chave: xs[0].chave, ator: xs[0].ator, feita_em: agora.getTime(), comando: { tipo: 'linhas', gravar: [], remover: [] }, recusa: { tecnica: APAGADO, pessoa: efeitosApagados([...new Set(xs.map((x) => x.oque ?? 'um registro'))], quando), ...(talvez ? { talvez } : {}) } })
           }
           const ficam = [...itens.filter((x) => x.recusa?.tecnica === APAGADO), ...avisos.values()]
           window.localStorage.removeItem(chave)
@@ -1858,6 +1939,10 @@ export function adaptadorApi(config: ConfigApi): AdaptadorApi {
   /** O banco liga o adaptador a si (para reconciliar). */
   ;(adaptador as AdaptadorApi & { ligar(b: Banco): void }).ligar = (b: Banco) => {
     banco = b
+    b.antesDeDecidir = (cartao) => {
+      largarDecisao()
+      return ['corrigindo', 'conferindo'].includes(String(adaptador.estadoDoCartao(cartao))) ? CARTAO_CONFERINDO : null
+    }
     b.aoTerOuvinte = () => {
       if (!b.escritorioId) return
       telaDosAvisos++

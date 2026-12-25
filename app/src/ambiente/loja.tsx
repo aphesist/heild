@@ -40,7 +40,9 @@ import {
 import { contextoSistema, ErroPermissao, ErroRegra, type Contexto } from '@/nucleo/permissoes'
 import { agora, comoAtor, contextoAtual, linhaNova, registrarEvento, repos } from '@/nucleo/repositorios'
 import { BancoOpcional, useBanco, useTabela } from '@/nucleo/react'
-import { adiar, aoEncerrarContinuacoes, comDecisao, decisaoEmCurso, repetir, sessaoDaTela, type DecisaoEmCurso } from '@/nucleo/continuar'
+import { adiar, aoEncerrarContinuacoes, comDecisao, repetir, sessaoDaTela } from '@/nucleo/continuar'
+import { trabalhoParou } from '@/nucleo/banco/recusa'
+import { anotarTrabalho, darPorParado, ehDaConta, entregarTrabalho, interrompidos, podeConcluir, trabalhoEntregue } from './trabalhos-daqui'
 
 /**
  * Loja do escritório de demonstração: o que as ações mudam e que outros
@@ -182,6 +184,10 @@ export interface Trabalho extends FluxoSimulado {
   /** Rotina do integrante (ninguém pediu): avisa no sino, sem toast. */
   silencioso?: boolean
   fimEm?: number
+  /** Parou no meio: a sessão ou a página de quem o começou acabou. */
+  interrompido?: boolean
+  /** Só na tela: quem está nela é quem o começou, nesta aba (na demonstração, sempre). */
+  meu?: boolean
 }
 
 /** O que a pessoa está olhando agora: o aviso de algo que ela já vê nasce lido e sem toast. */
@@ -194,35 +200,11 @@ export interface Vista {
 }
 export const duracaoTrabalho = (t: Trabalho) => t.etapas.length * t.seg * 1000
 
-/**
- * Os trabalhos simulados que esta aba começou (sobrevivem ao recarregar). No modo `api` o banco é de todos:
- * cada um conclui só os seus, e quem só abriu a tela não grava nada no nome do colega.
- */
-const CHAVE_DAQUI = 'heild:trabalhos-daqui'
-const trabalhosDaqui = (): string[] => {
-  try {
-    return JSON.parse(sessionStorage.getItem(CHAVE_DAQUI) ?? '[]')
-  } catch {
-    return []
-  }
-}
-/** O trabalho que uma decisão pôs para andar: se ela não valeu, ele não termina, e o que ele gravaria não vai. */
-const decisaoDoTrabalho = new Map<string, DecisaoEmCurso>()
-const anotarTrabalho = (uid: string) => {
-  const d = decisaoEmCurso()
-  if (d) decisaoDoTrabalho.set(uid, d)
-  try {
-    sessionStorage.setItem(CHAVE_DAQUI, JSON.stringify([...trabalhosDaqui(), uid].slice(-50)))
-  } catch {
-    /* sem armazenamento, o trabalho só não termina depois de recarregar */
-  }
-}
-const concluoEu = (t: Trabalho) => !adaptadorDaApi() || trabalhosDaqui().includes(t.uid)
-/** Terminou, e foi esta tela que começou: é dela o efeito. Quem só tem o módulo aberto não o repete em nome próprio. */
-export const terminouAqui = (trabalhos: Trabalho[], id: string) => trabalhos.some((t) => t.id === id && t.situacao === 'concluido' && concluoEu(t))
+/** Terminou, e foi quem está nesta tela que começou, aqui: é dela o efeito. Quem só tem o módulo aberto não o repete em nome próprio. */
+export const terminouAqui = (trabalhos: Trabalho[], id: string) => trabalhos.some((t) => t.id === id && t.situacao === 'concluido' && !t.interrompido && !!t.meu)
 /** O trabalho de outra tela já passou do tempo: aqui ele aparece terminado, sem gravar nada. */
 const comoAparece = (t: Trabalho): Trabalho =>
-  t.situacao !== 'rodando' || concluoEu(t) || Date.now() - t.inicioEm < duracaoTrabalho(t) ? t : { ...t, situacao: 'concluido', fimEm: t.inicioEm + duracaoTrabalho(t) }
+  t.situacao !== 'rodando' || t.meu || Date.now() - t.inicioEm < duracaoTrabalho(t) ? t : { ...t, situacao: 'concluido', fimEm: t.inicioEm + duracaoTrabalho(t) }
 
 /** No modo `api`, o integrante simulado não passa do que a pessoa da tela alcança (o servidor recusaria em nome dela). */
 const alcanca = (setor: SetorIntegrante) => {
@@ -274,7 +256,7 @@ type Acao =
   | { t: 'trabalho'; trabalho: Trabalho }
   | { t: 'crmItemPatch'; conversa: string; id: string; patch: Record<string, unknown> }
   | { t: 'digitando'; conversa: string; quem: string | null }
-  | { t: 'trabalhoFim'; uid: string }
+  | { t: 'trabalhoFim'; uid: string; interrompido?: boolean }
   | { t: 'timeMsgPatch'; integrante: string; id: string; patch: Partial<Mensagem> }
   | { t: 'assistMsg'; conversa: string; msg: Mensagem }
   | { t: 'assistMsgPatch'; conversa: string; id: string; patch: Partial<Mensagem> }
@@ -502,7 +484,7 @@ function aplicar(a: Acao): void {
       return
     case 'trabalhoFim': {
       const r = banco.obter('item_fila', a.uid)
-      if (r) banco.transacao((tx) => tx.gravar('item_fila', { ...r, status: 'concluido', concluido_em: agora(), atualizado_em: agora() }))
+      if (r) banco.transacao((tx) => tx.gravar('item_fila', { ...r, status: 'concluido', concluido_em: agora(), atualizado_em: agora(), ...(a.interrompido ? { extras: { ...r.extras, interrompido: true } } : {}) }))
       return
     }
     case 'alcadaProposta': {
@@ -556,7 +538,8 @@ interface Loja {
   atualizarTarefa: (id: string, patch: Partial<Tarefa>) => void
   criarTarefa: (t: Omit<Tarefa, 'id'>) => string
   mensagemTime: (integrante: string, msg: Omit<Mensagem, 'id' | 'hora'>) => void
-  decidir: (cartao: string, decisao: string) => void
+  /** Decide o cartão. `false`: a tela já recusou (a pessoa foi avisada), e nada do que a decisão faria pode acontecer. */
+  decidir: (cartao: string, decisao: string) => boolean
   fichaDe: (clienteId?: string) => FichaCliente | undefined
   salvarFicha: (f: FichaCliente) => void
   emitirNota: (n: NotaEmitida) => void
@@ -645,13 +628,15 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
 
   /** Toda ação passa por aqui: o que é de tela fica no estado; o resto vira escrita no banco (com permissão e evento). */
   const despachar = useCallback(
-    (a: Acao) => {
-      if (a.t === 'toast' || a.t === 'fecharToast' || a.t === 'esvaziarToasts' || a.t === 'toastMostrado' || a.t === 'largarToastsGuardados' || a.t === 'digitando') return despacharVolatil(a)
+    (a: Acao): boolean => {
+      if (a.t === 'toast' || a.t === 'fecharToast' || a.t === 'esvaziarToasts' || a.t === 'toastMostrado' || a.t === 'largarToastsGuardados' || a.t === 'digitando') return (despacharVolatil(a), true)
       try {
         aplicar(a)
+        return true
       } catch (e) {
-        if (e instanceof ErroPermissao || e instanceof ErroRegra) toast(e.message, undefined, undefined, undefined, { erro: true })
-        else throw e
+        if (!(e instanceof ErroPermissao || e instanceof ErroRegra)) throw e
+        toast(e.message, undefined, undefined, undefined, { erro: true })
+        return false
       }
     },
     [toast],
@@ -703,7 +688,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     for (const [k, v] of Object.entries(mensagensDeSessao)) if (k.startsWith('time:')) r[k.slice(5)] = v
     return r
   }, [mensagensDeSessao])
-  const trabalhos = useMemo(() => (simulacaoLigada() ? tFila : []).map(trabalhoParaTela).filter((t) => t && t.uid && !(semRotinas && t.uid.startsWith('rot-'))).map(comoAparece), [tFila, semRotinas])
+  const trabalhos = useMemo(() => (simulacaoLigada() ? tFila : []).map(trabalhoParaTela).filter((t) => t && t.uid && !(semRotinas && t.uid.startsWith('rot-'))).map((t) => comoAparece({ ...t, meu: !adaptadorDaApi() || ehDaConta(t.uid, quemEsta) })), [tFila, semRotinas, quemEsta])
 
   const estado = useMemo<Estado>(() => {
     const tela = Object.fromEntries(tTela.map((r) => [r.id, r.valor]))
@@ -789,7 +774,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
         if (opcoes?.tarefaId && grava) despachar({ t: 'tarefa', id: opcoes.tarefaId, patch: { status: 'em_andamento' } })
         if (opcoes?.origem && opcoes.final) finaisRef.current[opcoes.origem] = opcoes.final
         const uid = novoId('tr')
-        anotarTrabalho(uid)
+        anotarTrabalho(uid, quemEstava.current)
         // O progresso começa depois que ele respondeu (o relógio do trabalho já nasce adiantado).
         despachar({ t: 'trabalho', trabalho: { ...f, uid, inicioEm: Date.now() + PENSA + duracaoEscrita(f.inicio) + 300, situacao: 'rodando', tarefaId: opcoes?.tarefaId, origem: opcoes?.origem } })
         // Pedido do Assistente: o cartão do trabalho aparece no chat dele, anda e fica concluído ali.
@@ -856,6 +841,7 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
   const concluirTrabalho = useCallback(
     (t: Trabalho) => {
       const fim = t.fim
+      entregarTrabalho(t.uid)
       despachar({ t: 'trabalhoFim', uid: t.uid })
       const cartoes: Cartao[] = [...(fim.cartoes ?? [])]
       // Quem está na tela pode ter trocado no meio do trabalho: vale o que ela alcança agora.
@@ -885,6 +871,8 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
           })
         despachar({ t: 'evento', evento: { id: novoId('e'), quando: hora(), ator: t.integrante, texto: `Terminou: ${t.titulo}` } })
         if (fim.crm) depois(800, () => enviarAoCliente(t, fim.crm!))
+        // A mensagem ao cliente e a passagem ao próximo saem até aqui.
+        trabalhoEntregue(t.uid, 3400)
         const proximos = (fim.depois ?? []).map((id) => catalogoFluxos[id]).filter(Boolean)
         if (!t.origem) {
           for (const f of proximos) depois(1200, () => passarAdiante(t, f))
@@ -917,12 +905,25 @@ function LojaInterna({ children, semRotinas }: { children: ReactNode; semRotinas
     const id = repetir(() => {
       if (!simulacaoLigada()) return
       for (const t of rodandoRef.current) {
-        const d = decisaoDoTrabalho.get(t.uid) ?? null
-        if (concluoEu(t) && !d?.parou && Date.now() - t.inicioEm >= duracaoTrabalho(t)) comDecisao(d, () => concluirTrabalho(t))
+        const pode = adaptadorDaApi() ? podeConcluir(t.uid, quemEstava.current) : { decisao: null }
+        if (pode && Date.now() - t.inicioEm >= duracaoTrabalho(t)) comDecisao(pode.decisao, () => concluirTrabalho(t))
       }
     }, 400)
     return () => window.clearInterval(id)
   }, [chaveRodando, concluirTrabalho])
+  // O que parou no meio quando a sessão ou a página acabou: a dona voltou, e lê o que ficou por fazer.
+  useEffect(() => {
+    if (!adaptadorDaApi() || !quemEsta) return
+    const parou = new Set(interrompidos(quemEsta))
+    const meus = trabalhos.filter((t) => parou.has(t.uid))
+    if (!meus.length) return
+    for (const t of meus) {
+      darPorParado(t.uid)
+      despachar({ t: 'trabalhoFim', uid: t.uid, interrompido: true })
+    }
+    toast(trabalhoParou(meus.map((t) => t.titulo)), { modulo: 'inicio', aba: 'time', integrante: meus[0].integrante }, 'Ver no Time', undefined, { erro: true, fica: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trabalhos, quemEsta])
 
 
   // Quem pegou a loja numa sessão não escreve nela na seguinte.
@@ -1065,7 +1066,7 @@ export function useLoja(): Loja {
     atualizarTarefa: nada,
     criarTarefa: () => '',
     mensagemTime: nada,
-    decidir: nada,
+    decidir: () => false,
     fichaDe: (id) => (id ? fichas[id] : undefined),
     salvarFicha: nada,
     emitirNota: nada,
