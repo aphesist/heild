@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { configTimesheet } from '@heild/dominio'
 import { travarPessoa } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta, operacao, type Chamada } from './ajuda.ts'
+import { periodoDoItem } from './timesheet-ajuda.ts'
 import { abrirSessao } from '../src/auth/sessao.ts'
 import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 import { executar } from '../src/executor/executor.ts'
@@ -92,10 +93,11 @@ describe('a operação genérica e a gravação por linhas travam a pessoa antes
   it('itensConfirmacao.confirmar no meio de uma derivação', async () => {
     const id = 'ic-travas'
     await banco()`insert into item_confirmacao ${banco()({ escritorio_id: ESC, id, usuario_id: 'u7', setor_id: 'fiscal', dia: DIA, inicio: h('11:00'), fim: h('11:20'), tipo: 'buraco', texto: 'Intervalo sem registro', pista: 'teste', sugestao: banco().json({ cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null }), situacao: 'pendente', expira_em: new Date(Date.now() + 7 * 86_400_000).toISOString() } as never)}`
+    const periodo = await periodoDoItem(id)
     const r = await comADerivacaoNoMeio(
       'u7',
       (tx) => tx`select id from item_confirmacao where id = ${id} for update`,
-      () => op(rafael, 'itensConfirmacao.confirmar', [id, 'sugestao']),
+      () => op(rafael, 'itensConfirmacao.confirmar', [id, 'sugestao', { periodo }]),
     )
     ok(r.resposta)
     expect(r.espera).toBe('pessoa')

@@ -106,6 +106,7 @@ const op = (exemplo: unknown[], traduzir: OperacaoDoModulo['traduzir'], mais: Pi
 /* Valores dos exemplos: o teste comum traduz cada um e confere no esquema da ferramenta. */
 const DE = '2026-12-10T09:00:00-03:00'
 const ATE = '2026-12-10T10:00:00-03:00'
+const LIDO = { inicio: DE, fim: ATE }
 const TEMPO = { cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', setor_id: 'fiscal', inicio: DE, fim: ATE }
 
 function custoHora(d: Dados): Traducao[] {
@@ -197,18 +198,19 @@ export const timesheet: TraducaoDoModulo = {
     return l?.ao_vivo && Date.parse(String(a[1])) > Date.parse(String(l.fim)) ? pulso(l) : []
   }, { semEnvio: 'sem ação nova, ou com o sinal do minuto já mandado, não há o que enviar', cache: { 'sessao_trabalho ss-1': { id: 'ss-1', usuario_dono_id: 'exemplo-estender', ao_vivo: true, fim: DE } } }),
   'sessoes.fecharAoVivo': op(['ss-1', ATE, 'saiu'], () => [], { semEnvio: 'a sessão ao vivo só existe na tela: o servidor fecha a dele pelos sinais' }),
-  'itensConfirmacao.confirmar': op(['ic-1', 'sugestao'], (a) =>
-    chamada('timesheet.confirmar', { item_id: String(a[0]), ...(Array.isArray(a[1]) ? { partes: a[1].map(parte) } : { escolha: a[1] }), sobreposicao: 'manter' })),
-  'itensConfirmacao.confirmarLote': op([['ic-1', 'ic-2']], (a) => {
+  'itensConfirmacao.confirmar': op(['ic-1', 'sugestao', { periodo: LIDO }], (a) =>
+    chamada('timesheet.confirmar', { item_id: String(a[0]), ...(Array.isArray(a[1]) ? { partes: a[1].map(parte) } : { escolha: a[1] }), ...escolher(objeto(a[2]), 'periodo'), sobreposicao: 'manter' })),
+  'itensConfirmacao.confirmarLote': op([['ic-1', 'ic-2'], { periodos: { 'ic-1': LIDO, 'ic-2': LIDO } }], (a) => {
+    const periodos = objeto(objeto(a[1]).periodos)
     const ids = (Array.isArray(a[0]) ? a[0] : []).map(String)
     // A ferramenta leva até 50 por chamada.
     return Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => {
       const item_ids = ids.slice(i * 50, (i + 1) * 50)
-      return { ...chamada('timesheet.confirmar_lote', { item_ids, sobreposicao: 'manter' })[0], ...(ids.length > 1 ? { oque: `um lote de ${item_ids.length} ${item_ids.length === 1 ? 'item' : 'itens'}` } : {}) }
+      return { ...chamada('timesheet.confirmar_lote', { item_ids, periodos: escolher(periodos, ...item_ids), sobreposicao: 'manter' })[0], ...(ids.length > 1 ? { oque: `um lote de ${item_ids.length} ${item_ids.length === 1 ? 'item' : 'itens'}` } : {}) }
     })
   }, { semEnvio: 'lote vazio não tem o que mandar' }),
   'itensConfirmacao.marcar': op(['ic-1', true], (a) => chamada('timesheet.marcar', { item_id: String(a[0]), marcado: !!a[1] })),
-  'itensConfirmacao.descartar': op(['ic-1'], (a) => chamada('timesheet.descartar', { item_id: String(a[0]) })),
+  'itensConfirmacao.descartar': op(['ic-1', { periodo: LIDO }], (a) => chamada('timesheet.descartar', { item_id: String(a[0]), ...escolher(objeto(a[1]), 'periodo') })),
   'itensConfirmacao.atribuir': op(['ic-1', 'u7'], (a) => chamada('timesheet.atribuir_artefato', { item_id: String(a[0]), usuario_id: String(a[1]) })),
   'itensConfirmacao.criar': op([{ tipo: 'nao_era_esta', sessao_ref_id: 'ss-1', inicio: DE, fim: ATE }], (a, obter) => {
     const d = objeto(a[0])
