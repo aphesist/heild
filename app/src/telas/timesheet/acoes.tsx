@@ -479,8 +479,11 @@ export function ProporReajuste({ r, onFechar }: { r: LinhaRent; onFechar: () => 
       />
       <Campo rotulo="Margem alvo (%)">{(id) => <CampoNumero id={id} tipo="porcento" max={90} nome="Margem" valor={margem} onMudar={setMargem} className="w-28" />}</Campo>
       <p className="bg-sunken flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm">
-        <SparkleIcon className="mt-0.5 size-4 shrink-0" /> Honorário sugerido: <strong className="font-medium tabular-nums">{brl(sugerido)}</strong>
-        {atual ? ` (${variacao(Math.round(((sugerido - atual) / atual) * 100))})` : ''}. O integrante junta os marcos do ano como justificativa.
+        <SparkleIcon className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0">
+          Honorário sugerido: <strong className="font-medium whitespace-nowrap tabular-nums">{brl(sugerido)}</strong>
+          {atual ? ` (${variacao(Math.round(((sugerido - atual) / atual) * 100))})` : ''}. O integrante junta os marcos do ano como justificativa.
+        </span>
       </p>
     </GavetaFormulario>
   )

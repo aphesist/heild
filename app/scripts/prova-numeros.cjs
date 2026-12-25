@@ -5,7 +5,7 @@
 //
 // Uso: node scripts/prova-numeros.cjs                                 (só a conta)
 //      URL_APP=http://localhost:6100/ node scripts/prova-numeros.cjs  (a conta e a tela)
-//      PARTE=digitados VER=1 … (partes: tela, campos, comanda, digitados, gravado) só uma parte, dizendo o que viu
+//      PARTE=digitados VER=1 … (partes: tela, campos, comanda, digitados, gravado, largos) só uma parte, dizendo o que viu
 // Na tela também abre, um a um, os campos de número e de dinheiro que se editam no lugar: o foco cai no campo, e Enter
 // sem mexer não muda o texto nem o banco. E digita “2.300”, “2,5”, “1.234,5” e “1,234.56” em cada `CampoNumero` do código: ou ele
 // lê o que se vê, ou recusa dizendo por quê; e digita acima do máximo, tecla a tecla: nada se grava e nenhum botão aceita.
@@ -598,9 +598,62 @@ async function gravado(base) {
   await b.close()
 }
 
+// O valor em reais não parte no meio ("R$ 1.234.567.890,1" e um "2" embaixo), na tela nem na gaveta, que a régua não abre.
+// Em 390 e em 360, a largura de muito celular, com os valores longos do cenário e com os comuns.
+async function largos(base) {
+  const { chromium } = require('./lib/navegador.cjs')
+  const { entrar } = require('./lib/entrar.cjs')
+  const b = await chromium.launch()
+  for (const cenario of ['i15.tl.ve', null]) {
+    for (const width of [360, 390]) {
+      const p = await (await b.newContext({ viewport: { width, height: 844 } })).newPage()
+      // O escritório de cenário não vai para o localStorage (passa da cota).
+      await p.addInitScript(() => {
+        const guardar = Storage.prototype.setItem
+        Storage.prototype.setItem = function (k, v) {
+          if (!String(k).startsWith('heild:banco:esc-cenario:')) guardar.call(this, k, v)
+        }
+      })
+      await entrar(p, base, cenario ? { escritorio: `esc-cenario:${cenario}` } : {})
+      await p.goto(base + '#/timesheet/rentabilidade?cliente=todos')
+      const valores = (raiz) =>
+        p.locator(raiz).last().evaluate((el) => {
+          const todos = []
+          const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          while (w.nextNode()) {
+            for (const m of w.currentNode.data.matchAll(/R\$\s?[\d.]+,\d\d/g)) {
+              const r = document.createRange()
+              r.setStart(w.currentNode, m.index)
+              r.setEnd(w.currentNode, m.index + m[0].length)
+              const linhas = new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size
+              const caixa = w.currentNode.parentElement.closest('dl > div')?.getBoundingClientRect()
+              if (linhas) todos.push({ valor: m[0], linhas, vaza: !!caixa && r.getBoundingClientRect().right > caixa.right })
+            }
+          }
+          return todos
+        })
+      const conferir = async (nome, raiz) => {
+        const xs = await valores(raiz)
+        const ruins = xs.filter((x) => x.linhas > 1 || x.vaza)
+        ok(xs.length > 3 && !ruins.length, `largos: ${nome} em ${width}, ${cenario ? 'valores longos' : 'valores comuns'}: ${xs.length} valores inteiros${ruins.length ? `; partem ou vazam: ${ruins.map((x) => x.valor).join(', ')}` : ''}`)
+      }
+      const propor = p.getByRole('button', { name: /Propor reajuste/ }).first()
+      await propor.waitFor({ timeout: 45000 })
+      await p.waitForTimeout(600)
+      await conferir('Rentabilidade', 'main')
+      await propor.click()
+      await p.getByRole('dialog').getByText('Custo medido').waitFor()
+      await p.waitForTimeout(500)
+      await conferir('gaveta “Propor reajuste”', '[role=dialog]')
+      await p.context().close()
+    }
+  }
+  await b.close()
+}
+
 ;(async () => {
   await conta()
-  const partes = { tela, campos, comanda, digitados, gravado }
+  const partes = { tela, campos, comanda, digitados, gravado, largos }
   for (const f of process.env.URL_APP ? (process.env.PARTE ? [partes[process.env.PARTE]] : Object.values(partes)) : []) await f(process.env.URL_APP).catch((e) => ok(false, `parou: ${e.message.split('\n')[0]}`))
   console.log(falhas ? `${falhas} ${falhas === 1 ? 'falha' : 'falhas'}` : 'tudo certo')
   process.exit(falhas ? 1 : 0)
