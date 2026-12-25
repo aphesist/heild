@@ -13,7 +13,7 @@ O que o escritório cobra dos clientes dele, paga e fecha (subplano 09, fase F6)
 | Webhook `POST /v1/webhooks/cobranca/:endereco` | `src/webhook.ts`, `servidor/src/app.ts` |
 | Provedores Asaas, Efí e Inter, com a mesma interface | `src/provedores/` |
 | Portas para fora (conectores e notas) | `src/portas.ts` |
-| Banco | `app/supabase/migrations/20261224130000_e7b_financeiro.sql` |
+| Banco | `app/supabase/migrations/20261225100000_e7b_financeiro.sql` |
 
 **Dinheiro.** Conta em centavos inteiros, moeda `BRL` explícita, meio centavo arredonda para longe do zero, rateio nunca perde centavo. As tabelas antigas seguem em `numeric(14,2)`; as novas, em centavos.
 
@@ -750,7 +750,7 @@ Os três defeitos de dinheiro eram a falta das mesmas três regras. O código pa
 
 ## 22. Junção com o CRM (#67)
 
-- **Migração:** passou a se chamar `20261224130000_e7b_financeiro.sql`, depois das duas do CRM (a do #91 é `20261224090000`). Faixas reservadas pela coordenação: #93 em `120000`, esta em `130000`, #68 em `140000`, #95 em `150000`.
+- **Migração:** passou a se chamar `20261225100000_e7b_financeiro.sql`. Faixas reservadas pela coordenação: #93 `20261224120000` (já entrou), #95 `20261224150000`, #90 `20261225090000`, esta `20261225100000`, #68 `20261225110000`. Se a ordem de entrada mudar, quem entrar depois renomeia.
 - **Cartão do sistema:** `OPERACOES_DO_SISTEMA` tem as quatro operações, `crm.conversa.responder`, `crm.mensagem.enviar_modelo`, `financeiro.cobranca.enviar_lembrete` e `financeiro.suspensao.aplicar`. A regra é a mesma para todas: pedido pelo sistema, sem dono, e o CRM ou o executor, nunca os dois no mesmo cartão. Regressão em `cartao-assinatura.test.ts`.
 - **Clientes-piloto (D-31):** a régua lia só o modo da categoria. No automático, mandaria a cliente fora da lista `envio_pilotos`. Agora usa `modoDeEnvioPara`, a regra comum: fora da lista, vale o cartão.
 - **Conversa por WhatsApp ou e-mail:** com canal ligado, o banco só aceita mensagem gravada pelas ferramentas do CRM. O lembrete daria erro no banco. **A régua ainda não envia por esses canais:** ela não pede cartão, marca o passo como `a_escrever` e avisa a gestão, para uma pessoa escrever pela conversa. Aprovar um lembrete pedido antes de o canal ser ligado é recusado com a mesma orientação. Na conversa do chat do app, tudo segue como antes.

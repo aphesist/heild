@@ -1070,7 +1070,7 @@ describe('extrato, fechamento e gestão', () => {
     await adm`update recebimento set arquivado_em = now() where escritorio_id = ${ESC} and id like 'rc-marca-%'`
     await expect(tentar('delete from emissao_cobranca')).rejects.toMatchObject({ code: '42501' })
     // Nem na migração: a troca automática no fim de `migrar` não é o que protege.
-    expect(readFileSync(new URL('../../app/supabase/migrations/20261224130000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
+    expect(readFileSync(new URL('../../app/supabase/migrations/20261225100000_e7b_financeiro.sql', import.meta.url), 'utf8')).not.toContain('heild.restaurando')
   })
   it('as leituras de gestão respondem, e o orçado diz por que ainda não liga', async () => {
     const cx = ok(await f(fabia, 'caixa.projetar', {}))
@@ -1281,7 +1281,7 @@ describe('revisão independente: um cenário por achado', () => {
       cobrancas: [['cb-c1-10', 7500], ['cb-c1-11', 0], ['cb-c2-10', 1675], ['cb-c3-10', 5780], ['cb-c5-10', 14800], ['cb-c8-11', 3200]].map(([id, pago]) => ({ id, pago })),
       parcelas: [{ id: 'pc-c2-10-1', pago: 1675 }, { id: 'pc-c2-10-2', pago: 0 }],
     }
-    const texto = readFileSync(new URL('../../app/supabase/migrations/20261224130000_e7b_financeiro.sql', import.meta.url), 'utf8')
+    const texto = readFileSync(new URL('../../app/supabase/migrations/20261225100000_e7b_financeiro.sql', import.meta.url), 'utf8')
     const [de, ate] = [texto.indexOf('-- O que já estava pago antes desta coluna'), texto.indexOf('-- Fim do valor pago.')]
     expect(de > 0 && ate > de && ate < texto.indexOf('create trigger mes_aberto before insert or update on public.cobranca')).toBe(true)
     class Voltar extends Error {}
