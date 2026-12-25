@@ -762,6 +762,7 @@ export function traduzir(e: unknown): ErroApi {
     if (pg.code === '40P01' || pg.code === '55P03') return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: 'Outra gravação acontecia ao mesmo tempo: tente de novo.' })
     // Restrição do Timesheet (migração e7a): as horas que contam de uma pessoa não se sobrepõem.
     if (pg.code === '23P01' && pg.constraint_name === 'e7a_horas_sem_sobreposicao') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este horário já tem hora confirmada: substitua ou ajuste.' })
+    if (pg.code === '23P01' && pg.constraint_name === 'e7a_sem_registro_uma_vez') return new ErroApi('REGRA_DE_NEGOCIO', { mensagem: 'Este intervalo já tem uma pergunta "sem registro" aberta.' })
     // Gatilho do Timesheet (migração e7a): competência fechada não muda.
     if (pg.code === 'HE001') return new ErroApi('COMPETENCIA_FECHADA', { mensagem: pg.message })
     if (pg.code === '42501') {

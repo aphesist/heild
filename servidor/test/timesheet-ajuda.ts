@@ -51,3 +51,12 @@ export async function sessoesDe(escritorio: string, usuarioId: string, de: strin
     order by inicio, id`
   return r.map((s) => ({ ...s, inicio: new Date(s.inicio as string).toISOString(), fim: new Date(s.fim as string).toISOString() }) as Record<string, any>)
 }
+
+/** O período de um item como o banco o guarda agora: é o que a resposta de uma tela em dia leva. */
+export async function periodoDoItem(id: string) {
+  const [i] = await banco()`select inicio, fim from item_confirmacao where id = ${id}`
+  return i ? { inicio: new Date(i.inicio as string).toISOString(), fim: i.fim ? new Date(i.fim as string).toISOString() : null } : { inicio: new Date(0).toISOString(), fim: null }
+}
+/** A entrada de quem responde um item, ou um lote, com o que acabou de ler. */
+export const doItem = async (item_id: string) => ({ item_id, periodo: await periodoDoItem(item_id) })
+export const doLote = async (item_ids: string[]) => ({ item_ids, periodos: Object.fromEntries(await Promise.all(item_ids.map(async (id) => [id, await periodoDoItem(id)] as const))) })

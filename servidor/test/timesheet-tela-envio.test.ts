@@ -9,6 +9,7 @@ import { config } from '../src/config.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
 import { resumirRetorno } from '../src/executor/executor.ts'
 import { api, banco } from './ajuda.ts'
+import { doLote, periodoDoItem } from './timesheet-ajuda.ts'
 
 /**
  * Cada chamada do tradutor enviada como a tela a manda: a captura e a fila do próprio adaptador
@@ -83,6 +84,10 @@ const enviar = () => local.adaptador.persistir(ESC, {} as never, {} as never)
 /** A pessoa age na tela: a chamada de repositório e a fila saindo. Recusa do servidor vira erro. */
 async function tela(usuario: string, operacao: string, ...args: unknown[]) {
   quem = usuario
+  // Como a tela: a resposta a um item leva o período que ela está mostrando.
+  if (operacao === 'itensConfirmacao.confirmar') args.push({ periodo: await periodoDoItem(String(args[0])) })
+  if (operacao === 'itensConfirmacao.descartar') args.push({ periodo: await periodoDoItem(String(args[0])) })
+  if (operacao === 'itensConfirmacao.confirmarLote') args.push({ periodos: (await doLote(args[0] as string[])).periodos })
   const [nome, metodo] = operacao.split('.')
   feitas.add(operacao)
   repos[nome][metodo](...args)
