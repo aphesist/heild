@@ -107,6 +107,7 @@ const op = (exemplo: unknown[], traduzir: OperacaoDoModulo['traduzir'], mais: Pi
 const DE = '2026-12-10T09:00:00-03:00'
 const ATE = '2026-12-10T10:00:00-03:00'
 const LIDO = { inicio: DE, fim: ATE }
+const LIDA = { ...LIDO, cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo: 'DCTFWeb', setor_id: 'fiscal' }
 const TEMPO = { cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'DCTFWeb', setor_id: 'fiscal', inicio: DE, fim: ATE }
 
 function custoHora(d: Dados): Traducao[] {
@@ -141,30 +142,30 @@ function vinculo(patch: Dados): Traducao[] | null {
 }
 
 export const timesheet: TraducaoDoModulo = {
-  'sessoes.confirmar': op(['ss-1'], (a, obter) => {
+  'sessoes.confirmar': op(['ss-1', { periodo: LIDA }], (a, obter) => {
     exigirDoServidor(obter, a[0])
-    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), sobreposicao: 'manter' })
+    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), ...escolher(objeto(a[1]), 'periodo'), sobreposicao: 'manter' })
   }),
-  'sessoes.corrigir': op(['ss-1', [TEMPO]], (a, obter) => {
+  'sessoes.corrigir': op(['ss-1', [TEMPO], { periodo: LIDA }], (a, obter) => {
     exigirDoServidor(obter, a[0])
     const partes = (Array.isArray(a[1]) ? a[1] : []).map(objeto)
-    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), partes: partes.map(parte), sobreposicao: 'manter' })
+    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), ...escolher(objeto(a[2]), 'periodo'), partes: partes.map(parte), sobreposicao: 'manter' })
   }),
-  'sessoes.descartar': op(['ss-1', { motivo: 'não era trabalho' }], (a, obter) => {
+  'sessoes.descartar': op(['ss-1', { motivo: 'não era trabalho', periodo: LIDA }], (a, obter) => {
     exigirDoServidor(obter, a[0])
-    return chamada('timesheet.descartar', { sessao_id: String(a[0]), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) })
+    return chamada('timesheet.descartar', { sessao_id: String(a[0]), ...escolher(objeto(a[1]), 'periodo'), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) })
   }),
-  'sessoes.contestar': op(['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: DE, fim: ATE } }], (a, obter) => {
+  'sessoes.contestar': op(['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: DE, fim: ATE } }, { periodo: LIDA }], (a, obter) => {
     exigirDoServidor(obter, a[0])
     const c = objeto(a[1])
     const dados = objeto(c.correcao_dados)
-    return chamada('timesheet.contestar', { sessao_id: String(a[0]), ...escolher(c, 'motivo', 'correcao'), ...(Object.keys(dados).length ? { correcao_dados: dados } : {}), ...semNulos({ nota: texto(c.nota) }) })
+    return chamada('timesheet.contestar', { sessao_id: String(a[0]), ...escolher(objeto(a[2]), 'periodo'), ...escolher(c, 'motivo', 'correcao'), ...(Object.keys(dados).length ? { correcao_dados: dados } : {}), ...semNulos({ nota: texto(c.nota) }) })
   }),
   'sessoes.decidirContestacao': op(['ss-1', false, 'o horário bate com os eventos'], (a) => chamada('timesheet.decidir_contestacao', { sessao_id: String(a[0]), aceita: !!a[1], ...(a[1] ? {} : semNulos({ motivo_recusa: texto(a[2]) })) })),
   'sessoes.revisarAnomalia': op(['ss-1', 'mantida'], (a, obter) => {
     // Descartar o tempo de outra pessoa exige o motivo, e ela o lê: é a própria anomalia.
     const anomalia = objeto(linha(obter, 'sessao_trabalho', a[0])?.anomalia)
-    return chamada('timesheet.revisar_anomalia', { sessao_id: String(a[0]), revisao: a[1], ...(a[1] === 'descartada' ? { motivo: `revisão de sessão anômala: ${String(anomalia.texto ?? 'sem detalhe')}`.slice(0, 300) } : {}) })
+    return chamada('timesheet.revisar_anomalia', { sessao_id: String(a[0]), revisao: a[1], ...escolher(objeto(a[2]), 'periodo'), ...(a[1] === 'descartada' ? { motivo: `revisão de sessão anômala: ${String(anomalia.texto ?? 'sem detalhe')}`.slice(0, 300) } : {}) })
   }),
   // Intervalo sem sessão, classificado pela pessoa: é hora declarada, um lançamento. Outra origem
   // nenhuma tela cria por aqui (só o laboratório da extensão, na demonstração): `null`.

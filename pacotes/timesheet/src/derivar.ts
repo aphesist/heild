@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { LANCAMENTO_EDITADO, saiuSemResposta } from '@heild/dominio'
 import { agoraDoTimesheet, comAVespera, competenciasFechadas, escritorioDoTimesheet, foraDaJornada, hojeDoTimesheet, pacoteDe, primeiroDiaDerivavel, SETOR_DA_ABA, setorDaPessoa, TETO_MEDIDO_HORAS, travarPessoa, type ComEscritorio, type Escritorio_, type Tx } from './base.ts'
 import { derivarTrechos, PORTAL_MINIMO_MS, subtrair, type Contexto, type Derivado, type Ponto, type Trecho } from './derivacao.ts'
 import { diaLocal, diasEntre, horaLocal, instante, somarDias, util } from './tempo.ts'
@@ -399,7 +400,7 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   // Confirmar um item com pista de atividade (portal e os demais) vale só para as partes confirmadas,
   // que já estão nas sessões: o resto volta a ser perguntado.
   const relogio = agoraDoTimesheet(agora, e.fuso)
-  const venceuNoPrazo = (a: Record<string, unknown>) => a.situacao === 'expirado' && a.resultado !== 'recalculado' && Date.parse(String(a.expira_em)) <= relogio
+  const venceuNoPrazo = (a: Record<string, unknown>) => a.situacao === 'expirado' && !saiuSemResposta(a.resultado) && Date.parse(String(a.expira_em)) <= relogio
   const confirmadoInteiro = (a: Record<string, unknown>) => a.situacao === 'confirmado' && (a.tipo === 'buraco' || a.tipo === 'sem_pista')
   const encerrados = [...antigos.filter((a) => confirmadoInteiro(a) || a.situacao === 'descartado' || venceuNoPrazo(a)).map(trechoDoItem), ...ocupados.filter((o) => o.descartada)]
   const respondidos = [...encerrados, ...ocupados.filter((o) => o.dela)]
@@ -427,9 +428,9 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   const semSessao = (a: Record<string, unknown>) => a.tipo === 'buraco' || a.tipo === 'sem_pista' || a.tipo === 'portal'
   const retirados = antigos.filter((a) => semSessao(a) && a.situacao === 'expirado' && a.resultado === 'recalculado')
   // Vencido por recálculo solta a chave: o mesmo começo pode voltar a ser perguntado.
-  const retirar = async (lista: Record<string, unknown>[]) => {
+  const retirar = async (lista: Record<string, unknown>[], resultado = 'recalculado') => {
     if (!lista.length) return
-    await tx`update item_confirmacao set situacao = 'expirado', resultado = 'recalculado', chave_derivacao = null where id in ${tx(lista.map((m) => String(m.id)))}`
+    await tx`update item_confirmacao set situacao = 'expirado', resultado = ${resultado}, chave_derivacao = null where id in ${tx(lista.map((m) => String(m.id)))}`
     expirados += lista.length
     retirados.push(...lista.filter(semSessao))
   }
@@ -439,16 +440,19 @@ async function itensDeConfirmacao(tx: Tx, e: Escritorio_, usuarioId: string, dia
   // A pergunta sobre um lançamento que a pessoa mudou de horário ficou sobre o horário antigo, e
   // respondê-la alcançaria o novo: sai da lista, e o que sobrou do antigo volta a ser perguntado.
   const sobreSessao = antigos.filter((a) => a.sessao_ref_id && a.fim && aberto(a.situacao))
+  const editadas: Record<string, unknown>[] = []
   if (sobreSessao.length) {
     const lancamentos = await tx`select id, inicio, fim from sessao_trabalho where id in ${tx(sobreSessao.map((a) => String(a.sessao_ref_id)))} and origem = 'manual' and substituida_por is null and not coalesce(ao_vivo, false)`
     const mudou = (a: Record<string, unknown>) => lancamentos.some((s) => s.id === a.sessao_ref_id && (Date.parse(String(s.inicio)) !== Date.parse(String(a.inicio)) || Date.parse(String(s.fim)) !== Date.parse(String(a.fim))))
     const movidas = sobreSessao.filter((a) => !mortos.includes(a) && mudou(a))
-    mortos.push(...movidas)
-    // O que ela cobria é resto de pergunta que já existia: volta sem passar pelo teto, com o mesmo prazo.
-    retirados.push(...movidas.filter((a) => !semSessao(a)))
+    // O pedido sobre o lançamento sai com o motivo; o que ele cobria é resto de pergunta que já
+    // existia: volta sem passar pelo teto, com o mesmo prazo.
+    for (const a of movidas) (semSessao(a) ? mortos : editadas).push(a)
+    retirados.push(...editadas)
   }
   await retirar(mortos)
-  const vivos = antigos.filter((a) => !mortos.includes(a))
+  await retirar(editadas, LANCAMENTO_EDITADO)
+  const vivos = antigos.filter((a) => !mortos.includes(a) && !editadas.includes(a))
   const porChave = new Map(vivos.filter((a) => a.chave_derivacao).map((a) => [String(a.chave_derivacao), a]))
 
   const abertos = new Map<string, number>()

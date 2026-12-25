@@ -14,6 +14,7 @@ import { Caixa } from './comum'
 import { useTimesheet, type Ts } from './dados'
 import { Pergunta } from './graficos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { periodoDaSessao } from '@/nucleo/repositorios/s06-timesheet'
 
 /** Evento para abrir o lançamento de qualquer tela, com o contexto da origem: `{ cliente_id?, tarefa_id?, dia? }`. */
 export const EVENTO_LANCAR = 'heild:ts-lancar'
@@ -49,6 +50,8 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
   const executar = useAcao()
   const confirmar = useConfirmar()
   const clientes = ts.clientes.filter((c) => !c.arquivado_em)
+  // O lançamento como estava quando a gaveta abriu: é o que a pessoa leu, e o que o descarte leva.
+  const [lida] = useState(editar)
   const [cliente, setCliente] = useState<string>(editar ? (editar.cliente_id ?? '') : (clienteDoContexto(ts, inicial) ?? ''))
   const [tarefa, setTarefa] = useState<string>(editar?.tarefa_id ?? inicial.tarefa_id ?? '')
   // Na edição, volta ao tempo padrão de onde veio (pelo nome), para não trocar o rótulo sem querer.
@@ -122,7 +125,7 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
             className="rounded-full"
             onClick={async () => {
               const ok = await confirmar({ titulo: 'Descartar este lançamento?', descricao: 'Sai da contagem e fica no histórico como descartado. Nada se apaga.', acao: 'Descartar', perigo: true })
-              if (ok) executar(() => repos.sessoes.descartar(editar.id, { ferramenta: 'timesheet.lancar', motivo: 'lançamento manual descartado' }), { sucesso: 'Lançamento descartado' }) && onFechar()
+              if (ok) executar(() => repos.sessoes.descartar(editar.id, { ferramenta: 'timesheet.lancar', motivo: 'lançamento manual descartado', periodo: periodoDaSessao(lida!) }), { sucesso: 'Lançamento descartado' }) && onFechar()
             }}
           >
             <TrashIcon /> Descartar

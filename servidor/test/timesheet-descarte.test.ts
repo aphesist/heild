@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
-import { doItem, doLote, periodoDoItem } from './timesheet-ajuda.ts'
+import { doItem, doLote, periodoDoItem, daSessao } from './timesheet-ajuda.ts'
 import '../src/timesheet.ts'
 
 /** Descartar ("não era trabalho") só vale para a pergunta aberta. */
@@ -75,7 +75,7 @@ describe('descarte do item de confirmação', () => {
   it('confirmar a sessão direto fecha o item dela, com sugestão ou sem, e não muda hora nenhuma', async () => {
     // O controle, sem item: o que a confirmação faz com as horas por si.
     await sessao('ss-ctrl', '03:00', '03:30')
-    expect((await usar('timesheet.confirmar', { sessao_id: 'ss-ctrl' })).status).toBe(200)
+    expect((await usar('timesheet.confirmar', { ...(await daSessao('ss-ctrl')) })).status).toBe(200)
     const controle = (await horas('03:00', '03:30')).map((s) => [s.confianca, s.origem, s.viva, s.fim - s.inicio])
 
     for (const [sid, iid, de, ate, sugestao] of [
@@ -85,7 +85,7 @@ describe('descarte do item de confirmação', () => {
       await sessao(sid, de, ate)
       await item(iid, de, ate, sid)
       if (!sugestao) await banco()`update item_confirmacao set sugestao = '{}'::jsonb where id = ${iid}`
-      expect((await usar('timesheet.confirmar', { sessao_id: sid })).status).toBe(200)
+      expect((await usar('timesheet.confirmar', { ...(await daSessao(sid)) })).status).toBe(200)
       await semPergunta(iid, await nova(sid))
       const depois = await horas(de, ate)
       expect(depois.map((s) => [s.confianca, s.origem, s.viva, s.fim - s.inicio])).toEqual(controle)
@@ -98,7 +98,7 @@ describe('descarte do item de confirmação', () => {
   it('corrigir a sessão também fecha; confirmar pelo item leva junto o outro item da mesma sessão', async () => {
     await sessao('ss-x9', '02:00', '02:30')
     await item('ic-x9', '02:00', '02:30', 'ss-x9')
-    const corrigida = await usar('timesheet.confirmar', { sessao_id: 'ss-x9', partes: [{ inicio: h('02:00'), fim: h('02:20'), cliente_id: null, atividade_id: 'FIS-019', rotulo: 'corrigido' }] })
+    const corrigida = await usar('timesheet.confirmar', { ...(await daSessao('ss-x9')), partes: [{ inicio: h('02:00'), fim: h('02:20'), cliente_id: null, atividade_id: 'FIS-019', rotulo: 'corrigido' }] })
     expect(corrigida.status, JSON.stringify(corrigida.corpo)).toBe(200)
     await semPergunta('ic-x9', await nova('ss-x9'))
 
@@ -137,7 +137,7 @@ describe('descarte do item de confirmação', () => {
   it('descartar a sessão fecha a pergunta sobre ela como "não era trabalho"', async () => {
     await sessao('ss-x6', '07:30', '08:00')
     await item('ic-x6', '07:30', '08:00', 'ss-x6')
-    expect((await usar('timesheet.descartar', { sessao_id: 'ss-x6' })).status).toBe(200)
+    expect((await usar('timesheet.descartar', { ...(await daSessao('ss-x6')) })).status).toBe(200)
     expect(await ler('ic-x6')).toEqual({ situacao: 'descartado', resultado: 'descartado na sessão', sessao_id: null })
     await recusa('timesheet.descartar', await doItem('ic-x6'), 'Este item já saiu como “não era trabalho”.')
   })

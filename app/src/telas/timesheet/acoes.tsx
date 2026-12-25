@@ -10,7 +10,7 @@ import { atividadesInternas, catalogoTs, ehInterna, rotuloAtividade, setorDaAtiv
 import { agoraDemo, dh, diaDe, duracaoMin, fmtH, hm, minHora, minutosDeFora, textoDoResto } from '@/dados/timesheet-tempo'
 import type { Ausencia, ContestacaoSessao, DuracaoPadrao, ItemConfirmacao, SessaoTrabalho } from '@/nucleo/modelo/entidades'
 import { itemNaoEraEsta, repos, rotuloMotivoContestacao, type Parte } from '@/nucleo/repositorios'
-import { periodoDe } from '@/nucleo/repositorios/s06-timesheet'
+import { periodoDaSessao, periodoDe } from '@/nucleo/repositorios/s06-timesheet'
 import { useNavegacao } from '@/ambiente/loja'
 import { Amostra } from './graficos'
 import { brl, confiancaDaLinha, depoisDaRecusa, nomeSetor, rotuloConfianca, rotuloOrigem, useTimesheet, type LinhaDia, type LinhaRent } from './dados'
@@ -126,7 +126,7 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
         alternativa={i?.alternativa_cliente_id}
         onFechar={onFechar}
         onSalvar={(partes) => {
-          if (s) return !!executar(() => repos.sessoes.corrigir(s.id, partes), { sucesso: partes.length > 1 ? 'Sessão dividida' : 'Sessão corrigida' })
+          if (s) return !!executar(() => repos.sessoes.corrigir(s.id, partes, { periodo: periodoDaSessao(s) }), { sucesso: partes.length > 1 ? 'Sessão dividida' : 'Sessão corrigida' })
           if (i) return !!executar(() => repos.itensConfirmacao.confirmar(i.id, partes, { periodo: periodoDe(i) }), { sucesso: 'Confirmado' })
           return !!executar(
             () =>
@@ -157,13 +157,13 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
       acaoDesabilitada={modo === 'contestar' && motivo === 'tempo' && ini >= fim}
       onAcao={() => {
         if (modo !== 'contestar' || !s) return onFechar()
-        if (executar(() => repos.sessoes.contestar(s.id, { motivo, correcao, correcao_dados: dados, nota: nota || undefined }), { sucesso: 'Contestação enviada ao Gestor' })) onFechar()
+        if (executar(() => repos.sessoes.contestar(s.id, { motivo, correcao, correcao_dados: dados, nota: nota || undefined }, { periodo: periodoDaSessao(s) }), { sucesso: 'Contestação enviada ao Gestor' })) onFechar()
       }}
       secundaria={
         modo === 'ver' && s && minha && !s.substituida_por ? (
           <span className="flex flex-wrap gap-1.5">
             {s.confianca === 'estimada' && (
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id), { sucesso: 'Confirmado' }) && onFechar()}>
+              <Button type="button" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id, { periodo: periodoDaSessao(s) }), { sucesso: 'Confirmado' }) && onFechar()}>
                 Confirmar
               </Button>
             )}
@@ -416,7 +416,7 @@ export function RevisarAnomalia({ s, onFechar }: { s: SessaoTrabalho; onFechar: 
         repos.itensConfirmacao.criar({ usuario_id: s.usuario_dono_id, setor_id: s.setor_id, dia: diaDe(s.inicio), inicio: s.inicio, fim: s.fim, tipo: 'sessao_longa', texto: `Confirma ${fmtH(duracaoMin(s))} em ${s.atividade_id ?? ''} ${s.rotulo}?`, pista: s.anomalia?.texto ?? 'sessão anômala', sugestao: { atividade_id: s.atividade_id, rotulo: s.rotulo, cliente_id: s.cliente_id, minutos: duracaoMin(s), tarefa_id: s.tarefa_id }, sessao_ref_id: s.id, situacao: 'pendente', expira_em: new Date(Date.parse(agoraDemo()) + 7 * 86400000).toISOString() }, { ferramenta: 'timesheet.revisar_anomalia' })
         return revista
       }, { sucesso: `${ts.nomeUsuario(s.usuario_dono_id)} recebeu o pedido de correção em Confirmações` }) && onFechar()
-    executar(() => repos.sessoes.revisarAnomalia(s.id, r), { sucesso: r === 'descartada' ? 'Sessão descartada (fica guardada como substituída)' : 'Sessão mantida' }) && onFechar()
+    executar(() => repos.sessoes.revisarAnomalia(s.id, r, { periodo: periodoDaSessao(s) }), { sucesso: r === 'descartada' ? 'Sessão descartada (fica guardada como substituída)' : 'Sessão mantida' }) && onFechar()
   }
   return (
     <GavetaFormulario aberta onFechar={onFechar} titulo="Revisar sessão anômala" descricao={`${ts.nomeUsuario(s.usuario_dono_id)} · ${diaDe(s.inicio).split('-').reverse().join('/')} · ${hm(s.inicio)}–${hm(s.fim)} · ${s.atividade_id ?? ''} ${s.rotulo}`} acao="Revisar" onAcao={revisar}>

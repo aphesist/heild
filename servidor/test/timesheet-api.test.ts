@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, chave, entrar, ferramenta, operacao } from './ajuda.ts'
-import { doItem, doLote } from './timesheet-ajuda.ts'
+import { doItem, doLote, daSessao } from './timesheet-ajuda.ts'
 import { carregarPerfil } from '../src/auth/sessao.ts'
 import { config } from '../src/config.ts'
 import { sincronizar } from '../src/executor/sincronizar.ts'
@@ -97,7 +97,7 @@ describe('lançamento manual e cronômetro', () => {
 describe('contestação', () => {
   it('só o dono contesta; quem contestou não decide; o Gestor do setor decide', async () => {
     const s = await lancar(rafael, { cliente_id: 'c1', atividade_id: 'CTB-015', setor_id: 'contabil', inicio: h('07', '09:00'), fim: h('07', '10:00') })
-    const corpo = { sessao_id: s.id, motivo: 'tempo', correcao: 'Foram só 30 minutos', correcao_dados: { fim: h('07', '09:30') } }
+    const corpo = { ...(await daSessao(s.id)), motivo: 'tempo', correcao: 'Foram só 30 minutos', correcao_dados: { fim: h('07', '09:30') } }
     // Regra do repositório (a mesma da tela): só o dono.
     expect((await ferramenta(app, ana, 'timesheet.contestar', corpo)).status).toBe(422)
     ok(await ferramenta(app, rafael, 'timesheet.contestar', corpo))
@@ -303,7 +303,7 @@ describe('fora da demonstração, só as ferramentas tipadas escrevem o tempo', 
 
   it('o Gestor não descarta o tempo de outra pessoa pela ferramenta', async () => {
     const s = await lancar(rafael, { cliente_id: 'c1', atividade_id: 'CTB-015', inicio: h('08', '19:00'), fim: h('08', '19:30') })
-    expect((await ferramenta(app, gestorContabil, 'timesheet.descartar', { sessao_id: s.id })).status).toBe(403)
+    expect((await ferramenta(app, gestorContabil, 'timesheet.descartar', { ...(await daSessao(s.id)) })).status).toBe(403)
     expect((await linha(s.id)).substituida_por).toBeNull()
   })
 })
@@ -343,10 +343,10 @@ describe('o que já foi confirmado não conta de novo', () => {
 
   it('sessão substituída não se confirma, corrige nem descarta de novo', async () => {
     await sessao('ss-d1', 'fiscal', h('04', '05:00'), h('04', '06:00'))
-    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-d1' }))
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d1' }, 'já foi substituída')
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d1', partes: [parte(h('04', '05:00'), h('04', '06:00'))] }, 'já foi substituída')
-    await recusa(rafael, 'timesheet.descartar', { sessao_id: 'ss-d1' }, 'já foi substituída')
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { ...(await daSessao('ss-d1')) }))
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-d1')) }, 'já foi substituída')
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-d1')), partes: [parte(h('04', '05:00'), h('04', '06:00'))] }, 'já foi substituída')
+    await recusa(rafael, 'timesheet.descartar', { ...(await daSessao('ss-d1')) }, 'já foi substituída')
     expect(await confirmadas('04')).toBe(1)
   })
 
@@ -354,9 +354,9 @@ describe('o que já foi confirmado não conta de novo', () => {
     await sessao('ss-d2', 'contabil', h('07', '05:00'), h('07', '06:00'))
     // Só hora que conta se contesta (estimativa se confirma, corrige ou descarta).
     await banco()`update sessao_trabalho set confianca = 'automatica' where escritorio_id = ${ESC} and id = 'ss-d2'`
-    ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: 'ss-d2', motivo: 'tempo', correcao: 'Foi mais tarde', correcao_dados: { inicio: h('07', '06:00'), fim: h('07', '07:00') } }))
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d2' }, 'aguarda o Gestor')
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-d2', partes: [parte(h('07', '05:00'), h('07', '06:00'))] }, 'aguarda o Gestor')
+    ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao('ss-d2')), motivo: 'tempo', correcao: 'Foi mais tarde', correcao_dados: { inicio: h('07', '06:00'), fim: h('07', '07:00') } }))
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-d2')) }, 'aguarda o Gestor')
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-d2')), partes: [parte(h('07', '05:00'), h('07', '06:00'))] }, 'aguarda o Gestor')
 
     await lancar(rafael, { cliente_id: 'c3', inicio: h('07', '06:00'), fim: h('07', '07:00') })
     await recusa(gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-d2', aceita: true }, 'recuse')
@@ -369,7 +369,7 @@ describe('o que já foi confirmado não conta de novo', () => {
   it('o item cuja sessão já foi resolvida, ou que repete outro, não vira hora de novo', async () => {
     await sessao('ss-d3', 'fiscal', h('10', '05:00'), h('10', '06:00'))
     await item('ic-d3', h('10', '05:00'), h('10', '06:00'), 'ss-d3')
-    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-d3' }))
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { ...(await daSessao('ss-d3')) }))
     await recusa(rafael, 'timesheet.confirmar', await doItem('ic-d3'), 'já foi confirmado')
 
     await item('ic-d4', h('10', '07:00'), h('10', '08:00'))
@@ -385,7 +385,8 @@ describe('o que já foi confirmado não conta de novo', () => {
   it('as partes não se sobrepõem, não vão ao futuro e não levam setor nem cliente de fora', async () => {
     await sessao('ss-d6', 'fiscal', h('11', '05:00'), h('11', '06:00'))
     await lancar(rafael, { cliente_id: 'c3', inicio: h('11', '07:00'), fim: h('11', '08:00') })
-    const corrigir = (...partes: Record<string, unknown>[]) => ({ sessao_id: 'ss-d6', partes })
+    const lida = await daSessao('ss-d6')
+    const corrigir = (...partes: Record<string, unknown>[]) => ({ ...lida, partes })
     await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '05:00'), h('11', '06:00')), parte(h('11', '05:30'), h('11', '06:30'))), 'se sobrepõem')
     await recusa(rafael, 'timesheet.confirmar', corrigir(parte(h('11', '07:30'), h('11', '08:30'))), 'hora confirmada')
     const amanha = Date.now() + 86_400_000
@@ -423,7 +424,7 @@ describe('estimativa não é hora real', () => {
     const antes = await linhaDoCliente()
     const somaPorSetor = (l: typeof antes) => (l?.por_setor ?? []).reduce((t, s) => t + s.horas, 0)
     expect(antes?.horas_estimadas).toBeGreaterThanOrEqual(2)
-    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-estimada' }))
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { ...(await daSessao('ss-estimada')) }))
     expect(await horas('cliente', 'c5')).toBeCloseTo(cliente + 2, 2)
     expect(await horas('setor', 'fiscal')).toBeCloseTo(setor + 2, 2)
     expect(somaPorSetor(await linhaDoCliente())).toBeCloseTo(somaPorSetor(antes) + 2, 2)
@@ -456,7 +457,7 @@ describe('a API genérica tem as travas do módulo', () => {
 
   it('o outro escritório não lê nem altera', async () => {
     const s = await lancar(ana, { cliente_id: 'c1', inicio: h('04', '16:00'), fim: h('04', '16:30') })
-    const confirmar = await ferramenta(app, helena, 'timesheet.confirmar', { sessao_id: s.id })
+    const confirmar = await ferramenta(app, helena, 'timesheet.confirmar', { ...(await daSessao(s.id)) })
     expect([403, 404, 422]).toContain(confirmar.status)
     const lista = await ferramenta(app, helena, 'timesheet.listar_sessoes', { de: h('01', '00:00') })
     ok(lista)

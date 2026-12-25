@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { configTimesheet } from '@heild/dominio'
 import { travarPessoa } from '@heild/timesheet'
 import { api, banco, entrar, ferramenta, operacao, type Chamada } from './ajuda.ts'
-import { periodoDoItem } from './timesheet-ajuda.ts'
+import { periodoDoItem, daSessao } from './timesheet-ajuda.ts'
 import { abrirSessao } from '../src/auth/sessao.ts'
 import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 import { executar } from '../src/executor/executor.ts'
@@ -78,7 +78,7 @@ describe('a operação genérica e a gravação por linhas travam a pessoa antes
 
   it('sessoes.decidirContestacao no meio de uma derivação', async () => {
     const s = await lancar(rafael, { cliente_id: 'c1', atividade_id: 'CTB-015', setor_id: 'contabil', inicio: h('09:00'), fim: h('10:00') })
-    ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: s.id, motivo: 'tempo', correcao: 'Foram só 30 minutos', correcao_dados: { fim: h('09:30') } }))
+    ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao(s.id)), motivo: 'tempo', correcao: 'Foram só 30 minutos', correcao_dados: { fim: h('09:30') } }))
     const r = await comADerivacaoNoMeio(
       'u7',
       (tx) => tx`select id from sessao_trabalho where id = ${s.id} for update`,

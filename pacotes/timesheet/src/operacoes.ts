@@ -17,7 +17,7 @@ import {
   type SessaoTrabalho,
   exigirCorrigivel,
   exigirItemAberto,
-  exigirPeriodoLido,
+  exigirPeriodoLido, exigirSessaoLida, exigirCronometroParado, aposentarPerguntasDaEdicao, saiuSemResposta,
   type PeriodoLido,
 } from '@heild/dominio'
 import { randomUUID } from 'node:crypto'
@@ -529,15 +529,16 @@ function exigirDecidivel(id: string) {
   return s
 }
 
-function corrigirSessao(id: string, partes: Parte[], x: Conferencia, sobreposicao?: Escolha) {
+function corrigirSessao(id: string, partes: Parte[], x: Conferencia, sobreposicao?: Escolha, periodo?: PeriodoLido) {
   const s = exigirDecidivel(id)
   const ctx = contextoAtual()
   let cruzam: SessaoTrabalho[] = []
   if (s.usuario_dono_id && s.usuario_dono_id === pessoaDoCtx(ctx)) {
+    exigirSessaoLida(s, periodo)
     conferirEscolhas(ctx, partes, x, { cliente_id: s.cliente_id, tarefa_id: s.tarefa_id, setores: [s.setor_id] })
     cruzam = conferirPartes(s.usuario_dono_id, partes, x.e, s.id, sobreposicao)
   }
-  return gravarConfirmadas(x.e, cruzam, sobreposicao, () => repos.sessoes.corrigir(id, partes)[0], s)
+  return gravarConfirmadas(x.e, cruzam, sobreposicao, () => repos.sessoes.corrigir(id, partes, { periodo })[0], s)
 }
 
 const operacoesDeConfirmacao: OperacaoTimesheet[] = [
@@ -551,10 +552,11 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         const { partes, cruzam, ref } = conferirItem(a.item_id, a.escolha ?? 'sugestao', a.partes, x, a.sobreposicao, a.periodo)
         return gravarConfirmadas(x.e, cruzam, a.sobreposicao, () => repos.itensConfirmacao.confirmar(a.item_id!, partes ?? a.escolha ?? 'sugestao', { periodo: a.periodo }), ref)
       }
-      if (a.partes?.length) return corrigirSessao(a.sessao_id!, a.partes, x, a.sobreposicao)
+      if (a.partes?.length) return corrigirSessao(a.sessao_id!, a.partes, x, a.sobreposicao, a.periodo)
       const s = exigirDecidivel(a.sessao_id!)
+      if (s.usuario_dono_id === pessoaDoCtx(contextoAtual())) exigirSessaoLida(s, a.periodo)
       const cruzam = s.usuario_dono_id === pessoaDoCtx(contextoAtual()) ? conferirPartes(s.usuario_dono_id!, [{ inicio: s.inicio, fim: s.fim }], x.e, s.id, a.sobreposicao) : []
-      return gravarConfirmadas(x.e, cruzam, a.sobreposicao, () => repos.sessoes.confirmar(a.sessao_id!), s)
+      return gravarConfirmadas(x.e, cruzam, a.sobreposicao, () => repos.sessoes.confirmar(a.sessao_id!, { periodo: a.periodo }), s)
     },
   },
   {
@@ -639,6 +641,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const s = a.sessao_id ? repos.sessoes.obter(a.sessao_id) : undefined
       if (a.sessao_id && !s) throw new ErroRegra(`Não encontrei a sessão ${a.sessao_id}.`)
       if (s && s.usuario_dono_id !== u) throw new ErroPermissao('timesheet.confirmar', 'Só a própria pessoa diz que não era esta.')
+      if (s) exigirCronometroParado(s)
       const inicio = s?.inicio ?? a.inicio
       const fim = s?.fim ?? a.fim
       if (!inicio || !fim) throw new ErroRegra('Informe a sessão ou o início e o fim.')
@@ -651,7 +654,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       if (sug?.cliente_id && !x.clientes.has(sug.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${sug.cliente_id}.`)
       if (sug?.tarefa_id && !x.tarefas.has(sug.tarefa_id)) throw new ErroRegra(`Não encontrei a tarefa ${sug.tarefa_id}.`)
       // O que o recálculo retirou não é o mesmo pedido: pode ser dito de novo.
-      const repetido = repos.itensConfirmacao.listar((i) => i.resultado !== 'recalculado' && (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
+      const repetido = repos.itensConfirmacao.listar((i) => !saiuSemResposta(i.resultado) && (a.origem_tela ? i.extras?.s04 === a.origem_tela : s ? i.sessao_ref_id === s.id : Date.parse(i.inicio) === Date.parse(inicio)))[0]
       if (repetido) return repetido
       // Sobre sessão já decidida (descartada, substituída, contestação recusada) o item nunca se resolveria.
       if (s) exigirDecidivel(s.id)
@@ -711,8 +714,9 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         exigirDePessoa(s)
         semContestacaoPendente(s)
         semRecusa(s)
+        exigirSessaoLida(s, a.periodo)
       }
-      return devolvendo(x.e, () => repos.sessoes.descartar(a.sessao_id!, { motivo: a.motivo }))
+      return devolvendo(x.e, () => repos.sessoes.descartar(a.sessao_id!, { motivo: a.motivo, periodo: a.periodo }))
     },
   },
   {
@@ -722,9 +726,9 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       await prepararSessao(p, a.sessao_id)
       preparado.set(a, await conferencia(p, [a.correcao_dados ?? {}]))
     },
-    executar: (a: { sessao_id: string; motivo: 'cliente' | 'atividade' | 'tempo' | 'nao_era_trabalho'; correcao: string; correcao_dados?: { cliente_id?: string | null; inicio?: string; fim?: string }; nota?: string }) => {
+    executar: (a: { sessao_id: string; motivo: 'cliente' | 'atividade' | 'tempo' | 'nao_era_trabalho'; correcao: string; correcao_dados?: { cliente_id?: string | null; inicio?: string; fim?: string }; nota?: string; periodo?: PeriodoLido }) => {
       const x = preparado.get(a) as Conferencia
-      const { sessao_id, ...c } = a
+      const { sessao_id, periodo, ...c } = a
       const s = repos.sessoes.obter(sessao_id)
       const pedido = a.correcao_dados
       if (s && s.usuario_dono_id === pessoaDoCtx(contextoAtual())) {
@@ -736,7 +740,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
         if (pedido.cliente_id && pedido.cliente_id !== s.cliente_id && !x.clientes.has(pedido.cliente_id)) throw new ErroRegra(`Não encontrei o cliente ${pedido.cliente_id}.`)
         if (pedido.inicio || pedido.fim) conferirPartes(s.usuario_dono_id!, [{ inicio: pedido.inicio ?? s.inicio, fim: pedido.fim ?? s.fim }], x.e, s.id)
       }
-      return repos.sessoes.contestar(sessao_id, c)
+      return repos.sessoes.contestar(sessao_id, c, { periodo })
     },
   },
   {
@@ -802,7 +806,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       p.bs.carregarTabela('item_confirmacao', (await p.tx`select * from item_confirmacao where sessao_ref_id = ${a.sessao_id}`) as unknown as Registro[])
       preparado.set(a, await escritorioDoTimesheet(p.tx))
     },
-    executar: (a: { sessao_id: string; revisao: 'descartada' | 'mantida' | 'corrigida'; motivo?: string }) => {
+    executar: (a: { sessao_id: string; revisao: 'descartada' | 'mantida' | 'corrigida'; motivo?: string; periodo?: PeriodoLido }) => {
       const e = preparado.get(a) as Escritorio_
       const s = exigirViva(a.sessao_id)
       const eu = pessoaDoCtx(contextoAtual())
@@ -810,7 +814,7 @@ const operacoesDeConfirmacao: OperacaoTimesheet[] = [
       const motivo = a.motivo?.trim() ?? ''
       if (a.revisao === 'corrigida') exigirCorrigivel(s)
       if (a.revisao === 'descartada' && s.ator_tipo === 'pessoa' && !motivo) throw new ErroRegra('Descartar o tempo de outra pessoa exige o motivo.')
-      const r = devolvendo(e, () => repos.sessoes.revisarAnomalia(a.sessao_id, a.revisao))
+      const r = devolvendo(e, () => repos.sessoes.revisarAnomalia(a.sessao_id, a.revisao, { periodo: a.periodo }))
       if (a.revisao !== 'descartada' && r.anomalia) {
         // Quanto o dia tinha quando foi revisto: só o que passar disso pede revisão de novo.
         const dia = diaLocal(Date.parse(r.inicio), e.fuso)
@@ -1188,6 +1192,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       // O dia em que o lançamento está também entra: mudar só o fim pode cruzar quem está lá.
       const [s] = await p.tx`select inicio from sessao_trabalho where id = ${d.sessao_id}`
       preparado.set(d, await prepararLancamento(p, d, [d.sessao_id], s ? [new Date(String(s.inicio)).toISOString()] : []))
+      await carregarPerguntas(p, [d.sessao_id])
     },
     executar: (d: DadosLancamento & { sessao_id: string }) => {
       const x = preparado.get(d) as Preparado
@@ -1213,6 +1218,7 @@ const operacoesDeLancamento: OperacaoTimesheet[] = [
       }
       const antes = Object.fromEntries(CAMPOS_EDITAVEIS.map((c) => [c, s[c] ?? null]))
       const versoes = [...(s.versoes ?? []), { em: agoraIso(), por: exigirPessoa(ctx, 'editar'), por_nome: nomeDoAtor(ctx.ator), antes }]
+      aposentarPerguntasDaEdicao(s, patch)
       const editada = devolvendo(x.e, () => {
         const nova = repos.sessoes.atualizar(
           s.id,

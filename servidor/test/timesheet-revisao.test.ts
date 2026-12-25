@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { api, banco, entrar, ferramenta, operacao } from './ajuda.ts'
-import { doLote } from './timesheet-ajuda.ts'
+import { doLote, daSessao } from './timesheet-ajuda.ts'
 import { config } from '../src/config.ts'
 import { invalidarEscritorio } from '../src/auth/cache-perfil.ts'
 
@@ -44,7 +44,7 @@ const minutos = (s: Record<string, any>) => (Date.parse(s.fim) - Date.parse(s.in
 describe('confirmar não infla o tempo', () => {
   it('trabalho de integrante não vira hora de pessoa', async () => {
     await sessao('ss-r-integrante', { ator_tipo: 'integrante', ator_id: 'ig-fiscal', inicio: h('03', '01:00'), fim: h('03', '02:00') })
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-r-integrante' }, 'integrante')
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-r-integrante')) }, 'integrante')
     expect((await linha('ss-r-integrante')).substituida_por).toBeNull()
   })
 
@@ -61,8 +61,8 @@ describe('confirmar não infla o tempo', () => {
     await sessao('ss-r-medida', { confianca: 'automatica', inicio: h('05', '01:00'), fim: h('05', '02:00') })
     await sessao('ss-r-est', { inicio: h('05', '03:00'), fim: h('05', '04:00') })
     const partes = [{ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'esticada', inicio: h('05', '01:30'), fim: h('05', '04:00') }]
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-r-est', partes }, 'manter as duas ou substituir')
-    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { sessao_id: 'ss-r-est', partes, sobreposicao: 'substituir' }))
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-r-est')), partes }, 'manter as duas ou substituir')
+    ok(await ferramenta(app, rafael, 'timesheet.confirmar', { ...(await daSessao('ss-r-est')), partes, sobreposicao: 'substituir' }))
     expect((await vivas('u7', h('05', '00:00'), h('05', '06:00'))).map((x) => minutos(x))).toEqual([150])
   })
 
@@ -93,16 +93,16 @@ describe('confirmar não infla o tempo', () => {
 
   it('depois de uma contestação recusada, a sessão só muda pelo Gestor', async () => {
     await sessao('ss-r-recusada', { setor_id: 'contabil', cliente_id: 'c1', confianca: 'automatica', inicio: h('09', '01:00'), fim: h('09', '02:00') })
-    ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: 'ss-r-recusada', motivo: 'tempo', correcao: 'menos' }))
+    ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao('ss-r-recusada')), motivo: 'tempo', correcao: 'menos' }))
     ok(await ferramenta(app, gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-r-recusada', aceita: false, motivo_recusa: 'os sinais cobrem a hora' }))
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-r-recusada' }, 'só o Gestor')
-    await recusa(rafael, 'timesheet.descartar', { sessao_id: 'ss-r-recusada' }, 'só o Gestor')
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-r-recusada')) }, 'só o Gestor')
+    await recusa(rafael, 'timesheet.descartar', { ...(await daSessao('ss-r-recusada')) }, 'só o Gestor')
     // Também não se troca por baixo: lançar, confirmar outra ou parar o cronômetro por cima, substituindo.
     const porCima = { cliente_id: 'c3', inicio: h('09', '01:00'), fim: h('09', '02:00') }
     for (const sobreposicao of ['manter', 'substituir']) await recusa(rafael, 'timesheet.lancar', { ...porCima, sobreposicao }, 'só o Gestor')
     await sessao('ss-r-vizinha', { inicio: h('09', '02:00'), fim: h('09', '03:00') })
     const partes = [{ cliente_id: 'c3', atividade_id: 'FIS-010', rotulo: 'por cima', inicio: h('09', '01:30'), fim: h('09', '03:00') }]
-    await recusa(rafael, 'timesheet.confirmar', { sessao_id: 'ss-r-vizinha', partes, sobreposicao: 'substituir' }, 'só o Gestor')
+    await recusa(rafael, 'timesheet.confirmar', { ...(await daSessao('ss-r-vizinha')), partes, sobreposicao: 'substituir' }, 'só o Gestor')
     expect(await linha('ss-r-recusada')).toMatchObject({ substituida_por: null, confianca: 'automatica' })
 
     // O Gestor muda: volta à decisão e aceita com o ajuste. Recusar de novo não faz nada.
@@ -115,7 +115,7 @@ describe('confirmar não infla o tempo', () => {
     const r = await ferramenta(app, rafael, 'timesheet.lancar', { cliente_id: 'c1', atividade_id: 'CTB-015', setor_id: 'contabil', inicio: h('13', '01:00'), fim: h('13', '02:00') })
     ok(r)
     const id = r.corpo.linhas.sessao_trabalho[0].id as string
-    ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: id, motivo: 'tempo', correcao: 'foi menos' }))
+    ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao(id)), motivo: 'tempo', correcao: 'foi menos' }))
     await recusa(rafael, 'timesheet.lancamento.editar', { sessao_id: id, fim: h('13', '04:00') }, 'aguarda o Gestor')
     ok(await ferramenta(app, gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: id, aceita: false, motivo_recusa: 'não' }))
     await recusa(rafael, 'timesheet.lancamento.editar', { sessao_id: id, fim: h('13', '04:00') }, 'só o Gestor')
@@ -130,11 +130,11 @@ describe('a revisão de anomalia de outra pessoa', () => {
     await sessao('ss-r-do-gestor', { usuario_dono_id: 'u2', ator_id: 'u2', setor_id: 'contabil', cliente_id: 'c1', confianca: 'automatica', anomalia, inicio: h('10', '01:00'), fim: h('10', '02:00') })
     await recusa(gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-r-do-gestor', revisao: 'mantida' }, 'própria anomalia')
     await recusa(gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-r-anomala', revisao: 'descartada' }, 'motivo')
-    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { sessao_id: 'ss-r-anomala', revisao: 'descartada', motivo: 'ficou aberta no almoço' }))
+    ok(await ferramenta(app, gestorContabil, 'timesheet.revisar_anomalia', { ...(await daSessao('ss-r-anomala')), revisao: 'descartada', motivo: 'ficou aberta no almoço' }))
     const avisos = await banco()`select corpo from notificacao where escritorio_id = ${ESC} and 'u7' = any(destinatario_ids) and titulo like 'Uma sessão sua%'`
     expect(avisos.map((a) => a.corpo)).toEqual([expect.stringContaining('ficou aberta no almoço')])
 
-    ok(await ferramenta(app, rafael, 'timesheet.contestar', { sessao_id: 'ss-r-anomala', motivo: 'tempo', correcao: 'Trabalhei a hora toda' }))
+    ok(await ferramenta(app, rafael, 'timesheet.contestar', { ...(await daSessao('ss-r-anomala')), motivo: 'tempo', correcao: 'Trabalhei a hora toda' }))
     expect((await linha('ss-r-anomala')).substituida_por).toBe('descartada')
     await recusa(gestorContabil, 'timesheet.decidir_contestacao', { sessao_id: 'ss-r-anomala', aceita: true }, 'Quem descartou')
     ok(await ferramenta(app, adm, 'timesheet.decidir_contestacao', { sessao_id: 'ss-r-anomala', aceita: true }))
