@@ -78,10 +78,11 @@ describe('a bancada das telas: como o adaptador manda, fora da demonstração', 
   })
 
   it('nenhuma rota de ferramenta estranha o envelope da tela', async () => {
-    const token = await bancada.entrar('u7')
+    // São mais ferramentas do que as chamadas por minuto de uma pessoa: três se revezam.
+    const tokens = await Promise.all(['u7', 'u1', 'u3'].map((u) => bancada.entrar(u)))
     const estranharam: string[] = []
-    for (const { nome } of ferramentas) {
-      const r = await app.inject({ method: 'POST', url: `/v1/ferramentas/${nome}`, payload: { heild_tela: { ids: [] }, validar_apenas: true }, headers: { authorization: `Bearer ${token}`, 'idempotency-key': `env-${nome}` } })
+    for (const [i, { nome }] of ferramentas.entries()) {
+      const r = await app.inject({ method: 'POST', url: `/v1/ferramentas/${nome}`, payload: { heild_tela: { ids: [] }, validar_apenas: true }, headers: { authorization: `Bearer ${tokens[i % 3]}`, 'idempotency-key': `env-${nome}` } })
       if (r.statusCode === 429 || r.body.includes('heild_tela')) estranharam.push(`${nome}: ${r.statusCode} ${r.body.slice(0, 160)}`)
     }
     expect(estranharam).toEqual([])

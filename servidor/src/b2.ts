@@ -17,6 +17,7 @@ import {
 } from '@heild/processos'
 import { extensaoConectoresAbertos, portaCnpjAberto } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, procedimentosDosIntegrantes } from '@heild/integrantes'
+import { extensaoFinanceiro, ferramentasDoFinanceiro, operacoesDoFinanceiro } from '@heild/financeiro'
 import { extensaoCrm, gesEmailTriar, type AssinaturaDeCartao, type ExtensaoCrm } from '@heild/crm'
 import { extensaoConectores, type Conectores } from '@heild/conectores'
 import { conectoresDeNotas, extensaoNotas, procedimentosDeNotas } from '@heild/notas'
@@ -47,6 +48,10 @@ for (const f of ligacao.ferramentas) registrarFerramentaTipada(f)
 for (const o of ligacao.operacoes) {
   if (!operacoes.has(o.nome)) operacoes.set(o.nome, { nome: o.nome, metodo: o.metodo, repositorio: o.repositorio as unknown as Repositorio<NomeTabela> })
 }
+
+// E7-B: as escritas do Financeiro do escritório, no mesmo executor.
+for (const f of ferramentasDoFinanceiro) registrarFerramentaTipada(f)
+for (const o of operacoesDoFinanceiro) operacoes.set(o.nome, { nome: o.nome, metodo: o.metodo, repositorio: o.repositorio as unknown as Repositorio<NomeTabela>, interna: true })
 
 /** Nomes das operações de processo (a rota responde 202 `em_execucao`). */
 export const operacoesDeProcesso = new Set(ligacao.ferramentas.map((f) => f.nome))
@@ -80,13 +85,19 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     // B3: assistente.pedir, assistente.obter, integrante.listar e integrante.aprender na mesma rota.
     // E6: as ferramentas do CRM (conversa.*, mensagem.*, lead.*, canal.*, fluxo.*).
     // E4A: conexao.*, credencial.*, captura.* e nota.*.
-    extensoes: [extensaoIntegrantes(), crm, extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
+    extensoes: [extensaoIntegrantes(), extensaoFinanceiro(), crm, extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, sql: sqlConectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
     conectores: conectores.paraOMotor,
   }).catch(async (e) => {
     await sqlConectores.end({ timeout: 5 })
     throw e
   })
   crms.set(p, crm)
+  encaixarFila(p)
+  return Object.assign(p, { conectores: conectores.conectores, fecharConectores: () => sqlConectores.end({ timeout: 5 }) })
+}
+
+/** Os jobs e os eventos do executor na fila deste processo. A API e o worker que pede cartão (E7-B) usam. */
+export function encaixarFila(p: Processos) {
   ligarFila({
     enfileirar: async (tx: Tx, j) => {
       await p.boss.send(j.fila, j.dados, {
@@ -98,7 +109,6 @@ export async function ligarProcessos(sql: Sql, url = config.pgApi): Promise<Proc
     },
     aoGravarEvento: (tx: Tx, esc, id, resultado) => p.eventos.aoGravarEvento(tx as never, esc, id, resultado),
   })
-  return Object.assign(p, { conectores: conectores.conectores, fecharConectores: () => sqlConectores.end({ timeout: 5 }) })
 }
 
 export async function desligarProcessos(p: (Processos & Partial<ProcessosDaApi>) | null) {
@@ -128,7 +138,7 @@ export function definicoesDoMotor(): DefinicaoFerramenta[] {
   const base = { sql: vazio, boss: vazio, eventos: vazio, motor: vazio, registro: vazio, fornecedor: new FornecedorDemonstracao(), modelos: configDemonstracao, modo: 'api' } as unknown as BaseExtensao
   // Sem banco (`sql: null`), a estrutura de conectores não é montada: saem só as definições.
   const semBanco = { ...base, sql: null } as unknown as BaseExtensao
-  const extensoes = [extensaoIntegrantes(), extensaoCrm({ assinatura }), extensaoConectoresAbertos(), extensaoConectores({ conectores: conectoresDeNotas() }), extensaoNotas({ conectores: () => vazio })]
+  const extensoes = [extensaoIntegrantes(), extensaoFinanceiro(), extensaoCrm({ assinatura }), extensaoConectoresAbertos(), extensaoConectores({ conectores: conectoresDeNotas() }), extensaoNotas({ conectores: () => vazio })]
   // O registro de verdade confere os nomes: dois pacotes com a mesma ferramenta param aqui e no CI.
   const registro = new RegistroFerramentas(vazio, vazio)
   const daVez = (l: DefinicaoFerramenta[], pacote?: string) => (l.forEach((f) => registro.registrar(f, pacote)), l)

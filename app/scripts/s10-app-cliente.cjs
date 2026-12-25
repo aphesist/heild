@@ -116,6 +116,20 @@ const { chromium } = require('playwright');
   ok(await ate(/br.gov.bcb.pix/, 1400), 'A43 Pix copia e cola gerado (simulado)'); await shot('pix'); await p.keyboard.press('Escape');
   await p.getByRole('button', { name: 'Contestar' }).first().click(); await p.getByLabel('Motivo').fill('O valor do BPO veio duplicado'); await p.getByRole('button', { name: 'Enviar contestação' }).click(); await espera(300);
   ok(await tem(/pausa/i), 'A45 contestação pausa a régua');
+  // No modo api: a mesma contestação com a conta do cliente, pela ferramenta do Financeiro. A tela ainda não a chama.
+  if (process.env.URL_API) {
+    const api = async (rota, corpo, t) => { const r = await fetch(`${process.env.URL_API}/v1/${rota}`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': `s10-${Date.now()}-${Math.random()}`, ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(corpo) }); return { status: r.status, corpo: await r.json() }; };
+    const conta = async (quem) => (await api('auth/demonstracao', { escritorio_id: 'esc-andrade', ...quem })).corpo.token;
+    const [equipe, dele, outro] = [await conta({ usuario_id: 'u1' }), await conta({ cliente_id: 'c2' }), await conta({ cliente_id: 'c1' })];
+    const lista = await api('ferramentas/cobranca.listar', { cliente_id: 'c2', limite: 100 }, equipe);
+    const aberta = (lista.corpo.dados?.itens ?? []).find((c) => c.situacao === 'emitida');
+    const contestar = (t) => api('ferramentas/cobranca.contestar', { cobranca_id: aberta?.id ?? 'nenhuma', motivo: 'O valor do BPO veio duplicado' }, t);
+    ok((await contestar(outro)).corpo.codigo === 'NAO_ENCONTRADO', 'A45 api: outra empresa não contesta a cobrança dele');
+    const r = await contestar(dele);
+    ok(r.status === 200, `A45 api: o cliente contesta com a conta dele (${r.status} ${r.corpo.codigo ?? ''})`);
+    const depois = await api('ferramentas/cobranca.obter', { cobranca_id: aberta?.id ?? 'nenhuma' }, equipe);
+    ok((depois.corpo.dados?.pausas ?? []).some((x) => x.dono === 'contestada'), 'A45 api: a régua da cobrança fica parada, contestada pelo cliente');
+  }
   await p.getByRole('button', { name: /Autorizar Pix Automático/ }).click(); await p.getByRole('button', { name: 'Autorizar no meu banco' }).click();
   ok(await ate(/A fatura sai sozinha/, 2200), 'A44 Pix Automático autorizado');
 

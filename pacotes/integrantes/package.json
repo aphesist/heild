@@ -22,6 +22,7 @@
   "dependencies": {
     "@heild/conectores-abertos": "0.1.0",
     "@heild/dominio": "0.1.0",
+    "@heild/financeiro": "0.1.0",
     "@heild/processos": "0.1.0",
     "zod": "^4.6.7",
     "pg-boss": "^12.38.2"

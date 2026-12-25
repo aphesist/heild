@@ -1,6 +1,60 @@
 {
-  "catalogo_hash": "db71fac6f161d85d",
+  "catalogo_hash": "d1c4b044b9f24922",
   "ferramentas": [
+    {
+      "name": "acordo_quebrar",
+      "nome": "acordo.quebrar",
+      "description": "Quebra um acordo com parcela vencida: o desconto deixa de valer, e o que falta da dívida original vira cobrança nova. Só por pessoa, e outra aprova.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "vencimento",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
     {
       "name": "agente_gerar_codigo",
       "nome": "agente.gerar_codigo",
@@ -947,6 +1001,140 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "avulso_decidir",
+      "nome": "avulso.decidir",
+      "description": "Registra o aceite ou cancela o serviço avulso. Cancelar é cartão de outra pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "avulso_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "aceito",
+              "cancelado"
+            ]
+          },
+          "aceite_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "avulso_id",
+          "decisao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "avulso_registrar",
+      "nome": "avulso.registrar",
+      "description": "Registra serviço fora do contrato. Só entra na fatura com o aceite do cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "descricao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "atividade_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tarefa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "aceite_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "cliente_id",
+          "descricao",
+          "valor_centavos"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "base_perguntas_aprovar",
       "nome": "base_perguntas.aprovar",
       "description": "Aprova o texto de uma pergunta frequente: o integrante passa a responder com ele. Só pessoa que gere o setor, ou o Administrador.",
@@ -1452,6 +1640,103 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "caixa_projetar",
+      "nome": "caixa.projetar",
+      "description": "Fluxo de caixa por semana (13 semanas): contas a receber e a pagar já conhecidas e os contratos dos próximos meses, com o cenário escolhido.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cenario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "caixa_salvar_cenario",
+      "nome": "caixa.salvar_cenario",
+      "description": "Salva um cenário de caixa (ajuste de entradas e saídas, em %).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cenario_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "ajuste_entradas_pct": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 500
+          },
+          "ajuste_saidas_pct": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 500
+          },
+          "premissas": {
+            "default": "",
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "nome",
+          "ajuste_entradas_pct",
+          "ajuste_saidas_pct"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "calculo_cambio",
@@ -3281,6 +3566,1244 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "cobranca_baixar_perda",
+      "nome": "cobranca.baixar_perda",
+      "description": "Baixa o saldo como perda. Cartão do Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_cancelar",
+      "nome": "cobranca.cancelar",
+      "description": "Cancela cobrança sem pagamento, com motivo. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_contestar",
+      "nome": "cobranca.contestar",
+      "description": "O cliente contesta uma cobrança dele: a régua para, o que ela já tinha pedido cai e a gestão do Financeiro é avisada. O valor não muda.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_criar",
+      "nome": "cobranca.criar",
+      "description": "Cria cobrança avulsa (linhas, avulsos aceitos e reembolsos). Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "meio": {
+            "type": "string",
+            "enum": [
+              "boleto",
+              "pix"
+            ]
+          },
+          "linhas": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tipo": {
+                  "default": "item",
+                  "type": "string",
+                  "enum": [
+                    "item",
+                    "avulso"
+                  ]
+                },
+                "descricao": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "valor_centavos": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                },
+                "servico": {
+                  "type": "string",
+                  "enum": [
+                    "contabil",
+                    "fiscal",
+                    "dp",
+                    "societario",
+                    "consultoria",
+                    "atendimento",
+                    "bpo_financeiro",
+                    "emissao_nfse"
+                  ]
+                }
+              },
+              "required": [
+                "descricao",
+                "valor_centavos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "avulso_ids": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "despesa_ids": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "confirmar_duplicada": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cliente_id",
+          "competencia",
+          "vencimento",
+          "meio"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_enviar_lembrete",
+      "nome": "cobranca.enviar_lembrete",
+      "description": "Envia ao cliente o lembrete da régua que esperou o cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "passo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 1500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "passo_id",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_listar",
+      "nome": "cobranca.listar",
+      "description": "Cobranças do escritório, mais novas primeiro, por cliente, competência ou situação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "emitida",
+              "paga_parcial",
+              "paga",
+              "em_acordo",
+              "cancelada",
+              "substituida",
+              "baixada_perda"
+            ]
+          },
+          "so_vencidas": {
+            "type": "boolean"
+          },
+          "a_responder": {
+            "description": "Só as contestadas pelo cliente que esperam a gestão, pagas ou não: a resposta, o desfecho do valor de uma aceita, ou o cancelamento de uma aceita que voltou a ficar em aberto. `contestacao_espera` diz qual, e há quantos dias.",
+            "type": "boolean"
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "cobranca_obter",
+      "nome": "cobranca.obter",
+      "description": "Uma cobrança com linhas, parcelas, vias, recebimentos, notas, régua e as pausas dela, e quanto custa pagar hoje.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cobranca_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "cobranca_pausar_regua",
+      "nome": "cobranca.pausar_regua",
+      "description": "Pausa os lembretes de uma cobrança ou, com data nula, tira uma pausa. A régua só anda quando não resta nenhuma.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "pausa_id": {
+            "description": "Ao retomar, qual pausa sai. Sem ela, sai a mais longa que não seja contestação do cliente (essa, só a resposta a ele encerra); as outras continuam.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "ate",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_propor_acordo",
+      "nome": "cobranca.propor_acordo",
+      "description": "Parcela o saldo. Acima do limite da política, o cartão é do Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "parcelas": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36
+          },
+          "primeiro_vencimento": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "desconto_pct": {
+            "default": 0,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cobrar_encargos": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "parcelas",
+          "primeiro_vencimento"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_registrar_desfecho",
+      "nome": "cobranca.registrar_desfecho",
+      "description": "Fecha a pendência da contestação aceita em cobrança paga ou em acordo: diz se o valor foi devolvido, abatido na próxima cobrança ou se não há o que devolver. Só registra, não move dinheiro. O cliente lê o texto. Só o Administrador ou o Gestor do Financeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "desfecho": {
+            "type": "string",
+            "enum": [
+              "devolvido",
+              "abatido_na_proxima",
+              "nada_a_devolver"
+            ]
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "O que o cliente vai ler. Em `nada_a_devolver`, o motivo."
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "desfecho",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_resolver_emissao",
+      "nome": "cobranca.resolver_emissao",
+      "description": "Diz se uma emissão em dúvida saiu no provedor, depois de conferir no painel dele.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "emissao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "saiu": {
+            "type": "boolean"
+          },
+          "id_externo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "linha_digitavel": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "emissao_id",
+          "saiu"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_resolver_lembrete",
+      "nome": "cobranca.resolver_lembrete",
+      "description": "Registra que uma pessoa escreveu ao cliente o lembrete ou o aviso formal que a régua não pôde enviar, ou o dispensa com motivo. Não envia nada. Só o Administrador ou o Gestor do Financeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "passo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "desfecho": {
+            "type": "string",
+            "enum": [
+              "escrito",
+              "dispensado"
+            ],
+            "description": "`escrito`: uma pessoa já escreveu ao cliente. `dispensado`: não vai ser escrito, e o motivo é obrigatório."
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "passo_id",
+          "desfecho"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_responder_contestacao",
+      "nome": "cobranca.responder_contestacao",
+      "description": "A gestão responde ao cliente que contestou, e só isso encerra a contestação: nem pagamento, nem prazo. Recusada, a régua volta. O cliente lê o texto. Aceita em cobrança paga ou em acordo, abre a pendência do valor. Só o Administrador ou o Gestor do Financeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "resposta": {
+            "type": "string",
+            "enum": [
+              "aceita",
+              "recusada"
+            ],
+            "description": "`recusada`: a cobrança está certa, e a régua volta. `aceita`: o cliente tem razão; na que ainda se cobra, cancele ou substitua antes."
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "O que o cliente vai ler."
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "resposta",
+          "texto"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_segunda_via",
+      "nome": "cobranca.segunda_via",
+      "description": "Emite a 2ª via com multa e juros até a data escolhida.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "parcela_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pagar_em": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "apesar_do_credito": {
+            "description": "Só quando o cliente tem crédito no escritório: por que emitir sem abater nem devolver.",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "pagar_em"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "cobranca_simular_acordo",
+      "nome": "cobranca.simular_acordo",
+      "description": "Simula um acordo sem gravar: saldo, encargos, desconto e quem precisa aprovar.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "parcelas": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36
+          },
+          "desconto_pct": {
+            "default": 0,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cobrar_encargos": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "parcelas"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "cobranca_substituir",
+      "nome": "cobranca.substituir",
+      "description": "Troca uma cobrança por outra, com motivo. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "linhas": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tipo": {
+                  "default": "item",
+                  "type": "string",
+                  "enum": [
+                    "item",
+                    "avulso"
+                  ]
+                },
+                "descricao": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "valor_centavos": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                },
+                "servico": {
+                  "type": "string",
+                  "enum": [
+                    "contabil",
+                    "fiscal",
+                    "dp",
+                    "societario",
+                    "consultoria",
+                    "atendimento",
+                    "bpo_financeiro",
+                    "emissao_nfse"
+                  ]
+                }
+              },
+              "required": [
+                "descricao",
+                "valor_centavos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "meio": {
+            "type": "string",
+            "enum": [
+              "boleto",
+              "pix"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "vencimento",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conciliacao_ajustar",
+      "nome": "conciliacao.ajustar",
+      "description": "Cria lançamento de ajuste para uma diferença do extrato. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lancamento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "minimum": -1000000000,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "categoria": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "lancamento_id",
+          "valor_centavos",
+          "data",
+          "categoria",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "sempre",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conciliacao_confirmar",
+      "nome": "conciliacao.confirmar",
+      "description": "Confirma o par de um lançamento do extrato: baixa a cobrança, paga a conta, liga o repasse do provedor aos pagamentos dele ou classifica.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lancamento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vinculo": {
+            "type": "object",
+            "properties": {
+              "tipo": {
+                "type": "string",
+                "enum": [
+                  "cobranca",
+                  "conta_pagar",
+                  "transferencia",
+                  "repasse",
+                  "nenhum"
+                ],
+                "description": "`repasse`: um crédito do provedor que soma vários pagamentos; diga quais em `recebimento_ids`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "recebimento_ids": {
+                "minItems": 1,
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              }
+            },
+            "required": [
+              "tipo"
+            ],
+            "additionalProperties": false
+          },
+          "mesmo_dinheiro": {
+            "type": "boolean",
+            "description": "Só quando já há recebimento deste valor e o extrato não diz de quem é o crédito: true se é o mesmo dinheiro, false se é outro pagamento."
+          },
+          "categoria": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "centro_custo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "lancamento_id",
+          "vinculo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conciliacao_desfazer",
+      "nome": "conciliacao.desfazer",
+      "description": "Desfaz uma conciliação errada, com motivo: o lançamento volta a ficar solto, e o que ela criou sai. Sempre com cartão de outra pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lancamento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "mesmo_dinheiro": {
+            "type": "boolean",
+            "const": false,
+            "description": "Só quando a recusa apontar um crédito sem nome que pode ser o repasse do boleto que fica solto: `false` diz que é outro dinheiro."
+          }
+        },
+        "required": [
+          "lancamento_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "conector_configurar",
       "nome": "conector.configurar",
       "description": "Muda a configuração de uma conexão (nunca segredo: esse vai pelo cofre).",
@@ -3568,6 +5091,143 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "conexao_cobranca_configurar",
+      "nome": "conexao_cobranca.configurar",
+      "description": "Cria ou muda a conexão com o provedor de cobrança. Segredos ficam no cofre.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conexao_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "provedor": {
+            "type": "string",
+            "enum": [
+              "asaas",
+              "efi",
+              "inter"
+            ]
+          },
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "ambiente": {
+            "type": "string",
+            "enum": [
+              "teste",
+              "producao"
+            ]
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "teste_pendente",
+              "ativa",
+              "pausada",
+              "desligada"
+            ]
+          },
+          "conta_bancaria_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "conexao_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "configuracao": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "webhook_segredo_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "provedor",
+          "nome",
+          "ambiente",
+          "situacao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conexao_cobranca_listar",
+      "nome": "conexao_cobranca.listar",
+      "description": "Conexões com o provedor de cobrança e o caminho do webhook de cada uma.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
       "name": "consumo_por_cliente",
       "nome": "consumo.por_cliente",
       "description": "Quanto os conectores pagos custaram no mês, por cliente e por conector.",
@@ -3602,6 +5262,414 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conta_pagar_aprovar",
+      "nome": "conta_pagar.aprovar",
+      "description": "Aprova o pagamento conforme a alçada. Quem lançou não aprova. A liberação final é no banco.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "conta_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_pagar_baixar",
+      "nome": "conta_pagar.baixar",
+      "description": "Registra o pagamento de uma conta aprovada, com comprovante.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pago_em": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "comprovante": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "conta_id",
+          "pago_em",
+          "comprovante"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_pagar_cancelar",
+      "nome": "conta_pagar.cancelar",
+      "description": "Descarta uma conta não paga, com motivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "conta_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_pagar_capturar",
+      "nome": "conta_pagar.capturar",
+      "description": "Lança uma conta a pagar do escritório. Avisa quando parece repetida. A que uma busca traz de mês fechado entra no mês aberto, à espera de uma pessoa dizer em que mês fica.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "fornecedor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "fornecedor_documento": {
+            "type": "string",
+            "minLength": 11,
+            "maxLength": 14
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "origem": {
+            "default": "manual",
+            "type": "string",
+            "enum": [
+              "manual",
+              "email",
+              "dda",
+              "recorrente"
+            ]
+          },
+          "categoria": {
+            "default": "A classificar",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "centro_custo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "codigo_barras": {
+            "type": "string",
+            "pattern": "^[\\d. ]{44,60}$"
+          },
+          "confirmar_duplicada": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "fornecedor",
+          "valor_centavos",
+          "vencimento",
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_pagar_classificar",
+      "nome": "conta_pagar.classificar",
+      "description": "Classifica a conta (categoria e centro) e manda para aprovação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "categoria": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "centro_custo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "conta_id",
+          "categoria"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_pagar_contestar",
+      "nome": "conta_pagar.contestar",
+      "description": "Contesta uma conta em aberto, com motivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "conta_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "conta_pagar_listar",
+      "nome": "conta_pagar.listar",
+      "description": "Contas a pagar do escritório, mais novas primeiro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "capturada",
+              "classificada",
+              "aguardando_aprovacao",
+              "aprovada",
+              "agendada",
+              "paga",
+              "contestada",
+              "cancelada"
+            ]
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "vence_ate": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
     },
     {
       "name": "contabil_documento_classificar_competencia",
@@ -3684,6 +5752,657 @@
       "x-heild-versao": 2,
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "contrato_honorarios_listar",
+      "nome": "contrato_honorarios.listar",
+      "description": "Contratos de honorários com o valor que vale na competência.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "aguardando_assinatura",
+              "ativo",
+              "suspenso",
+              "encerrado",
+              "cancelado"
+            ]
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "contrato_aditar",
+      "nome": "contrato.aditar",
+      "description": "Prepara um aditivo (escopo, faixa, desconto, vencimento). Nunca retroativo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contrato_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "escopo",
+              "faixa",
+              "desconto",
+              "vencimento"
+            ]
+          },
+          "vigente_de": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "resumo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "incluir": {
+            "default": [],
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "servico": {
+                  "type": "string",
+                  "enum": [
+                    "contabil",
+                    "fiscal",
+                    "dp",
+                    "societario",
+                    "consultoria",
+                    "atendimento",
+                    "bpo_financeiro",
+                    "emissao_nfse"
+                  ]
+                },
+                "descricao": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "valor_centavos": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                },
+                "tipo_cobranca": {
+                  "default": "fixo",
+                  "type": "string",
+                  "enum": [
+                    "fixo",
+                    "por_faixa",
+                    "por_unidade"
+                  ]
+                },
+                "faixa": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "servico",
+                "descricao",
+                "valor_centavos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "alterar": {
+            "default": [],
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "valor_centavos": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                }
+              },
+              "required": [
+                "item_id",
+                "valor_centavos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "encerrar_itens": {
+            "default": [],
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "dia_vencimento": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 28
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          }
+        },
+        "required": [
+          "contrato_id",
+          "tipo",
+          "vigente_de",
+          "resumo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "contrato_conferir_cobranca",
+      "nome": "contrato.conferir_cobranca",
+      "description": "Compara o que foi cobrado com o que o contrato manda, por cliente, numa competência.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "contrato_criar",
+      "nome": "contrato.criar",
+      "description": "Monta o contrato de honorários de um cliente, com itens por serviço. Fica esperando assinatura.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vigente_de": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "dia_vencimento": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 28
+          },
+          "meio_pagamento": {
+            "type": "string",
+            "enum": [
+              "boleto",
+              "pix"
+            ]
+          },
+          "indice": {
+            "type": "string",
+            "enum": [
+              "IPCA",
+              "INPC",
+              "IGP-M",
+              "salário mínimo",
+              "sem reajuste"
+            ]
+          },
+          "data_base": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 12
+          },
+          "politica_13o": {
+            "type": "string",
+            "enum": [
+              "nenhum",
+              "dezembro",
+              "duas_parcelas",
+              "diluido"
+            ]
+          },
+          "decimo_na_entrada": {
+            "default": "integral",
+            "type": "string",
+            "enum": [
+              "proporcional",
+              "integral"
+            ]
+          },
+          "retencoes": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 20
+            }
+          },
+          "itens": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "servico": {
+                  "type": "string",
+                  "enum": [
+                    "contabil",
+                    "fiscal",
+                    "dp",
+                    "societario",
+                    "consultoria",
+                    "atendimento",
+                    "bpo_financeiro",
+                    "emissao_nfse"
+                  ]
+                },
+                "descricao": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "valor_centavos": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000000
+                },
+                "tipo_cobranca": {
+                  "default": "fixo",
+                  "type": "string",
+                  "enum": [
+                    "fixo",
+                    "por_faixa",
+                    "por_unidade"
+                  ]
+                },
+                "faixa": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "servico",
+                "descricao",
+                "valor_centavos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          }
+        },
+        "required": [
+          "cliente_id",
+          "vigente_de",
+          "dia_vencimento",
+          "meio_pagamento",
+          "indice",
+          "data_base",
+          "politica_13o",
+          "itens"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "contrato_encerrar",
+      "nome": "contrato.encerrar",
+      "description": "Encerra o contrato. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contrato_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vigente_ate": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "contrato_id",
+          "vigente_ate",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "contrato_enviar_aditivo",
+      "nome": "contrato.enviar_aditivo",
+      "description": "Envia o aditivo para assinatura. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "aditivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "aditivo_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "contrato_honorario_na_competencia",
+      "nome": "contrato.honorario_na_competencia",
+      "description": "Quanto o contrato de um cliente manda cobrar numa competência, linha a linha.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "cliente_id",
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "contrato_registrar_aceite",
+      "nome": "contrato.registrar_aceite",
+      "description": "Registra a resposta do cliente ao aditivo; o aceite faz valer.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "aditivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "aceito": {
+            "type": "boolean"
+          },
+          "aceite_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "aditivo_id",
+          "aceito",
+          "aceite_ref"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "contrato_registrar_assinatura",
+      "nome": "contrato.registrar_assinatura",
+      "description": "Registra a assinatura e ativa o contrato. Um contrato ativo por cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contrato_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "assinatura_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "contrato_id",
+          "assinatura_ref"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
       "x-heild-origem": "catalogo"
     },
     {
@@ -6175,6 +8894,85 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "credito_cliente_listar",
+      "nome": "credito_cliente.listar",
+      "description": "Quanto cada cliente tem de crédito para abater ou devolver, quanto espera resposta e quanto está retido (só existia por uma marca em dinheiro desfeita: `recebimento.decidir_retido`). Com `cliente_id`, também de que recebimentos ele vem.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "custo_hora_apurar",
+      "nome": "custo_hora.apurar",
+      "description": "Custo da hora do mês: gastos que entram no custo ÷ horas produtivas do Timesheet, ao lado do valor em uso.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
       "name": "custo_hora_definir",
       "nome": "custo_hora.definir",
       "description": "Define o custo-hora do escritório numa competência (só Administrador; dado restrito).",
@@ -6285,6 +9083,220 @@
       "x-heild-erros": [
         "COMPETENCIA_FECHADA",
         "CAMPO_OBRIGATORIO"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "despesa_conferir",
+      "nome": "despesa.conferir",
+      "description": "Confere o comprovante da despesa: ela entra na próxima fatura como reembolso.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "despesa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "comprovante": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "despesa_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "despesa_listar_pendentes",
+      "nome": "despesa.listar_pendentes",
+      "description": "Reembolsos que ainda não voltaram: adiantados pelo escritório e ainda não pagos pelo cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "despesa_perdoar",
+      "nome": "despesa.perdoar",
+      "description": "Perdoa a despesa adiantada, com motivo. Cartão de outra pessoa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "despesa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "despesa_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "despesa_registrar",
+      "nome": "despesa.registrar",
+      "description": "Registra despesa adiantada pelo escritório para um cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tipo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "descricao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "pago_em": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "comprovante": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "cliente_id",
+          "tipo",
+          "descricao",
+          "valor_centavos",
+          "pago_em"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
       ],
       "x-heild-origem": "catalogo"
     },
@@ -6435,6 +9447,44 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "emissao_cobranca_listar_paradas",
+      "nome": "emissao_cobranca.listar_paradas",
+      "description": "Cobranças que não saíram no provedor, com o motivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
       "name": "envio_cliente_configurar",
       "nome": "envio_cliente.configurar",
       "description": "Muda o modo de uma categoria de mensagem padronizada ao cliente (só o Administrador). O que não é padronizado continua sempre com cartão.",
@@ -6451,6 +9501,7 @@
               "prazo_chegando",
               "tarefa_concluida",
               "admissao_feita",
+              "cobranca_honorarios",
               "resposta_guia",
               "resposta_prazo",
               "resposta_documento",
@@ -7811,6 +10862,370 @@
       "x-heild-exposta-mcp": false,
       "x-heild-erros": [],
       "x-heild-origem": "timesheet"
+    },
+    {
+      "name": "extrato_importar",
+      "nome": "extrato.importar",
+      "description": "Importa um extrato OFX do escritório: não repete movimento e sugere o par de cada um.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "ofx": {
+            "type": "string",
+            "minLength": 50,
+            "maxLength": 900000
+          }
+        },
+        "required": [
+          "conta_id",
+          "ofx"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "faturamento_aprovar_lote",
+      "nome": "faturamento.aprovar_lote",
+      "description": "Aprova o lote do mês e manda emitir cobranças e notas. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lote_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "lote_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "faturamento_preparar_lote",
+      "nome": "faturamento.preparar_lote",
+      "description": "Monta (ou refaz) o lote do mês: uma fatura por cliente, com itens, 13º, avulsos aceitos e reembolsos. Não emite nada.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "rascunhar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "fechamento_conferir",
+      "nome": "fechamento.conferir",
+      "description": "O que falta para fechar uma competência: pagamentos que esperam resposta, deste mês ou de anterior, e contas a pagar de mês já fechado à espera de uma pessoa (impedem); e lançamentos sem conciliar (dá para aceitar com motivo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "fechamento_fechar",
+      "nome": "fechamento.fechar",
+      "description": "Fecha o mês: nada mais muda nele. Cartão do Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "aceitar_pendencias": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "sempre",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "fechamento_reabrir",
+      "nome": "fechamento.reabrir",
+      "description": "Reabre o último mês fechado, com motivo. O retrato anterior fica guardado.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "financeiro_conferir_alcada",
+      "nome": "financeiro.conferir_alcada",
+      "description": "Diz se a equipe de agora consegue cumprir a alçada configurada de contas a pagar, e o que falta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "financeiro_configurar",
+      "nome": "financeiro.configurar",
+      "description": "Muda a política do Financeiro (encargos, alçadas, régua, notas).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "juros_mes": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "multa": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "prazo_pago_dias": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "acordo_desconto_max": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "acordo_parcelas_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36
+          },
+          "limite_gestor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "limite_dois_aprovadores_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "segregacao_contas_pagar": {
+            "type": "boolean"
+          },
+          "aprovar_regua": {
+            "type": "boolean"
+          },
+          "envio_nfse": {
+            "type": "string",
+            "enum": [
+              "com_a_cobranca",
+              "apos_liquidacao"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "fiscal_caixa_postal_triar",
@@ -9804,6 +13219,40 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "inadimplencia_apurar",
+      "nome": "inadimplencia.apurar",
+      "description": "Quanto está vencido, por faixa de atraso e por cliente (os maiores).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "maiores": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
       "name": "integrante_aprender",
       "nome": "integrante.aprender",
       "description": "Propõe guardar na memória do setor a correção que uma pessoa fez num cartão \"não consegui\" (vira cartão para quem gere).",
@@ -9870,6 +13319,59 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "lancamento_listar",
+      "nome": "lancamento.listar",
+      "description": "Movimentos do extrato do escritório, com a sugestão de conciliação.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "nao_conciliado",
+              "sugerido",
+              "conciliado",
+              "transferencia",
+              "ignorado"
+            ]
+          },
+          "conta_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
     },
     {
       "name": "lead_atualizar",
@@ -10538,6 +14040,60 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "lote_faturamento_obter",
+      "nome": "lote_faturamento.obter",
+      "description": "Um lote de faturamento com os clientes incluídos e as exceções.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lote_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "incluido",
+              "excecao",
+              "emitido"
+            ]
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "lote_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
       "name": "memoria_propor",
       "nome": "memoria.propor",
       "description": "Propõe mudar a memória do setor; vira cartão para Gestor ou Administrador (decisão 6).",
@@ -11164,6 +14720,7 @@
                   "prazo_chegando",
                   "tarefa_concluida",
                   "admissao_feita",
+                  "cobranca_honorarios",
                   "resposta_guia",
                   "resposta_prazo",
                   "resposta_documento",
@@ -11216,6 +14773,96 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "nfse_escritorio_cancelar",
+      "nome": "nfse.escritorio.cancelar",
+      "description": "Cancela a NFS-e do escritório, com motivo. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "nota_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "nota_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "nfse_escritorio_emitir",
+      "nome": "nfse.escritorio.emitir",
+      "description": "Emite a NFS-e do escritório para uma cobrança. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cobranca_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
     },
     {
       "name": "nota_listar_entradas",
@@ -12397,6 +16044,170 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "orcamento_aprovar",
+      "nome": "orcamento.aprovar",
+      "description": "Aprova uma versão do orçamento.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "orcamento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "orcamento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "orcamento_comparar",
+      "nome": "orcamento.comparar",
+      "description": "Orçado e realizado de uma competência, por categoria.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "orcamento_salvar",
+      "nome": "orcamento.salvar",
+      "description": "Salva uma versão do orçamento do ano. Pede seis meses fechados.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "minimum": 2020,
+            "maximum": 2100
+          },
+          "premissas": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "linhas": {
+            "minItems": 1,
+            "maxItems": 600,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "competencia": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                },
+                "categoria": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "centro_custo_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "valor_centavos": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000000
+                }
+              },
+              "required": [
+                "competencia",
+                "categoria",
+                "valor_centavos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          }
+        },
+        "required": [
+          "ano",
+          "linhas"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "participacao_atualizar",
       "nome": "participacao.atualizar",
       "description": "Muda campos editáveis (saiu_em, extras). O resto muda só pela ferramenta da transição.",
@@ -12806,6 +16617,633 @@
       "x-heild-recorte": "geral"
     },
     {
+      "name": "reajuste_aplicar",
+      "nome": "reajuste.aplicar",
+      "description": "Segundo passo do reajuste: aplica o que foi comunicado. Cartão do Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "aditivo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "aditivo_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "reajuste_comunicar",
+      "nome": "reajuste.comunicar",
+      "description": "Primeiro passo do reajuste: comunica ao cliente. Fora do aniversário do contrato, ou antes de doze meses do último, pede motivo. Cartão do Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contrato_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "percentual": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 50
+          },
+          "vigente_de": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "contrato_id",
+          "percentual",
+          "vigente_de"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_baixar",
+      "nome": "recebimento.baixar",
+      "description": "Baixa manual com comprovante, dizendo por onde o dinheiro entrou (pelo provedor ou por fora). Em acordo, diga a parcela.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "parcela_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "pago_em": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "meio": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "pagador": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "comprovante": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "entrou_por": {
+            "type": "string",
+            "enum": [
+              "provedor",
+              "fora"
+            ],
+            "description": "Por onde o dinheiro entrou. `provedor`: pelo boleto ou Pix da cobrança, visto no repasse. `fora`: TED, Pix direto na conta, dinheiro ou cheque."
+          },
+          "confirmar_outro": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "valor_centavos",
+          "pago_em",
+          "meio",
+          "pagador",
+          "comprovante",
+          "entrou_por"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_decidir_retido",
+      "nome": "recebimento.decidir_retido",
+      "description": "Diz se entrou mesmo o crédito que só existia por uma marca em dinheiro desfeita no provedor: verdadeiro o libera, falso o tira do caixa. Só o Administrador ou o Gestor do Financeiro, com motivo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "entrou": {
+            "type": "boolean",
+            "description": "O dinheiro entrou mesmo? Verdadeiro: vira crédito do cliente. Falso: sai do caixa."
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "entrou",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_estornar",
+      "nome": "recebimento.estornar",
+      "description": "Registra o estorno de um recebimento e reabre a cobrança. Sempre com cartão.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_informar",
+      "nome": "recebimento.informar",
+      "description": "O cliente disse que pagou: pausa a régua e espera o banco. Não baixa.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "pago_em": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "meio": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "pagador": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          },
+          "comprovante": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "pago_em",
+          "meio",
+          "pagador"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_listar",
+      "nome": "recebimento.listar",
+      "description": "Recebimentos, mais novos primeiro. `nao_localizado` são os que chegaram sem cobrança; com `talvez_igual_a`, o que pode ser uma baixa manual e espera resposta.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "informado",
+              "confirmado",
+              "estornado",
+              "nao_localizado"
+            ]
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "recebimento_resolver_duvida",
+      "nome": "recebimento.resolver_duvida",
+      "description": "Responde se o pagamento que o provedor avisou é o mesmo da baixa manual ou se são dois. Se são dois, o segundo é crédito do cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "resposta": {
+            "type": "string",
+            "enum": [
+              "mesmo",
+              "outro"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "resposta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_separar_excedente",
+      "nome": "recebimento.separar_excedente",
+      "description": "Transforma o que sobrou de um pagamento em crédito do cliente, para abater em outra cobrança ou devolver sem mexer no resto.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "recebimento_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_trocar_resposta",
+      "nome": "recebimento.trocar_resposta",
+      "description": "Troca a resposta de uma pergunta sobre o aviso do provedor (\"mesmo\" ou \"outro\") que estava errada, e refaz o efeito. Só o Administrador ou o Gestor do Financeiro, com motivo e com o mês aberto.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "O recebimento que ficou com a resposta: a baixa, se foi \"mesmo\"; o pagamento avisado, se foi \"outro\"."
+          },
+          "resposta": {
+            "type": "string",
+            "enum": [
+              "mesmo",
+              "outro"
+            ],
+            "description": "A resposta certa."
+          },
+          "motivo": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "resposta",
+          "motivo"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "recebimento_vincular",
+      "nome": "recebimento.vincular",
+      "description": "Liga um recebimento sem cobrança a uma cobrança em aberto.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "recebimento_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "parcela_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "recebimento_id",
+          "cobranca_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
       "name": "reforma_simular",
       "nome": "reforma.simular",
       "description": "Simula CBS, IBS e IS na Calculadora de Tributos da Receita (piloto). Fato gerador a partir de 2027 exige as alíquotas nominais.",
@@ -12953,6 +17391,370 @@
       "x-heild-erros": [],
       "x-heild-origem": "motor",
       "x-heild-recorte": "geral"
+    },
+    {
+      "name": "regra_categorizacao_aprovar",
+      "nome": "regra_categorizacao.aprovar",
+      "description": "Ativa ou pausa uma regra de categorização.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "regra_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "ativa",
+              "pausada"
+            ]
+          }
+        },
+        "required": [
+          "regra_id",
+          "decisao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "regra_categorizacao_propor",
+      "nome": "regra_categorizacao.propor",
+      "description": "Propõe uma regra de categorização a partir do texto do extrato.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "padrao": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 120
+          },
+          "categoria": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "centro_custo_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "exemplo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "padrao",
+          "categoria"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "rentabilidade_listar",
+      "nome": "rentabilidade.listar",
+      "description": "Rentabilidade por cliente numa competência, com as duas margens: pelo faturado e pelo recebido.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "a_partir_de": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "repasse_custo_decidir",
+      "nome": "repasse_custo.decidir",
+      "description": "Absorve o custo ou repassa como serviço avulso.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "repasse_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "absorver",
+              "repassar"
+            ]
+          },
+          "aceite_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "repasse_id",
+          "decisao"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "repasse_custo_listar",
+      "nome": "repasse_custo.listar",
+      "description": "Custos variáveis por cliente e a decisão de cada um (absorver ou repassar).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "absorver",
+              "repassar"
+            ]
+          },
+          "limite": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
+    },
+    {
+      "name": "repasse_custo_registrar",
+      "nome": "repasse_custo.registrar",
+      "description": "Registra um custo variável de um cliente para decidir.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "origem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "descricao": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000
+          },
+          "moeda": {
+            "default": "BRL",
+            "type": "string",
+            "const": "BRL"
+          }
+        },
+        "required": [
+          "cliente_id",
+          "competencia",
+          "origem",
+          "descricao",
+          "valor_centavos"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "plataforma",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "resultado_apurar",
+      "nome": "resultado.apurar",
+      "description": "Resultado gerencial de uma competência: receita por setor, gastos por natureza, recebido no caixa. Mês fechado devolve o retrato do fechamento.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "competencia"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "financeiro_escritorio"
     },
     {
       "name": "rotina_reprocessar",
@@ -13435,6 +18237,56 @@
       "x-heild-versao": 1,
       "x-heild-exposta-mcp": true,
       "x-heild-erros": [],
+      "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "suspensao_aplicar",
+      "nome": "suspensao.aplicar",
+      "description": "Aviso formal ou pausa parcial por débito. Nunca pausa obrigação, prazo, guia ou documento devido. Cartão do Administrador.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cobranca_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "medida": {
+            "type": "string",
+            "enum": [
+              "aviso_formal",
+              "pausa_parcial"
+            ]
+          }
+        },
+        "required": [
+          "cobranca_id",
+          "medida"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "financeiro_escritorio",
+      "x-heild-modulo": "financeiro",
+      "x-heild-aprovacao": "se_integrante",
+      "x-heild-idempotencia": "por_chave",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": true,
+      "x-heild-erros": [
+        "NAO_ENCONTRADO",
+        "NEGADO",
+        "REGRA_DE_NEGOCIO",
+        "COMPETENCIA_FECHADA",
+        "JA_DECIDIDO",
+        "SO_PESSOA_DECIDE"
+      ],
       "x-heild-origem": "catalogo"
     },
     {

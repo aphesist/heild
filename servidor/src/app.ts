@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import {
   ferramentasTipadas,
@@ -32,6 +33,7 @@ import { contextoDaSessao, crmDe, envelopeParaHttp, operacoesDeProcesso } from '
 import { cartaoDoCrm, comRequisicao } from '@heild/crm'
 import { decidirNoCrm, recusarForaDoCrm, rotasDoCrm } from './crm.ts'
 import type { Processos } from '@heild/processos'
+import { receberWebhook, TETO_CORPO } from '@heild/financeiro'
 import type { Conectores } from '@heild/conectores'
 import { rotasDeWebhook } from './webhooks.ts'
 import { Fluxo } from './fluxo.ts'
@@ -281,6 +283,8 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
         acao_sugerida: sugestao ? { ferramenta: sugestao.ferramenta, entrada: sugestao.entrada } : null,
       })
     }
+    // Operação que só o servidor chama (as do Financeiro do escritório): entra pela ferramenta tipada, que tem alçada e cartão.
+    if (comando.tipo === 'operacao' && operacoes.get(comando.operacao)?.interna) throw new ErroApi('USE_FERRAMENTA_TIPADA', { campo: 'comando.operacao', mensagem: `${comando.operacao} só roda pela ferramenta tipada dela.` })
     await recusarForaDoCrm(sql, s, comando)
     if (comando.tipo === 'operacao') conferirOperacao(comando.operacao, comando.argumentos)
     // O cartão que guarda uma ação (do executor, de execução ou de memória) só se decide pela ferramenta:
@@ -385,6 +389,26 @@ export function criarApp(opcoes: { sql?: Sql; logs?: boolean | { write: (linha: 
     return responder(rep, f.nome === 'agente.gerar_codigo' ? mostrarCodigo(s, r) : r)
   })
 
+  // E7-B: aviso do provedor de cobrança. Sem sessão: quem prova quem é são o endereço e o segredo.
+  // Corpo cru (a Efí manda formulário), com leitor próprio, só neste escopo. O endereço é segredo:
+  // não vai ao log.
+  app.register(async (w) => {
+    w.removeAllContentTypeParsers()
+    w.addContentTypeParser('*', { parseAs: 'string' }, (_req, corpo, pronto) => pronto(null, corpo))
+    w.post('/v1/webhooks/cobranca/:endereco', { bodyLimit: TETO_CORPO, logLevel: 'warn', logSerializers: { req: (r) => ({ method: r.method, url: '/v1/webhooks/cobranca/:endereco' }) } }, async (req, rep) => {
+      // Cada conexão tem o limite dela, e o aviso legítimo nunca gasta o do IP: só conta ali quem errou o
+      // endereço ou o segredo. Atrás de proxy, HEILD_PROXIES_CONFIAVEIS é obrigatória em produção: sem ela,
+      // todos chegam com o IP do proxy, e quem sorteia endereços pararia os provedores.
+      const endereco = (req.params as { endereco: string }).endereco
+      const ip = `webhook-ip:${req.ip}`
+      if (consumir(`webhook:${createHash('sha256').update(endereco).digest('hex')}`, LIMITES.webhook)) return rep.code(429).send({ recebido: false })
+      if (!b2) return rep.code(503).send({ recebido: false })
+      const r = await receberWebhook({ sql: sql as never, boss: b2.boss }, { endereco, cabecalhos: req.headers, corpo: typeof req.body === 'string' ? req.body : '', tipo: req.headers['content-type'] ?? '' })
+      // O segredo é conferido antes do teto: quem erra do mesmo IP (outro cliente do provedor) não para o aviso legítimo.
+      if (r.status === 401 && consumir(ip, LIMITES.webhookErrado)) return rep.code(429).send({ recebido: false })
+      return rep.code(r.status).send(r.corpo)
+    })
+  })
   rotasDoCrm(app, crm)
   /* ---------- Webhooks dos conectores (E4A) ---------- */
 

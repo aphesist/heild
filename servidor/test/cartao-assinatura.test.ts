@@ -205,6 +205,20 @@ describe('cartão forjado', () => {
     }
   })
 
+  it('os dois passos da régua do Financeiro cabem ao sistema, pela mesma regra dos do CRM', async () => {
+    const cartao = (argumentos: Record<string, unknown>, mais: Record<string, unknown> = {}) => ({ ...forjado('x'), expira_em: null, pedido_por_tipo: 'sistema', pedido_por_id: null, usuario_dono_id: null, argumentos, ...mais })
+    const comando = (operacao: string) => ({ rotulo: operacao, comando: { tipo: 'operacao', operacao, argumentos: [{}], ids: [] } })
+    for (const operacao of ['financeiro.cobranca.enviar_lembrete', 'financeiro.suspensao.aplicar']) {
+      const bom = cartao(comando(operacao))
+      const assinado = { ...bom, argumentos_hash: assinarCartao(E, bom) }
+      expect(assinaturaConfere(E, assinado), operacao).toBe(true)
+      for (const mais of [{ pedido_por_tipo: 'usuario' }, { pedido_por_id: 'u1' }, { usuario_dono_id: 'u1' }, { argumentos: comando('financeiro.pagar.aprovar') }]) expect(assinaturaConfere(E, { ...assinado, ...mais }), JSON.stringify([operacao, mais])).toBe(false)
+      // Nem disfarçada de ferramenta do CRM, nem as duas no mesmo cartão.
+      for (const c of [cartao({ crm: operacao }, { ferramenta: operacao }), cartao({ ...comando(operacao), crm: 'conversa.responder' }, { ferramenta: 'conversa.responder' })]) expect(() => assinarCartao(E, c), operacao).toThrow('não pede cartão')
+    }
+    expect(() => assinarCartao(E, cartao(comando('financeiro.pagar.aprovar')))).toThrow('não pede cartão')
+  })
+
   it('fora da demonstração, a API não sobe sem os segredos próprios e longos, um diferente do outro', () => {
     const certo = { demonstracao: false, foraDoLocal: false, segredoCartao: 'a'.repeat(32), segredoCartaoSistema: 'b'.repeat(32), chaveDoCartao: generateKeyPairSync('ed25519').privateKey }
     expect(() => exigirSegredos({ ...certo, segredoCartao: config.segredoCartao })).toThrow('Defina HEILD_SEGREDO_CARTAO com')

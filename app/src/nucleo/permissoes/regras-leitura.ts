@@ -179,6 +179,17 @@ export const TABELAS_DO_SERVIDOR: Record<string, string> = {
   agente_arquivo: 'agente: índice dos arquivos do servidor do escritório',
   agente_comando: 'agente: fila de comandos',
   agente_nonce: 'agente: números já usados',
+  // Financeiro do escritório (BE-E7B)
+  conexao_cobranca: 'financeiro: conta no provedor de cobrança (a credencial fica no cofre)',
+  emissao_cobranca: 'financeiro: cada via emitida no provedor',
+  evento_provedor: 'financeiro: avisos recebidos do provedor',
+  lote_item: 'financeiro: itens do lote de faturamento',
+  passo_regua: 'financeiro: passos já dados pela régua',
+  pausa_regua: 'financeiro: pausas da régua, com dono e motivo',
+  numerador: 'financeiro: próximo número de fatura',
+  orcamento: 'financeiro: lido por orcamento.comparar',
+  orcamento_linha: 'financeiro: lido por orcamento.comparar',
+  repasse_custo: 'financeiro: lido por repasse_custo.listar',
   // CRM (BE-E6): lidas pelas ferramentas de conversa, canal, fluxo e modelo, com o setor e a carteira conferidos nelas
   contato_cliente: 'crm: por quais clientes a pessoa responde; lida por identidade.resolver',
   pessoa_nome_confirmado: 'crm: o nome de contato que alguém da equipe confirmou; dele o banco calcula o que o cliente lê',

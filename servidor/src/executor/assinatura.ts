@@ -4,8 +4,8 @@ import { config } from '../config.ts'
 
 type Linha = Record<string, unknown>
 
-/** O que o sistema pode pedir por cartão, e mais nada: a mensagem automática que perdeu a certeza e espera uma pessoa (BE-E6). */
-export const OPERACOES_DO_SISTEMA: ReadonlySet<string> = new Set(['crm.conversa.responder', 'crm.mensagem.enviar_modelo'])
+/** O que o sistema pode pedir por cartão, e mais nada: a mensagem automática que perdeu a certeza e espera uma pessoa (BE-E6), e os dois passos da régua que esperam uma (BE-E7B). */
+export const OPERACOES_DO_SISTEMA: ReadonlySet<string> = new Set(['crm.conversa.responder', 'crm.mensagem.enviar_modelo', 'financeiro.cobranca.enviar_lembrete', 'financeiro.suspensao.aplicar'])
 const doSistema = (c: Linha) => c.pedido_por_tipo === 'sistema'
 /** O que o cartão roda: a operação do executor ou, com `crm.` na frente, a ferramenta do CRM. Com as duas, nenhuma. */
 function operacaoDe(c: Linha): string | null {

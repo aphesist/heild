@@ -1,5 +1,5 @@
 /**
- * O worker completo: motor, integrantes (B3), conectores e captura de notas (E4A).
+ * O worker completo: motor, integrantes (B3), conectores e captura de notas (E4A), Financeiro (E7-B).
  *
  * Uso: npm run publicar -w @heild/notas   (uma vez por versão do código, com o dono do banco)
  *      npm run worker -w @heild/notas     (HEILD_PG_URL_WORKER; padrão: o login `app_worker` do banco `heild` local)
@@ -14,11 +14,15 @@
 import { extensaoConectores } from '@heild/conectores'
 import { extensaoConectoresAbertos, portaCnpjAberto } from '@heild/conectores-abertos'
 import { extensaoIntegrantes, modelosDosIntegrantes } from '@heild/integrantes'
-import { comTls, conectar, criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
+import { comTls, conectar, criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente, seloDoWorker } from '@heild/processos'
+import { encaixarFila } from '../../../servidor/src/b2.ts'
+import { financeiroDoWorker } from '../../../servidor/src/cartoes-do-sistema.ts'
 import { conectoresDeNotas, extensaoNotas } from '../src/index.ts'
 import { procedimentosDoWorker } from './procedimentos.ts'
 
 const url = comTls(process.env.HEILD_PG_URL_WORKER ?? 'postgres://app_worker:app_worker_local@127.0.0.1:54329/heild')
+const selo = seloDoWorker(url)
+const financeiro = financeiroDoWorker(url)
 const real = fornecedorDoAmbiente()
 const sql = conectar(url)
 const conectores = extensaoConectores({ conectores: conectoresDeNotas(), registrar: (d) => console.log(JSON.stringify(d)) })
@@ -27,12 +31,14 @@ const p = await criarProcessos({
   sql,
   modo: 'worker',
   publicado: true,
+  selo,
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDoWorker(() => conectores.conectores),
-  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), conectores, extensaoNotas({ conectores: () => conectores.conectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
+  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), financeiro, conectores, extensaoNotas({ conectores: () => conectores.conectores, fonte_aberta: portaCnpjAberto({ sql }).fonteAberta })],
   conectores: conectores.paraOMotor,
 })
+encaixarFila(p)
 await p.iniciarWorkers()
 console.log(`Worker no ar (${real ? 'modelo real' : 'operário de demonstração'}; cofre ${process.env.HEILD_COFRE_URL ? 'ligado' : 'desligado'}), banco ${new URL(url).pathname.slice(1)}.`)
 for (const sinal of ['SIGTERM', 'SIGINT'] as const) {

@@ -15,6 +15,8 @@ export const LIMITES = {
   cliente: { porMinuto: Number(process.env.HEILD_LIMITE_CLIENTE ?? 60) },
   login: { porMinuto: Number(process.env.HEILD_LIMITE_LOGIN ?? 30) },
   webhook: { porMinuto: Number(process.env.HEILD_LIMITE_WEBHOOK ?? 600) },
+  /** Por IP, só os avisos com endereço desconhecido ou segredo errado. */
+  webhookErrado: { porMinuto: Number(process.env.HEILD_LIMITE_WEBHOOK_ERRADO ?? 120) },
   deposito: { porMinuto: Number(process.env.HEILD_LIMITE_DEPOSITO ?? 10) },
 } satisfies Record<string, Limite>
 

@@ -15,6 +15,8 @@ export interface Alcada {
   papel_minimo: 'gestor' | 'administrador'
   /** Segregação: quem não decide de jeito nenhum (quem pediu, quem lançou, quem já deu a primeira aprovação). */
   fora: string[]
+  /** Quem pediu pode decidir o próprio cartão: a operação permite, ou a pessoa é a única com alçada. Sem o campo, outra pessoa decide. */
+  quem_pede_decide?: true
 }
 
 const ordem = { colaborador: 0, gestor: 1, administrador: 2 } as const

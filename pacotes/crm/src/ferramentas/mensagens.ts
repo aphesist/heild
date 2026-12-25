@@ -28,7 +28,7 @@ const soma = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >
 /** O assunto do e-mail quando o modelo não tem um: o nome do modelo é da equipe ("Cobrar 3a vez") e nunca sai. */
 const ASSUNTO_DA_CATEGORIA: Record<CategoriaEnvio, string> = {
   guia_emitida: 'Guia disponível', resposta_factual: 'Resposta do escritório', documento_faltando: 'Falta um documento', prazo_chegando: 'Aviso de prazo', tarefa_concluida: 'Serviço concluído', admissao_feita: 'Admissão concluída',
-  resposta_guia: 'Sobre a sua guia', resposta_prazo: 'Sobre o vencimento', resposta_documento: 'Documento recebido', resposta_andamento: 'Andamento do serviço',
+  resposta_guia: 'Sobre a sua guia', resposta_prazo: 'Sobre o vencimento', resposta_documento: 'Documento recebido', resposta_andamento: 'Andamento do serviço', cobranca_honorarios: 'Honorários do escritório',
 }
 const assuntoDo = (m: Modelo) => m.assunto ?? ASSUNTO_DA_CATEGORIA[m.categoria as CategoriaEnvio] ?? ASSUNTO_PADRAO
 

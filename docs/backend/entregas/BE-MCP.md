@@ -118,7 +118,8 @@ Prazos: acesso 15 min, conexão 90 dias sem esticar. A trilha `mcp_chamada` (que
 | `HEILD_MCP_SEGREDO` | próprio, sorteado, 32 caracteres ou mais (`openssl rand -hex 32`). Obrigatório também na demonstração fora do ambiente local, pela mesma regra do segredo dos cartões. O padrão do repositório só serve na máquina de quem desenvolve; escrito na variável, derruba a subida |
 | `HEILD_SUPABASE_PUBLISHABLE_KEY` | chave publicável do projeto (login na tela de consentimento) |
 | `HEILD_PROXIES_CONFIAVEIS` | os IPs ou redes do proxy, ou `nenhum` |
-| `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração, e também na demonstração com `HEILD_API_HOST` aberto à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`** (a mesma regra do token), com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe |
+| `HEILD_SEGREDO_CARTAO` | **obrigatória fora da demonstração, e também na demonstração com `HEILD_API_HOST` aberto à rede, banco em outra máquina, projeto Supabase ou `NODE_ENV=production`** (a mesma regra do token), com 32 caracteres ou mais (`openssl rand -hex 32`), a mesma em todas as instâncias. Assina os cartões de aprovação; sem ela a API não sobe. Fica só na API: o worker recusa subir com ela |
+| `HEILD_SEGREDO_CARTAO_SISTEMA` | nos mesmos casos, na API **e no worker**, o mesmo valor nos dois e diferente do anterior. Assina só o cartão que o sistema pede (a régua, BE-E7B) |
 | `HEILD_DEMONSTRACAO` e `HEILD_SEGREDO_TOKEN` | `0` escrito e um segredo próprio de 32 caracteres ou mais. Com `HEILD_API_HOST` aberto à rede (`0.0.0.0`), banco em outra máquina, projeto Supabase ou `NODE_ENV=production`, a API não sobe sem as duas (regra da BE-SYNC) |
 | `HEILD_MCP_LIMITE_ENDERECO`, `HEILD_MCP_LIMITE_CONEXAO`, `HEILD_MCP_LIMITE_ESCRITORIO`, `HEILD_MCP_PROPOSTAS_PENDENTES`, `HEILD_MCP_REGISTROS_MAXIMO` | opcionais (30000, 120, 600, 30, 5000) |
 

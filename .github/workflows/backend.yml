@@ -44,6 +44,8 @@ jobs:
         run: npm run test:abertos
       - name: Testes dos integrantes (B3)
         run: npm run test:b3
+      - name: Testes do Financeiro (E7-B)
+        run: npm run test:e7b
       - name: Testes do cofre, dos conectores e das notas (E4A, com os serviços simulados)
         run: npm run test:e4a
       - name: Testes do MCP aberto (BE-MCP)

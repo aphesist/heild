@@ -12,12 +12,29 @@ import { adaptadorMemoria, Banco, type Id, type NomeTabela, type PedidoJob, type
  *   numa transação só, com o evento na cadeia.
  */
 
+export interface Contagem {
+  igual: Record<string, string>
+  em: { coluna: string; valores: string[] }
+  /** `de` entra, `ate` não. */
+  entre?: { coluna: string; de: string; ate: string }
+  /** Colunas que têm de estar vazias. */
+  nulas?: string[]
+}
+
 export class PrecisaCarregar extends Error {
   constructor(
     readonly tabela: NomeTabela,
     readonly id?: Id,
+    /** Só as linhas com `coluna = valor` (E7-B): os filhos de um registro, sem carregar a tabela inteira. */
+    readonly filtro?: { coluna: string; valor: string },
+    /** Só o número de linhas (E7-B): contar não carrega nem trava ninguém. */
+    readonly contagem?: Contagem,
+    /** Com a contagem: os ids das primeiras linhas, em vez do número (E7-B). */
+    readonly limite?: number,
+    /** As linhas destes ids, só para mostrar, sem travar (E7-B). Numa volta só: cada volta conta no teto do executor. */
+    readonly espiadas?: readonly Id[],
   ) {
-    super(`precisa carregar ${tabela}${id ? `/${id}` : ''}`)
+    super(`precisa carregar ${tabela}${id ? `/${id}` : ''}${filtro ? `[${filtro.coluna}]` : ''}`)
   }
 }
 
@@ -40,6 +57,12 @@ export class BancoServidor extends Banco {
   escritas: Escrita[] = []
   /** Jobs que a operação pediu (pedirJob), gravados na mesma transação do efeito. */
   jobs: PedidoJob[] = []
+  /** Cartões do sistema que perderam o motivo (E7-B): quem cancela é o executor, ao aplicar (cartoes-do-sistema.ts). */
+  cancelamentos: { cartao_ids: string[]; motivo: string }[] = []
+  /** Filtros já carregados por `lerPor`: "tabela|coluna|valor". */
+  private readonly filtrados = new Set<string>()
+  /** O cartão que uma pessoa decidiu e que liberou este pedido (aprovacao.decidir). */
+  decisao: { cartao_id: string; ferramentas: ReadonlySet<string> } | null = null
 
   constructor(escritorioId: Id) {
     super(adaptadorMemoria())
@@ -52,6 +75,7 @@ export class BancoServidor extends Banco {
     this.camada = new Map()
     this.escritas = []
     this.jobs = []
+    this.cancelamentos = []
   }
 
   carregarTabela(tabela: NomeTabela, linhas: Registro[]) {
@@ -71,6 +95,54 @@ export class BancoServidor extends Banco {
       s.add(id)
       this.ausentes.set(tabela, s)
     }
+  }
+
+  carregarFiltro(tabela: NomeTabela, filtro: { coluna: string; valor: string }, linhas: Registro[]) {
+    const m = this.base.get(tabela) ?? new Map<Id, Registro>()
+    for (const l of linhas) if (!m.has(l.id)) m.set(l.id, l)
+    this.base.set(tabela, m)
+    this.filtrados.add(`${tabela}|${filtro.coluna}|${filtro.valor}`)
+  }
+
+  /** As linhas com `coluna = valor`, travadas até o fim da transação (E7-B: parcelas de uma cobrança). */
+  lerPor(tabela: NomeTabela, coluna: string, valor: string): Registro[] {
+    if (!this.completas.has(tabela) && !this.filtrados.has(`${tabela}|${coluna}|${valor}`)) throw new PrecisaCarregar(tabela, undefined, { coluna, valor })
+    const camada = this.camada.get(tabela)
+    const vistas = new Map<Id, Registro | null>([...(this.base.get(tabela) ?? new Map<Id, Registro>()), ...(camada ?? new Map<Id, Registro | null>())])
+    return [...vistas.values()].filter((l): l is Registro => !!l && (l as unknown as Record<string, unknown>)[coluna] === valor)
+  }
+
+  private readonly contagens = new Map<string, number>()
+  carregarContagem(tabela: NomeTabela, c: Contagem, n: number) {
+    this.contagens.set(`${tabela}|${JSON.stringify(c)}`, n)
+  }
+  /** Quantas linhas gravadas atendem ao filtro (E7-B: pendências do mês). Não vê o que a própria operação escreveu. */
+  contar(tabela: NomeTabela, c: Contagem): number {
+    const n = this.contagens.get(`${tabela}|${JSON.stringify(c)}`)
+    if (n === undefined) throw new PrecisaCarregar(tabela, undefined, undefined, c)
+    return n
+  }
+
+  private readonly achados = new Map<string, Id[]>()
+  carregarAchados(tabela: NomeTabela, c: Contagem, limite: number, ids: Id[]) {
+    this.achados.set(`${tabela}|${limite}|${JSON.stringify(c)}`, ids)
+  }
+  /** Os ids das primeiras linhas gravadas que atendem ao filtro (E7-B: o que mais tem o valor de um crédito). Não trava; não vê o que a própria operação escreveu. */
+  achar(tabela: NomeTabela, c: Contagem, limite: number): Id[] {
+    const ids = this.achados.get(`${tabela}|${limite}|${JSON.stringify(c)}`)
+    if (!ids) throw new PrecisaCarregar(tabela, undefined, undefined, c, limite)
+    return ids
+  }
+
+  private readonly espiadas = new Map<string, Registro | undefined>()
+  carregarEspiada(tabela: NomeTabela, id: Id, linha: Registro | undefined) {
+    this.espiadas.set(`${tabela}|${id}`, linha)
+  }
+  /** As linhas gravadas que existem, só para mostrar (E7-B: o nome dos outros clientes numa pergunta). Não trava: não serve para decidir nem gravar. */
+  espiar(tabela: NomeTabela, ids: readonly Id[]): Registro[] {
+    const faltam = this.completas.has(tabela) ? [] : [...new Set(ids)].filter((id) => !this.base.get(tabela)?.has(id) && !this.espiadas.has(`${tabela}|${id}`))
+    if (faltam.length) throw new PrecisaCarregar(tabela, undefined, undefined, undefined, undefined, faltam)
+    return ids.flatMap((id) => this.base.get(tabela)?.get(id) ?? this.espiadas.get(`${tabela}|${id}`) ?? [])
   }
 
   /** A linha como estava antes da operação (para saber se é inserção ou atualização). */

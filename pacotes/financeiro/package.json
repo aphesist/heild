@@ -1,0 +1,29 @@
+{
+  "name": "@heild/financeiro",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Financeiro do escritório: contrato, cobrança, recebimento, régua, NFS-e, contas a pagar, conciliação, fechamento e resultado (fase F6, trilha E7-B).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@heild/cofre": "0.1.0",
+    "@heild/conectores": "0.1.0",
+    "@heild/dominio": "0.1.0",
+    "@heild/processos": "0.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

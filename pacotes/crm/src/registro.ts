@@ -51,6 +51,7 @@ export async function lerDoRegistro(tx: Tx, p: { categoria: CategoriaEnvio; id: 
     tarefa_concluida: r.status === 'concluida',
     admissao_feita: r.status === 'concluida' && ADMISSAO_FEITA.includes(String(r.atividade_id)),
     resposta_factual: false,
+    cobranca_honorarios: false,
   }
   if (!servem[p.categoria]) throw nao('Este registro não serve a esta categoria: confira a situação dele e se o cliente já pode vê-lo.')
   const guia = tipo === 'documento' && r.tipo === 'guia' ? dadosDaGuia(r.metadados) : null

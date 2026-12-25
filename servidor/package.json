@@ -30,6 +30,7 @@
     "@heild/dominio": "0.1.0",
     "@heild/processos": "0.1.0",
     "@heild/integrantes": "0.1.0",
+    "@heild/financeiro": "0.1.0",
     "@heild/crm": "0.1.0",
     "@heild/cofre": "0.1.0",
     "@heild/conectores": "0.1.0",

@@ -8,20 +8,28 @@
  * Com o modelo real: HEILD_IA_FORNECEDOR=anthropic HEILD_DOLAR_REAIS=... ANTHROPIC_API_KEY=... HEILD_WORKER_LOCAL=1 npm run worker -w @heild/integrantes
  */
 import { extensaoConectoresAbertos } from '@heild/conectores-abertos'
-import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente } from '@heild/processos'
+import { criarProcessos, FornecedorDemonstracao, fornecedorDoAmbiente, seloDoWorker } from '@heild/processos'
+// O cartão de aprovação só nasce pelo executor, que é do servidor.
+import { encaixarFila } from '../../../servidor/src/b2.ts'
+import { financeiroDoWorker } from '../../../servidor/src/cartoes-do-sistema.ts'
 import { extensaoIntegrantes, modelosDosIntegrantes, procedimentosDosIntegrantes } from '../src/index.ts'
 
 const url = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:54329/heild'
+// Primeiro a chave que confere a decisão dos cartões, depois o segredo com que a régua assina os que pede.
+const selo = seloDoWorker(url)
+const financeiro = financeiroDoWorker(url)
 const real = fornecedorDoAmbiente()
 const p = await criarProcessos({
   url,
   modo: 'worker',
+  selo,
   fornecedor: real?.fornecedor ?? new FornecedorDemonstracao(),
   // Os contratos que o portão liberou para o Haiku (src/modelos.ts).
   ...(real ? { modelos: modelosDosIntegrantes(real.modelos) } : {}),
   procedimentos: procedimentosDosIntegrantes,
-  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos()],
+  extensoes: [extensaoIntegrantes(), extensaoConectoresAbertos(), financeiro],
 })
+encaixarFila(p)
 await p.iniciarWorkers()
 console.log(`Worker dos integrantes no ar (${real ? 'modelo real' : 'operário de demonstração'}), banco ${new URL(url).pathname.slice(1)}.`)
 for (const sinal of ['SIGTERM', 'SIGINT'] as const) {

@@ -17,7 +17,7 @@ vi.mock('@/nucleo/permissoes/autorizar', async (original) => {
     },
   }
 })
-const { ErroAlcada, ferramentaDoCatalogo, podeAprovar } = await import('@heild/dominio')
+const { ErroAlcada, ferramentaDoCatalogo, motivoParaNaoDecidir, podeAprovar } = await import('@heild/dominio')
 const { api, banco, chave, entrar, ferramenta, operacao } = await import('./ajuda.ts')
 
 const { operacoes } = await import('../src/executor/operacoes.ts')
@@ -116,6 +116,15 @@ describe('quem pode aprovar', () => {
     expect(pode(p('gestor', { carteira_ligada: true }))).toBe(false)
     expect(pode(p('gestor', { carteira_ligada: true, carteira: ['c1'] }))).toBe(true)
     expect(pode(p('administrador', { modulos: ['bpo'] }))).toBe(false)
+  })
+})
+
+describe('quem pediu e a alçada do cartão', () => {
+  const ctx = { ator: { tipo: 'pessoa', perfil: { usuario_id: 'x', nome: 'X', papel: 'administrador', vinculos: [], excecoes: [], carteira: [], carteira_ligada: false, modulos: ['painel'] } }, origem: 'ui' } as never
+  const c = (mais = {}) => ({ ferramenta: 'cobranca.criar', pode_aprovar: ['x'], pedido_por_tipo: 'usuario', pedido_por_id: 'x', argumentos_hash: 'h', argumentos: { alcada: { papel_minimo: 'gestor', fora: [], quem_pede_decide: true } }, ...mais })
+  it('só decide o próprio pedido quando a alçada do servidor diz quem_pede_decide, e ainda assim só na lista e fora de "fora"', () => {
+    expect(motivoParaNaoDecidir(ctx, c())).toBeNull()
+    for (const x of [{ argumentos: { alcada: { papel_minimo: 'gestor', fora: [] } } }, { argumentos: { alcada: { papel_minimo: 'gestor', fora: [], quem_pede_decide: 'sim' } } }, { argumentos: { alcada: { papel_minimo: 'gestor', fora: ['x'], quem_pede_decide: true } } }, { argumentos: {} }, { argumentos: { alcada: {} } }, { pode_aprovar: ['administrador'] }, { pode_aprovar: [] }, { argumentos_hash: null }]) expect(motivoParaNaoDecidir(ctx, c(x)), JSON.stringify(x)).toMatch(/Quem pediu não decide/)
   })
 })
 

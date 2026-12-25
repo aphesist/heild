@@ -41,9 +41,11 @@ import { config } from '../config.ts'
 import { BancoServidor, PrecisaCarregar } from './banco-servidor.ts'
 import { gravarEventos } from './cadeia.ts'
 import { assinarCartao } from './assinatura.ts'
+import { cancelarCartoesDoSistema } from './cancelar-cartao.ts'
 import { decideCartao, protegerCartao } from './cartao.ts'
 import { conferirCliente } from './cliente.ts'
 import { colunasDe, prepararLinha } from './colunas.ts'
+import { agora } from './relogio.ts'
 import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
@@ -91,6 +93,8 @@ export interface Resultado {
 }
 
 const MAX_TENTATIVAS = 60
+/** Teto de linhas de uma leitura filtrada dentro de uma operação (E7-B). */
+const TETO_FILTRO = 2_000
 const SO_INSERCAO = new Set(['evento', 'registro_entrega'])
 
 export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
@@ -163,6 +167,7 @@ export async function executar(sql: Sql, p: Pedido): Promise<Resultado> {
 /** Roda a operação no banco do pedido; carrega o que ela pedir e roda de novo (sem efeito até o fim). */
 export async function rodar(tx: Tx, bs: BancoServidor, p: Pedido): Promise<unknown> {
   await prepararOperacao(tx, bs, p)
+  bs.decisao = p.aprovacaoId && p.aprovadas?.length ? { cartao_id: p.aprovacaoId, ferramentas: new Set(p.aprovadas) } : null
   for (let i = 0; i < MAX_TENTATIVAS; i++) {
     bs.recomecar()
     try {
@@ -231,13 +236,35 @@ function executarSincrono(bs: BancoServidor, p: Pedido): unknown {
 async function carregar(tx: Tx, bs: BancoServidor, e: PrecisaCarregar) {
   const colunas = await colunasDe(tx)
   if (!colunas.has(e.tabela)) throw new ErroApi('TABELA_SEM_REGRA', { campo: e.tabela, mensagem: `A tabela ${e.tabela} não existe no banco.` })
-  if (e.id !== undefined) {
+  if (e.espiadas) {
+    const linhas = new Map((await tx`select * from ${tx(e.tabela)} where id = any(${[...e.espiadas]})`).map((l) => [l.id as string, paraJson(l) as unknown as Registro]))
+    for (const id of e.espiadas) bs.carregarEspiada(e.tabela, id, linhas.get(id))
+  } else if (e.id !== undefined) {
     // A linha que a operação vai mexer fica travada até o fim da transação. Tabela só de
     // inserção (sem política de update) não aceita FOR UPDATE sob RLS: lá a leitura é simples.
     const [linha] = SO_INSERCAO.has(e.tabela)
       ? await tx`select * from ${tx(e.tabela)} where id = ${e.id}`
       : await tx`select * from ${tx(e.tabela)} where id = ${e.id} for update`
     bs.carregarLinha(e.tabela, e.id, linha ? (paraJson(linha) as unknown as Registro) : undefined)
+  } else if (e.contagem) {
+    const { igual, em, entre, nulas = [] } = e.contagem
+    for (const c of [...Object.keys(igual), em.coluna, ...(entre ? [entre.coluna] : []), ...nulas]) if (!colunas.get(e.tabela)!.has(c)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Contagem em coluna inexistente: ${c}` })
+    let onde = tx`${tx(em.coluna)} = any(${em.valores})`
+    if (entre) onde = tx`${onde} and ${tx(entre.coluna)} >= ${entre.de} and ${tx(entre.coluna)} < ${entre.ate}`
+    for (const [c, v] of Object.entries(igual)) onde = tx`${onde} and ${tx(c)} = ${v}`
+    for (const c of nulas) onde = tx`${onde} and ${tx(c)} is null`
+    if (e.limite !== undefined) {
+      // Filtra antes de ordenar: com `order by id limit`, um valor raro faz o banco varrer o escritório pela chave.
+      bs.carregarAchados(e.tabela, e.contagem, e.limite, (await tx`with a as materialized (select id from ${tx(e.tabela)} where ${onde}) select id from a order by id limit ${e.limite}`).map((l) => String(l.id)))
+      return
+    }
+    const [n] = await tx`select count(*)::int as n from ${tx(e.tabela)} where ${onde}`
+    bs.carregarContagem(e.tabela, e.contagem, n!.n)
+  } else if (e.filtro) {
+    if (!colunas.get(e.tabela)!.has(e.filtro.coluna)) throw new ErroApi('ERRO_INTERNO', { mensagem: `Filtro em coluna inexistente: ${e.filtro.coluna}` })
+    const linhas = await tx`select * from ${tx(e.tabela)} where ${tx(e.filtro.coluna)} = ${e.filtro.valor} order by id limit ${TETO_FILTRO + 1} for update`
+    if (linhas.length > TETO_FILTRO) throw new ErroApi('REGRA_DE_NEGOCIO', { mensagem: `Há mais de ${TETO_FILTRO} registros de ${e.tabela} para esta operação: resolva em partes.` })
+    bs.carregarFiltro(e.tabela, e.filtro, linhas.map((l) => paraJson(l) as unknown as Registro))
   } else {
     const linhas = await tx`select * from ${tx(e.tabela)} order by ordem nulls last, criado_em, id`
     bs.carregarTabela(e.tabela, linhas.map((l) => paraJson(l) as unknown as Registro))
@@ -494,6 +521,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     }
   }
   if (comCartao) await tx`select set_config('heild.cartao', '', true)`
+  for (const c of bs.cancelamentos) for (const l of await cancelarCartoesDoSistema(tx, esc, c.cartao_ids, c.motivo)) anotar('cartao_aprovacao', l)
   await aoChegarDoCliente(tx, bs, p, finais, r, eventos)
   if (finais.some((e) => e.tabela === 'usuario' && bs.antes('usuario', e.id))) await exigirAdministrador(tx, esc)
   // Jobs pedidos pelo efeito: na mesma transação (encaixe da B2; ver jobs.ts).
@@ -530,9 +558,11 @@ function versoesLidas(bs: BancoServidor, registro?: { tabela: string; id?: strin
   return r
 }
 
-/** O que quem aprova pode corrigir: o que a ferramenta tipada pedida declara no catálogo ou, sem ela, a do cartão. */
-export const editaveisDoPedido = (rotulo: string, entrada: unknown, ferramenta: string): string[] =>
-  catalogo.find((x) => x.nome === (entrada && ferramentaTipada(rotulo) ? rotulo : ferramenta))?.editaveis ?? []
+/** O que quem aprova pode corrigir: o que a ferramenta tipada pedida declara, nela ou no catálogo, ou, sem ela, a do cartão. */
+export const editaveisDoPedido = (rotulo: string, entrada: unknown, ferramenta: string): string[] => {
+  const t = entrada ? ferramentaTipada(rotulo) : undefined
+  return (t?.tipo === 'escrita' ? t.editaveis : undefined) ?? catalogo.find((x) => x.nome === (t ? rotulo : ferramenta))?.editaveis ?? []
+}
 
 /** Proposta que não veio de um integrante (MCP aberto): o que muda no cartão. */
 export interface CartaoDeFora {
@@ -545,7 +575,8 @@ export interface CartaoDeFora {
  * Quem decide o cartão. Integrante: o dono dele (que o `autorizar` já conferiu), salvo se a regra pede outra
  * pessoa quando o próprio dono faz a ação: aí vale a mesma alçada, com o dono fora. Pessoa, sistema,
  * integrante sem dono ou operação com alçada: quem o `autorizar` deixa usar a ferramenta e tem a
- * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). Ninguém: recusa, em
+ * alçada pedida (sem ela: Gestor do setor ou Administrador, nunca quem pediu). A operação que deixa quem
+ * pediu decidir diz isso na alçada (`quem_pede_decide`), e vale também para o dono. Ninguém: recusa, em
  * vez de um cartão que pessoa alguma poderia decidir.
  */
 async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_aprovar: string[]; alcada?: Alcada }> {
@@ -556,7 +587,7 @@ async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_a
     if (!d.permitido || !d.aprovacao) return { pode_aprovar: [dono.usuario_id] }
   }
   const quemPediu = ator.tipo === 'pessoa' ? ator.perfil : dono
-  const alcada: Alcada = e instanceof ErroAlcada ? { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
+  const alcada: Alcada = e instanceof ErroAlcada ? e.alcada.quem_pede_decide ? e.alcada : { ...e.alcada, fora: [...new Set([...e.alcada.fora, ...(dono ? [dono.usuario_id] : [])])] } : { papel_minimo: 'gestor', fora: quemPediu ? [quemPediu.usuario_id] : [] }
   const f = ferramentaDoCatalogo(e.ferramenta)
   const pode_aprovar = (await carregarPerfis(tx, { cliente_id: e.alvo.cliente_id })).filter((x) => podeAprovar(x, f, e.alvo, alcada)).map((x) => x.usuario_id)
   if (!pode_aprovar.length) {
@@ -568,6 +599,20 @@ async function quemDecide(tx: Tx, p: Pedido, e: ErroAprovacao): Promise<{ pode_a
     })
   }
   return { pode_aprovar, alcada }
+}
+
+/** O pedido que o sistema faz de uma operação (a régua): sem pessoa, integrante nem chave. Usado para pedir o cartão e para conferir o resumo dele. */
+export function pedidoDoSistema(escritorio_id: string, operacao: string, entrada: unknown, nome: string): Pedido {
+  const ctx: Contexto = { ator: { tipo: 'sistema', nome }, origem: 'job' }
+  return {
+    sessao: { claims: { sub: 'sistema', escritorio_id, tipo: 'equipe', sid: 'fila' }, perfil: null, ctx },
+    comando: { tipo: 'operacao', operacao, argumentos: [entrada], ids: [] },
+    chave: null,
+    validarApenas: false,
+    rotulo: operacao.replace(/^financeiro\./, ''),
+    confiavel: true,
+    entradaOriginal: entrada,
+  }
 }
 
 /**
@@ -582,7 +627,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
   const dono = deFora ? deFora.usuario_id : ator.tipo === 'integrante' ? (ator.dono?.usuario_id ?? null) : null
   const { pode_aprovar, alcada }: { pode_aprovar: string[]; alcada?: Alcada } = deFora ? { pode_aprovar: [deFora.usuario_id] } : await quemDecide(tx, p, e)
   const bs = new BancoServidor(esc)
-  const expira = new Date(Date.now() + 48 * 3600_000).toISOString()
+  // Pedido do sistema (a régua) atravessa o fim de semana; o de quem está trabalhando vale 48 horas.
+  const expira = new Date(agora().getTime() + (ator.tipo === 'sistema' ? 120 : 48) * 3600_000).toISOString()
   const resumo = deFora ? deFora.resumo_humano : e instanceof ErroAlcada ? e.resumo : e.acao ? `${nomeDoAtor(ator)} quer ${e.acao}` : `${nomeDoAtor(ator)} quer usar ${e.ferramenta}: ${p.rotulo}`
   let cartao: Registro | undefined
   for (let i = 0; i < MAX_TENTATIVAS && !cartao; i++) {
@@ -602,6 +648,8 @@ export async function pedirAprovacao(tx: Tx, p: Pedido, e: ErroAprovacao, lido?:
               versoes: lido ? versoesLidas(lido, e.registro) : {},
               ...(alcada ? { alcada } : {}),
               ...(e instanceof ErroAlcada ? { executa_como: 'decisor' } : {}),
+              // E7-B: o que a operação quer achar igual na hora de aprovar (ex.: o dia em que os encargos foram calculados).
+              ...('congelado' in e ? { congelado: e.congelado } : {}),
             },
             resumo_humano: resumo, pedido_por_tipo: ator.tipo === 'pessoa' ? 'usuario' : ator.tipo === 'sistema' ? 'sistema' : 'integrante', pedido_por_id: ator.tipo === 'integrante' ? ator.id : ator.tipo === 'pessoa' ? ator.perfil.usuario_id : null, extras: { ...deFora?.extras, edicao: { editaveis: editaveisDoPedido(p.rotulo, p.confiavel ? p.entradaOriginal : null, e.ferramenta) } }, usuario_dono_id: dono, pode_aprovar, status: 'pendente', expira_em: expira },
           { ctx: p.sessao.ctx, semAutorizar: true, texto: deFora ? resumo : `${nomeDoAtor(ator)} pediu aprovação para ${e.ferramenta}` },
@@ -698,7 +746,7 @@ export function traduzir(e: unknown): ErroApi {
   // O tempo acabou, ou o banco interrompeu a consulta pelo teto dela: a transação voltou inteira.
   if (passouDoTeto(e)) return new ErroApi('SERVICO_INDISPONIVEL', { mensagem: (e instanceof ErroDePrazo ? e : new ErroDePrazo()).message })
   if (e instanceof ErroPermissao) return new ErroApi(codigoDaNegacao(e.message), { mensagem: e.message, ferramenta: e.ferramenta })
-  if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message })
+  if (e instanceof ErroRegra) return new ErroApi(codigoDaRegra(e.message, e.codigo), { mensagem: e.message, detalhes: (e as { detalhes?: Record<string, unknown> }).detalhes })
   const pg = e as { code?: string; message?: string; constraint_name?: string; column_name?: string; table_name?: string }
   if (pg && typeof pg.code === 'string') {
     const onde = pg.table_name ? `${pg.table_name}${pg.column_name ? `.${pg.column_name}` : pg.constraint_name ? `.${pg.constraint_name}` : ''}` : (pg.constraint_name ?? null)

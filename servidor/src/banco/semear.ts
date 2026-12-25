@@ -28,10 +28,18 @@ begin
   end loop;
 end $$`
 
+/** A semente do app não diz quanto já se pagou: a cobrança e a parcela pagas, pelo valor delas; a em acordo, pelo que entrou. É a conta da migração do Financeiro. */
+function comValorPago(dados: Fotografia): Fotografia {
+  const lista = (t: string) => ((dados as Record<string, Registro[] | undefined>)[t] ?? []) as (Registro & Record<string, any>)[]
+  const entrou = (campo: 'cobranca_id' | 'parcela_id', id: string) => lista('recebimento').filter((r) => r[campo] === id && r.situacao === 'confirmado' && !r.arquivado_em).reduce((t, r) => t + Math.round(Number(r.valor) * 100), 0) / 100
+  const com = (campo: 'cobranca_id' | 'parcela_id') => (x: Registro & Record<string, any>) => (x.valor_pago === undefined ? { ...x, valor_pago: x.situacao === 'paga' ? x.valor : Math.min(x.valor, entrou(campo, x.id)) } : x)
+  return { ...dados, cobranca: lista('cobranca').map(com('cobranca_id')), parcela: lista('parcela').map(com('parcela_id')) } as Fotografia
+}
+
 export async function semearEscritorio(tx: Tx, escritorioId: string, foto?: Fotografia): Promise<{ linhas: number; eventos: number }> {
   const exemplo = escritoriosDeExemplo.find((e) => e.id === escritorioId)
   if (!foto && !exemplo) throw new Error(`Não há semente para o escritório ${escritorioId}.`)
-  const dados = foto ?? exemplo!.semente()
+  const dados = comValorPago(foto ?? exemplo!.semente())
   // A ordem de quem escreve (pessoa, linhas, cadeia, marca no commit): o relógio do Timesheet de
   // quem está no escritório, ou vai estar, espera a semente terminar. Integrante conta como pessoa.
   const jaHa = await tx`select id from usuario union all select 'integrante:' || id from integrante`

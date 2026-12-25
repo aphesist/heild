@@ -203,7 +203,8 @@ export function argumentosDoServidor(linha: CartaoAprovacao, nomes: { cliente: (
   const pedido = pedidoDoCartao(c)
   const dados = pedido?.dados ?? {}
   const alvo = objeto(a.alvo)
-  const clienteId = [dados.cliente_id, a.cliente_id, alvo?.cliente_id].find((x): x is string => typeof x === 'string')
+  // O do alvo, que o servidor leu do registro e confere ao decidir, vem antes de qualquer outro escrito no cartão.
+  const clienteId = [alvo?.cliente_id, dados.cliente_id, a.cliente_id].find((x): x is string => typeof x === 'string')
   const cliente = clienteId ? nomes.cliente(clienteId) : undefined
   if (cliente) saida.push({ rotulo: 'Cliente', valor: cliente })
   const documento = typeof dados.documento_id === 'string' ? nomes.documento?.(dados.documento_id) : undefined

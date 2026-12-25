@@ -305,7 +305,7 @@ export const CAMPOS_DO_CLIENTE: Partial<Record<NomeTabela, string[]>> = {
   contrato_honorarios: ['numero', 'versao', 'vigente_de', 'vigente_ate', 'situacao', 'dia_vencimento', 'meio_pagamento', 'indice', 'data_base', 'politica_13o', 'retencoes'],
   servico_avulso: ['atividade_id', 'descricao', 'valor', 'origem', 'tarefa_id', 'situacao', 'aceite_ref', 'cobranca_id'],
   despesa_adiantada: ['tipo', 'descricao', 'valor', 'pago_em', 'comprovante', 'situacao', 'cobranca_id'],
-  cobranca: ['numero', 'competencia', 'origem', 'linhas', 'valor', 'vencimento', 'meio', 'situacao', 'paga_em', 'substitui_id'],
+  cobranca: ['numero', 'competencia', 'origem', 'linhas', 'valor', 'vencimento', 'meio', 'situacao', 'paga_em', 'substitui_id', 'contestacao'],
   nota_servico_escritorio: ['cobranca_id', 'numero', 'competencia', 'servico', 'codigo', 'iss', 'valor', 'retencoes', 'situacao', 'substitui_id'],
   bpo_perfil: ['situacao', 'escopo', 'modo_pagamento', 'teto_m2', 'responsavel_nome', 'analista_nome', 'caixa_minimo', 'paralelo_ate', 'termo_aceito_em', 'onboarding', 'janela', 'escalonamento', 'sla', 'volume', 'honorario', 'fluxo', 'encerramento'],
   bpo_conexao_erp: ['provedor', 'modo', 'escopo', 'situacao', 'ultima_sincronizacao'],

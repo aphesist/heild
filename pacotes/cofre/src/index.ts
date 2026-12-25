@@ -1,7 +1,7 @@
 export * from './contrato.ts'
 export { Cofre, type Deposito, type OpcoesCofre } from './cofre.ts'
 export { cartaoAutoriza } from './cartao.ts'
-export { errosDaPolitica } from './politica.ts'
+export { acharPedido, errosDaPolitica } from './politica.ts'
 export { CHAVE_NFE, EVENTOS_NFE, NS_NFE } from './evento-nfe.ts'
 export { avisar, avisarNaCarencia, avisarRevogacoesEmSerie, carteiraDe, Credenciais, emDia, exigirPessoa, NOME_DO_TIPO, publica, REGUA_VENCIMENTO } from './credenciais.ts'
 export { AdministracaoAws, KmsAws, KmsLocal, type AdministracaoDeChaves, type ContextoCifra, type Kms } from './kms.ts'

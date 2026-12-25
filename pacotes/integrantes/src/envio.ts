@@ -29,6 +29,7 @@ export const CATEGORIAS_DE_ENVIO = {
   prazo_chegando: { nome: 'Prazo chegando', usada_por: [] as string[] },
   tarefa_concluida: { nome: 'Serviço concluído (tarefa visível ao cliente)', usada_por: [] as string[] },
   admissao_feita: { nome: 'Admissão feita', usada_por: [] as string[] },
+  cobranca_honorarios: { nome: 'Cobrança de honorários (régua do Financeiro)', usada_por: [] as string[] },
   // As respostas que a tela separa (CRM com número único); todas dependem de dado do cliente. A pergunta
   // frequente (`resposta_factual`) é só o texto fixo do escritório, igual para todos (`pedeDadoDoCliente`).
   resposta_guia: { nome: 'Guia ou documento já emitido', usada_por: [] as string[] },
@@ -57,6 +58,8 @@ export const VARIAVEIS_DO_SISTEMA: Record<CategoriaEnvio, { registro: 'documento
   resposta_prazo: DA_TAREFA,
   resposta_andamento: DA_TAREFA,
   resposta_factual: { registro: null, variaveis: [] },
+  // Quem a manda é a régua do Financeiro, com o boleto e o Pix da hora: nenhum integrante a manda sozinho por modelo.
+  cobranca_honorarios: { registro: null, variaveis: [] },
 }
 export const variaveisLivres = (categoria: CategoriaEnvio, variaveis: readonly string[]) => variaveis.filter((v) => !VARIAVEIS_DO_SISTEMA[categoria].variaveis.includes(v))
 /**
