@@ -37,8 +37,14 @@ export const Comando = z.discriminatedUnion('tipo', [ComandoOperacao, ComandoLin
 export type Comando = z.input<typeof Comando>
 export type ComandoValidado = z.output<typeof Comando>
 
+/**
+ * As versões que quem pede viu, por tabela e id. Se uma linha que o pedido muda já não é a que ele viu, o servidor recusa
+ * (`VERSAO_DESATUALIZADA`). A tela manda no efeito de uma decisão de cartão, que pode chegar depois dela.
+ */
+export const VersoesVistas = z.record(z.string().regex(/^[a-z_]+$/), z.record(IdEsquema, z.number().int().min(0)))
+
 /** Corpo de `POST /v1/operacoes`. */
-export const PedidoOperacao = z.object({ comando: Comando, validar_apenas: z.boolean().optional() }).strict()
+export const PedidoOperacao = z.object({ comando: Comando, validar_apenas: z.boolean().optional(), vistas: VersoesVistas.optional() }).strict()
 
 /** Linhas afetadas, por tabela, como ficaram gravadas (a tela reconcilia a escrita otimista com elas). */
 export const LinhasAfetadas = z.record(z.string(), z.array(z.record(z.string(), z.unknown())))

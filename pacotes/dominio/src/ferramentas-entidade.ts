@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ENTIDADES_F1, type Entidade } from '@/nucleo/permissoes/ferramentas-entidade'
-import { IdEsquema as Id, IdGerado } from './contrato'
+import { IdEsquema as Id, IdGerado, VersoesVistas } from './contrato'
 import { CompetenciaEsquema, DataEsquema, PrioridadeEsquema, RegimeEsquema, registrarFerramentaTipada, SetorEsquema, type FerramentaEscrita } from './ferramentas'
 
 /**
@@ -156,7 +156,7 @@ export const ferramentasEspecificasF1 = (): FerramentaEscrita[] => [
 ]
 
 /** O envelope que a tela manda junto da entrada (fora do esquema da ferramenta, como `validar_apenas`). */
-export const EnvelopeTela = z.object({ ids: z.array(IdGerado).max(500).default([]), texto: TextoTela }).strict()
+export const EnvelopeTela = z.object({ ids: z.array(IdGerado).max(500).default([]), texto: TextoTela, vistas: VersoesVistas.optional() }).strict()
 export type EnvelopeTela = z.output<typeof EnvelopeTela>
 
 // Entram no catálogo tipado na carga do pacote: /v1/ferramentas, o OpenAPI, o retrato e o tradutor veem igual.

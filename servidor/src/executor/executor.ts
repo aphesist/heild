@@ -49,6 +49,7 @@ import { ErroApi } from './erro.ts'
 import { despacharEventos, enfileirarNaTransacao } from './jobs.ts'
 import { aplicarLinhas } from './linhas.ts'
 import { escopoDaSessao } from './sincronizar.ts'
+import { conferirVista, type Vistas } from './vistas.ts'
 import { invalidarEscritorio, TABELAS_DO_PERFIL } from '../auth/cache-perfil.ts'
 import { limparArgumentos, operacoes } from './operacoes.ts'
 import { guardarTimesheet, prepararLinhasDoTimesheet, sanearEventos } from '../timesheet.ts'
@@ -83,6 +84,8 @@ export interface Pedido {
   aprovacaoId?: string
   /** Frase do evento que a tela mandou (ferramenta tipada): o cartão guarda para rodar igual depois. */
   texto?: string
+  /** O que quem pede viu das linhas que vai mudar. Fora do hash da chave: a repetição pode ter visto mais. */
+  vistas?: Vistas
 }
 
 export interface Resultado {
@@ -469,6 +472,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     if (!cols) throw new ErroApi('TABELA_SEM_REGRA', { campo: tabela })
     if (!linha) {
       if (!antes) continue
+      await conferirVista(tx, p.sessao, p.vistas, tabela, id, (antes as unknown as { versao_linha: number }).versao_linha)
       const apagadas = await tx`delete from ${tx(tabela)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning id`
       if (!apagadas.length) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
       const [saida] = await tx`insert into remocao (escritorio_id, tabela, id, cliente_id) values (${esc}, ${tabela}, ${id}, ${(antes as { cliente_id?: string | null }).cliente_id ?? null}) returning versao_linha`
@@ -483,6 +487,7 @@ export async function aplicar(tx: Tx, bs: BancoServidor, p: Pedido, cartaoIntern
     } else {
       const mudou = pronta.colunas.filter((c) => c !== 'id' && c !== 'escritorio_id' && c !== 'criado_em' && canonizar((antes as unknown as Record<string, unknown>)[c] ?? null) !== canonizar((linha as unknown as Record<string, unknown>)[c] ?? null))
       if (!mudou.length) continue
+      await conferirVista(tx, p.sessao, p.vistas, tabela, id, (antes as unknown as { versao_linha: number }).versao_linha)
       const [nova] = await tx`update ${tx(tabela)} set ${tx(pronta.valores, mudou)} where escritorio_id = ${esc} and id = ${id} and versao_linha = ${(antes as unknown as { versao_linha: number }).versao_linha} returning *`
       if (!nova) throw new ErroApi('VERSAO_DESATUALIZADA', { campo: `${tabela}.${id}`, detalhes: { tabela, id } })
       anotar(tabela, paraJson(nova))
