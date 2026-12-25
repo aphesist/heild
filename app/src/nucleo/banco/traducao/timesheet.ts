@@ -141,24 +141,24 @@ function vinculo(patch: Dados): Traducao[] | null {
 }
 
 export const timesheet: TraducaoDoModulo = {
-  'sessoes.confirmar': op(['ss-1'], (a, obter) => {
+  'sessoes.confirmar': op(['ss-1', { periodo: LIDO }], (a, obter) => {
     exigirDoServidor(obter, a[0])
-    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), sobreposicao: 'manter' })
+    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), ...escolher(objeto(a[1]), 'periodo'), sobreposicao: 'manter' })
   }),
-  'sessoes.corrigir': op(['ss-1', [TEMPO]], (a, obter) => {
+  'sessoes.corrigir': op(['ss-1', [TEMPO], { periodo: LIDO }], (a, obter) => {
     exigirDoServidor(obter, a[0])
     const partes = (Array.isArray(a[1]) ? a[1] : []).map(objeto)
-    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), partes: partes.map(parte), sobreposicao: 'manter' })
+    return chamada('timesheet.confirmar', { sessao_id: String(a[0]), ...escolher(objeto(a[2]), 'periodo'), partes: partes.map(parte), sobreposicao: 'manter' })
   }),
-  'sessoes.descartar': op(['ss-1', { motivo: 'não era trabalho' }], (a, obter) => {
+  'sessoes.descartar': op(['ss-1', { motivo: 'não era trabalho', periodo: LIDO }], (a, obter) => {
     exigirDoServidor(obter, a[0])
-    return chamada('timesheet.descartar', { sessao_id: String(a[0]), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) })
+    return chamada('timesheet.descartar', { sessao_id: String(a[0]), ...escolher(objeto(a[1]), 'periodo'), ...semNulos({ motivo: texto(objeto(a[1]).motivo) }) })
   }),
-  'sessoes.contestar': op(['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: DE, fim: ATE } }], (a, obter) => {
+  'sessoes.contestar': op(['ss-1', { motivo: 'tempo', correcao: '09:00–09:30', correcao_dados: { inicio: DE, fim: ATE } }, { periodo: LIDO }], (a, obter) => {
     exigirDoServidor(obter, a[0])
     const c = objeto(a[1])
     const dados = objeto(c.correcao_dados)
-    return chamada('timesheet.contestar', { sessao_id: String(a[0]), ...escolher(c, 'motivo', 'correcao'), ...(Object.keys(dados).length ? { correcao_dados: dados } : {}), ...semNulos({ nota: texto(c.nota) }) })
+    return chamada('timesheet.contestar', { sessao_id: String(a[0]), ...escolher(objeto(a[2]), 'periodo'), ...escolher(c, 'motivo', 'correcao'), ...(Object.keys(dados).length ? { correcao_dados: dados } : {}), ...semNulos({ nota: texto(c.nota) }) })
   }),
   'sessoes.decidirContestacao': op(['ss-1', false, 'o horário bate com os eventos'], (a) => chamada('timesheet.decidir_contestacao', { sessao_id: String(a[0]), aceita: !!a[1], ...(a[1] ? {} : semNulos({ motivo_recusa: texto(a[2]) })) })),
   'sessoes.revisarAnomalia': op(['ss-1', 'mantida'], (a, obter) => {

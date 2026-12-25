@@ -14,6 +14,7 @@ import { Caixa } from './comum'
 import { useTimesheet, type Ts } from './dados'
 import { Pergunta } from './graficos'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
+import { periodoDe } from '@/nucleo/repositorios/s06-timesheet'
 
 /** Evento para abrir o lançamento de qualquer tela, com o contexto da origem: `{ cliente_id?, tarefa_id?, dia? }`. */
 export const EVENTO_LANCAR = 'heild:ts-lancar'
@@ -122,7 +123,7 @@ export function LancarTempo({ inicial = {}, editar, onFechar }: { inicial?: Cont
             className="rounded-full"
             onClick={async () => {
               const ok = await confirmar({ titulo: 'Descartar este lançamento?', descricao: 'Sai da contagem e fica no histórico como descartado. Nada se apaga.', acao: 'Descartar', perigo: true })
-              if (ok) executar(() => repos.sessoes.descartar(editar.id, { ferramenta: 'timesheet.lancar', motivo: 'lançamento manual descartado' }), { sucesso: 'Lançamento descartado' }) && onFechar()
+              if (ok) executar(() => repos.sessoes.descartar(editar.id, { ferramenta: 'timesheet.lancar', motivo: 'lançamento manual descartado', periodo: periodoDe(editar) }), { sucesso: 'Lançamento descartado' }) && onFechar()
             }}
           >
             <TrashIcon /> Descartar

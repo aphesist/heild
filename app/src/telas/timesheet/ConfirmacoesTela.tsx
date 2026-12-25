@@ -47,9 +47,13 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const marcados = pendentes.filter((i) => i.situacao === 'marcado' && (i.sugestao?.cliente_id || i.sugestao?.atividade_id))
   // Com o servidor, quem diz quantos entraram é ele, e pode pular algum: aqui só se sabe quantos foram.
   const confirmarMarcados = () => {
-    const n = marcados.length
-    const sucesso = banco.adaptador.nome === 'api' ? `Enviando ${n} ${n === 1 ? 'item' : 'itens'} para confirmar` : `${n} ${n === 1 ? 'confirmado' : 'confirmados'}`
-    executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id), { periodos: Object.fromEntries(marcados.map((m) => [m.id, periodoDe(m)])) }), { sucesso })
+    const feitos = executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id), { periodos: Object.fromEntries(marcados.map((m) => [m.id, periodoDe(m)])) }))
+    if (!feitos) return
+    // O que a própria tela já recusou fica de fora e continua na lista.
+    const foram = feitos.length
+    const fora = marcados.length - foram
+    const resto = fora ? ` · ${fora} ${fora === 1 ? 'ficou' : 'ficaram'} de fora: responda um a um` : ''
+    loja.toast(banco.adaptador.nome === 'api' ? `Enviando ${foram} ${foram === 1 ? 'item' : 'itens'} para confirmar${resto}` : `${foram} ${foram === 1 ? 'confirmado' : 'confirmados'}${resto}`)
   }
   const gestor = papel !== 'colaborador'
   const setores = papel === 'admin' ? null : (ts.permissoes.gere as string[])

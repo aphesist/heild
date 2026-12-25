@@ -57,6 +57,12 @@ export async function periodoDoItem(id: string) {
   const [i] = await banco()`select inicio, fim from item_confirmacao where id = ${id}`
   return i ? { inicio: new Date(i.inicio as string).toISOString(), fim: i.fim ? new Date(i.fim as string).toISOString() : null } : { inicio: new Date(0).toISOString(), fim: null }
 }
+export async function periodoDaSessao(id: string) {
+  const [s] = await banco()`select inicio, fim from sessao_trabalho where id = ${id}`
+  return s ? { inicio: new Date(s.inicio as string).toISOString(), fim: new Date(s.fim as string).toISOString() } : { inicio: new Date(0).toISOString(), fim: new Date(0).toISOString() }
+}
+/** A entrada de quem responde pela própria sessão, com o horário que acabou de ler nela. */
+export const daSessao = async (sessao_id: string) => ({ sessao_id, periodo: await periodoDaSessao(sessao_id) })
 /** A entrada de quem responde um item, ou um lote, com o que acabou de ler. */
 export const doItem = async (item_id: string) => ({ item_id, periodo: await periodoDoItem(item_id) })
 export const doLote = async (item_ids: string[]) => ({ item_ids, periodos: Object.fromEntries(await Promise.all(item_ids.map(async (id) => [id, await periodoDoItem(id)] as const))) })

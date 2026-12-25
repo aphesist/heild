@@ -41,9 +41,9 @@ const Parte = z
   .strict()
 
 /** O período do item como foi lido: a resposta vale para ele, e é recusada se ele mudou. */
-const PeriodoDoItem = z.object({ inicio: Instante, fim: Instante.nullable() }).strict()
+const PeriodoLidoNaTela = z.object({ inicio: Instante, fim: Instante.nullable() }).strict()
 
-const Alvo = { item_id: Id.optional(), sessao_id: Id.optional(), periodo: PeriodoDoItem.optional() }
+const Alvo = { item_id: Id.optional(), sessao_id: Id.optional(), periodo: PeriodoLidoNaTela.optional() }
 
 const Lancamento = {
   cliente_id: Id.nullable().optional(),
@@ -60,8 +60,8 @@ const RECUSA_DE_DOMINIO = 'Só o endereço do portal (sem protocolo nem caminho)
 const Hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora no formato HH:MM.')
 
 export const ferramentasDeEscrita: FerramentaEscrita[] = [
-  escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Com item_id, mande `periodo` (início e fim como você os leu no item): se o período mudou, a resposta é recusada. Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
-  escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50). Em `periodos`, por item, o início e o fim lidos: o que mudou fica de fora. `sobreposicao` vale para todos, como no confirmar.', z.object({ item_ids: z.array(Id).min(1).max(50), periodos: z.record(Id, PeriodoDoItem), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
+  escrita('timesheet.confirmar', 'confirmar', 'Confirma o próprio tempo: um item da lista de confirmações (item_id) ou uma sessão estimada (sessao_id). Mande `periodo` (início e fim como você os leu no item ou na sessão): se mudou, a resposta é recusada. Com `partes`, corrige ou divide. Se cruzar tempo já registrado, diga `sobreposicao` (sobre confirmado, só substituir).', z.object({ ...Alvo, escolha: z.enum(['sugestao', 'alternativa']).optional(), partes: z.array(Parte).min(1).max(6).optional(), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
+  escrita('timesheet.confirmar_lote', 'confirmar_lote', 'Confirma em lote os próprios itens marcados (até 50). Em `periodos`, por item, o início e o fim lidos: o que mudou fica de fora. `sobreposicao` vale para todos, como no confirmar.', z.object({ item_ids: z.array(Id).min(1).max(50), periodos: z.record(Id, PeriodoLidoNaTela), sobreposicao: z.enum(['manter', 'substituir']).optional() }).strict()),
   escrita(
     'timesheet.nao_era_esta',
     'nao_era_esta',
@@ -77,14 +77,15 @@ export const ferramentasDeEscrita: FerramentaEscrita[] = [
       .strict(),
   ),
   escrita('timesheet.marcar', 'marcar', 'Marca (ou desmarca) um item próprio para confirmar em lote.', z.object({ item_id: Id, marcado: z.boolean() }).strict()),
-  escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar. Com item_id, mande `periodo` (início e fim como você os leu no item).', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
+  escrita('timesheet.descartar', 'descartar', 'Marca como "não era trabalho" um item de confirmação ou uma sessão própria: sai da contagem, sem apagar. Mande `periodo` (início e fim como você os leu no item ou na sessão).', z.object({ ...Alvo, motivo: Texto(300).optional() }).strict()),
   escrita(
     'timesheet.contestar',
     'contestar',
-    'Contesta uma sessão própria; quem decide é o Gestor.',
+    'Contesta uma sessão própria; quem decide é o Gestor. Mande `periodo` (início e fim como você os leu na sessão).',
     z
       .object({
         sessao_id: Id,
+        periodo: PeriodoLidoNaTela.optional(),
         motivo: z.enum(['cliente', 'atividade', 'tempo', 'nao_era_trabalho']),
         correcao: Texto(500),
         correcao_dados: z.object({ cliente_id: Id.nullable().optional(), atividade_id: Atividade.nullable().optional(), rotulo: Texto(200).optional(), inicio: Instante.optional(), fim: Instante.optional() }).strict().optional(),

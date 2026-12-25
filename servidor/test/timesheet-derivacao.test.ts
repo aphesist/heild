@@ -4,7 +4,7 @@ import { api, banco, entrar, ferramenta } from './ajuda.ts'
 import { sqlAdmin } from '../src/banco/pg.ts'
 import { passoDoTimesheet } from '../src/timesheet.ts'
 import { noEscritorio, sqlApi } from '../src/banco/pg.ts'
-import { derivar, eventoDePessoa, sessoesDe, sinais } from './timesheet-ajuda.ts'
+import { derivar, eventoDePessoa, sessoesDe, sinais, daSessao } from './timesheet-ajuda.ts'
 
 /**
  * Sessões de trabalho a partir dos eventos (ARQUITETURA 5.4; subplano 05), contra o Postgres
@@ -107,9 +107,9 @@ describe('derivação', () => {
 
   it('o que a pessoa decidiu não volta: confirmada e descartada ficam como estão', async () => {
     const [primeira, segunda] = await sessoesDe(ESC, 'u9', h('ter', '00:00'), h('qua', '00:00'))
-    const c = await ferramenta(app, bruna, 'timesheet.confirmar', { sessao_id: segunda.id })
+    const c = await ferramenta(app, bruna, 'timesheet.confirmar', { ...(await daSessao(segunda.id)) })
     expect(c.status, JSON.stringify(c.corpo)).toBe(200)
-    const d = await ferramenta(app, bruna, 'timesheet.descartar', { sessao_id: primeira.id })
+    const d = await ferramenta(app, bruna, 'timesheet.descartar', { ...(await daSessao(primeira.id)) })
     expect(d.status, JSON.stringify(d.corpo)).toBe(200)
     const r = await derivar(ESC, 'u9', DIA.ter, DIA.ter)
     expect(r).toMatchObject({ novas: 0, ajustadas: 0, substituidas: 0 })

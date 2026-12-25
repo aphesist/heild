@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
-import { derivar, sinais } from './timesheet-ajuda.ts'
+import { derivar, sinais, daSessao } from './timesheet-ajuda.ts'
 
 /**
  * Sequências sorteadas de lançar, editar (e mover), descartar, confirmar, contestar, decidir (com
@@ -274,13 +274,13 @@ async function passo(s: Sorteio, m: Modelo, vivas: Viva[], roteiro?: string): Pr
   }
   if (op === 'descartar' || op === 'descartar_cronometro') {
     const v = s.um(op === 'descartar' ? vivas : doCronometro)
-    const r = await chamar(rafael, 'timesheet.descartar', { sessao_id: v.id }, livre(v))
+    const r = await chamar(rafael, 'timesheet.descartar', { ...(await daSessao(v.id)) }, livre(v))
     if (r) aplicar(m, { antigos: v.quartos })
     return relato(op, r, { quartos: [v.quartos[0], v.quartos.at(-1)! + 1] })
   }
   if (op === 'confirmar') {
     const v = s.um(capturadas)
-    const r = await chamar(rafael, 'timesheet.confirmar', { sessao_id: v.id })
+    const r = await chamar(rafael, 'timesheet.confirmar', { ...(await daSessao(v.id)) })
     return relato(op, r, { quartos: [v.quartos[0], v.quartos.at(-1)! + 1] })
   }
   if (op === 'contestar') {
@@ -289,7 +289,7 @@ async function passo(s: Sorteio, m: Modelo, vivas: Viva[], roteiro?: string): Pr
     // O pedido de horário encolhe ou estica em um ou dois quartos.
     const de = Math.max(0, v.quartos[0] + s.um([-1, 0, 0, 1]))
     const ate = Math.min(QUARTOS, v.quartos.at(-1)! + 1 + s.um([-1, 0, 1, 2]))
-    const corpo = { sessao_id: v.id, motivo, correcao: 'não foi assim', ...(motivo === 'tempo' && ate > de ? { correcao_dados: { inicio: hora(de), fim: hora(ate) } } : {}) }
+    const corpo = { ...(await daSessao(v.id)), motivo, correcao: 'não foi assim', ...(motivo === 'tempo' && ate > de ? { correcao_dados: { inicio: hora(de), fim: hora(ate) } } : {}) }
     const r = await chamar(rafael, 'timesheet.contestar', corpo)
     return relato(op, r, { quartos: [v.quartos[0], v.quartos.at(-1)! + 1], motivo, pedido: corpo.correcao_dados ? [de, ate] : null })
   }

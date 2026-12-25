@@ -9,7 +9,7 @@ import { config } from '../src/config.ts'
 import { esquecerTokens } from '../src/auth/sessao.ts'
 import { resumirRetorno } from '../src/executor/executor.ts'
 import { api, banco } from './ajuda.ts'
-import { doLote, periodoDoItem } from './timesheet-ajuda.ts'
+import { doLote, periodoDoItem, periodoDaSessao } from './timesheet-ajuda.ts'
 
 /**
  * Cada chamada do tradutor enviada como a tela a manda: a captura e a fila do próprio adaptador
@@ -88,6 +88,9 @@ async function tela(usuario: string, operacao: string, ...args: unknown[]) {
   if (operacao === 'itensConfirmacao.confirmar') args.push({ periodo: await periodoDoItem(String(args[0])) })
   if (operacao === 'itensConfirmacao.descartar') args.push({ periodo: await periodoDoItem(String(args[0])) })
   if (operacao === 'itensConfirmacao.confirmarLote') args.push({ periodos: (await doLote(args[0] as string[])).periodos })
+  // E a resposta pela sessão, o horário que ela mostra.
+  if (['sessoes.confirmar', 'sessoes.corrigir', 'sessoes.contestar'].includes(operacao)) args.push({ periodo: await periodoDaSessao(String(args[0])) })
+  if (operacao === 'sessoes.descartar') args[1] = { ...(args[1] as object), periodo: await periodoDaSessao(String(args[0])) }
   const [nome, metodo] = operacao.split('.')
   feitas.add(operacao)
   repos[nome][metodo](...args)

@@ -126,7 +126,7 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
         alternativa={i?.alternativa_cliente_id}
         onFechar={onFechar}
         onSalvar={(partes) => {
-          if (s) return !!executar(() => repos.sessoes.corrigir(s.id, partes), { sucesso: partes.length > 1 ? 'Sessão dividida' : 'Sessão corrigida' })
+          if (s) return !!executar(() => repos.sessoes.corrigir(s.id, partes, { periodo: periodoDe(s) }), { sucesso: partes.length > 1 ? 'Sessão dividida' : 'Sessão corrigida' })
           if (i) return !!executar(() => repos.itensConfirmacao.confirmar(i.id, partes, { periodo: periodoDe(i) }), { sucesso: 'Confirmado' })
           return !!executar(
             () =>
@@ -157,13 +157,13 @@ export function DetalheLinha({ linha, onFechar }: { linha: LinhaDia; onFechar: (
       acaoDesabilitada={modo === 'contestar' && motivo === 'tempo' && ini >= fim}
       onAcao={() => {
         if (modo !== 'contestar' || !s) return onFechar()
-        if (executar(() => repos.sessoes.contestar(s.id, { motivo, correcao, correcao_dados: dados, nota: nota || undefined }), { sucesso: 'Contestação enviada ao Gestor' })) onFechar()
+        if (executar(() => repos.sessoes.contestar(s.id, { motivo, correcao, correcao_dados: dados, nota: nota || undefined }, { periodo: periodoDe(s) }), { sucesso: 'Contestação enviada ao Gestor' })) onFechar()
       }}
       secundaria={
         modo === 'ver' && s && minha && !s.substituida_por ? (
           <span className="flex flex-wrap gap-1.5">
             {s.confianca === 'estimada' && (
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id), { sucesso: 'Confirmado' }) && onFechar()}>
+              <Button type="button" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id, { periodo: periodoDe(s) }), { sucesso: 'Confirmado' }) && onFechar()}>
                 Confirmar
               </Button>
             )}

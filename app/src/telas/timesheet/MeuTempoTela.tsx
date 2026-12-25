@@ -191,7 +191,7 @@ export function MeuTempoTela({ papel, clienteNome, clienteId }: { papel: PapelTs
                         </button>
                         {s?.confianca === 'estimada' ? (
                           <span className="flex gap-1.5">
-                            <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id), { sucesso: 'Confirmado' })}>
+                            <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.sessoes.confirmar(s.id, { periodo: periodoDe(s) }), { sucesso: 'Confirmado' })}>
                               Confirmar
                             </Button>
                             <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setAberta(l)}>
