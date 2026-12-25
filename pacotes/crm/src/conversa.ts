@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { acharCnpjs, normalizarCnpj } from '@heild/dominio'
 import { ErroRegra, idDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { comQuemFala, prefixoDeQuemFala, semDisfarce, type QuemFala } from '@heild/integrantes'
 import { avisar, ehEmail, lerCanal, quemAvisar, type Canal } from './canal.ts'
 import { destinatarioDe } from './destino.ts'
+import { itemDaTela } from './item-da-tela.ts'
 import { ctxSistema, type DepsCrm } from './nucleo.ts'
 import { assuntoDe, chaveTelefone, conferirTexto, cortar } from './texto.ts'
 
@@ -16,9 +18,11 @@ export interface Conversa {
   responsavel_id: string | null
   status: 'nova' | 'em_atendimento' | 'aguardando_cliente' | 'aguardando_interno' | 'resolvida'
   tarefa_id: string | null
+  canal_resposta_atual: string
   etiquetas: string[]
   resumo: string | null
   conversa_anterior_id: string | null
+  transferida_de: string | null
   ultima_mensagem_em: Date
   canal_id: string | null
   identidade_id: string | null
@@ -42,9 +46,10 @@ export const clienteCerto = (c: Pick<Conversa, 'cliente_id' | 'cliente_inferido'
 /* ---------- Mensagem ---------- */
 
 export interface NovaMensagem {
+  id?: string
   conversa_id: string
   direcao: 'entrada' | 'saida' | 'nota_interna'
-  canal: 'whatsapp' | 'email' | 'sistema'
+  canal: 'whatsapp' | 'email' | 'chat_app' | 'sistema'
   autor_tipo: 'pessoa' | 'usuario' | 'integrante' | 'sistema'
   autor_id: string | null
   corpo: string
@@ -55,13 +60,16 @@ export interface NovaMensagem {
   em?: Date
   extras?: Record<string, unknown>
 }
+/** Na conversa do app a tela ordena por `ordem`: a nova é a última. Nas dos números e das caixas ninguém a tem, e vale a data. */
+export const ordemNoApp = (tx: Tx, conversa_id: string) => tx`(
+  select coalesce((select max(o.ordem) from mensagem o where o.escritorio_id = v.escritorio_id and o.conversa_id = v.id), 0) + 1 from conversa v where v.escritorio_id = escritorio_atual() and v.id = ${conversa_id} and v.canal_id is null)`
 export async function gravarMensagem(tx: Tx, escritorio_id: string, m: NovaMensagem): Promise<string> {
   // A marca leva o id desta mensagem: o gatilho da caixa de saída só aceita saída marcada pelo CRM.
   const [r] = await tx`
-    with marca as materialized (select set_config('heild.mensagem_do_crm', gen_random_uuid()::text, true) as id)
-    insert into mensagem (id, escritorio_id, criado_em, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, origem_externa, status_entrega, enviada_em, canal_id, id_externo, extras)
+    with marca as materialized (select set_config('heild.mensagem_do_crm', coalesce(${m.id ?? null}, gen_random_uuid()::text), true) as id)
+    insert into mensagem (id, escritorio_id, criado_em, conversa_id, direcao, canal, autor_tipo, autor_id, corpo, origem_externa, status_entrega, enviada_em, canal_id, id_externo, ordem, extras)
     select marca.id, ${escritorio_id}, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp()), ${m.conversa_id}, ${m.direcao}, ${m.canal}, ${m.autor_tipo}, ${m.autor_id}, ${m.corpo}, ${m.origem_externa ?? false},
-      ${m.status_entrega ?? null}, ${m.status_entrega ? (m.em ?? null) : null}, ${m.canal_id ?? null}, ${m.id_externo ?? null}, ${m.extras ? tx.json(m.extras as never) : null}::jsonb from marca
+      ${m.status_entrega ?? null}, ${m.status_entrega ? (m.em ?? null) : null}, ${m.canal_id ?? null}, ${m.id_externo ?? null}, ${ordemNoApp(tx, m.conversa_id)}, ${m.extras ? tx.json(m.extras as never) : null}::jsonb from marca
     returning id, autor_nome`
   // Mensagem que chega atrasada não puxa a conversa para trás na lista.
   if (m.direcao !== 'nota_interna') await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, least(coalesce(${m.em ?? null}::timestamptz, clock_timestamp()), clock_timestamp())) where id = ${m.conversa_id}`
@@ -76,6 +84,21 @@ export async function anotarNaTela(tx: Tx, conversa_id: string, quem: string | n
   const previa = cortar(`${nome ? `${nome.split(' ')[0]}: ` : ''}${semDisfarce(texto).replace(/\s+/g, ' ').trim()}`, 200)
   await tx`update conversa set ultima_mensagem_em = greatest(ultima_mensagem_em, now()), extras = coalesce(extras, '{}'::jsonb) || jsonb_build_object('tela', coalesce(extras->'tela', '{}'::jsonb) || ${tx.json({ previa, ...(naoLidas === undefined ? {} : { naoLidas }) })}::jsonb) where id = ${conversa_id}`
 }
+
+/** A equipe leu a conversa: o contador de não lidas volta a zero. Falso se já estava. */
+export async function marcarLida(tx: Tx, conversa_id: string, ate_mensagem_id: string | null = null): Promise<{ mudou: boolean; nao_lidas: number }> {
+  // Até a mensagem que a pessoa viu: a que chegou depois continua por ler. Sem ela (assumiu, respondeu), a conversa inteira.
+  const [r] = await tx`
+    select coalesce((extras->'tela'->>'naoLidas')::int, 0) as antes, least(coalesce((extras->'tela'->>'naoLidas')::int, 0), (
+      select count(*)::int from mensagem m join mensagem v on v.id = ${ate_mensagem_id} where m.conversa_id = c.id and m.direcao = 'entrada' and (m.criado_em, m.id) > (v.criado_em, v.id))) as nao_lidas
+    from conversa c where id = ${conversa_id}`
+  const { antes, nao_lidas } = r as { antes: number; nao_lidas: number }
+  if (antes !== nao_lidas) await tx`update conversa set extras = jsonb_set(extras, '{tela,naoLidas}', to_jsonb(${nao_lidas}::int)) where id = ${conversa_id}`
+  return { mudou: antes !== nao_lidas, nao_lidas }
+}
+
+/** A conversa é a do app do cliente: sem número nem caixa, quem a lê do outro lado é o login da empresa. Sem empresa, ninguém a leria. */
+export const peloApp = (c: Pick<Conversa, 'canal_id' | 'canal_resposta_atual' | 'cliente_id'>) => !c.canal_id && c.canal_resposta_atual === 'chat_app' && c.cliente_id !== null
 
 /** Toda saída diz se responde a quem escreveu ou se é iniciativa do escritório (opt-out, ritmo e teto valem). */
 export type ExtrasDeSaida = Record<string, unknown> & { natureza: 'resposta' | 'iniciada' }
@@ -102,7 +125,15 @@ export async function falar(tx: Tx, c: Conversa, canal: Canal | null, quem: Quem
   }
   // Para onde ela foi escrita. Na saída, o endereço tem de ser este: o cadastro pode mudar com a mensagem na fila.
   const destino = canal ? await destinatarioDe(tx, { canal, identidade_id: c.identidade_id }) : null
-  return gravarMensagem(tx, c.escritorio_id, { conversa_id: c.id, direcao: 'saida', canal: email ? 'email' : 'whatsapp', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: clienteCerto(c), ...(destino ? { destino: { canal: destino.canal, chave: destino.chave, chat_id: destino.chat_id } } : {}) } })
+  // No app não há canal: a mensagem é a própria entrega, e as telas a desenham pelo item.
+  const id = canal ? null : `${c.id}:${randomUUID()}`
+  const item = id
+    ? { item: itemDaTela({ id, conversa_id: c.id }, {
+        ...(quem.tipo === 'pessoa' ? { de: 'atendente', autor: quem.nome } : quem.tipo === 'integrante' ? { de: 'integrante', autor: quem.nome.replace(/\s*\(integrante\)\s*$/i, ''), setor: c.setor_id } : { de: 'auto' }),
+        texto, anexos: (extras.anexos as { nome: string }[] | undefined)?.map((a) => ({ nome: a.nome, tipo: a.nome.split('.').pop() ?? '' })),
+      }) }
+    : {}
+  return gravarMensagem(tx, c.escritorio_id, { ...(id ? { id } : {}), conversa_id: c.id, direcao: 'saida', canal: canal ? (email ? 'email' : 'whatsapp') : 'chat_app', autor_tipo: autor.tipo, autor_id: autor.id, corpo, canal_id: canal?.id ?? null, extras: { ...extras, quem_fala: nome, cliente_id: c.cliente_id, cliente_certo: clienteCerto(c), ...(destino ? { destino: { canal: destino.canal, chave: destino.chave, chat_id: destino.chat_id } } : {}), ...item } })
 }
 
 /** O assunto com que uma mensagem sai desta conversa; vazio fora do e-mail. Nas outras contas, `padrao` é o do modelo. */

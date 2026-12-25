@@ -1,7 +1,7 @@
 import type { Tx } from '@heild/processos'
 import { avisarDaConversa, avisarResponsavel, responsavelValido } from './atendimento.ts'
 import { quemAvisar } from './canal.ts'
-import { anotarNaTela, clienteArquivado, liberarMudanca, type Conversa } from './conversa.ts'
+import { anotarNaTela, clienteArquivado, liberarMudanca, ordemNoApp, type Conversa } from './conversa.ts'
 
 /** A conversa volta a quem atende: a encerrada reabre, e só fica com quem ainda atende o setor. */
 export async function voltarAoAtendimento(tx: Tx, c: Conversa): Promise<Conversa> {
@@ -12,11 +12,12 @@ export async function voltarAoAtendimento(tx: Tx, c: Conversa): Promise<Conversa
 
 /**
  * A conversa em que o assunto continua: a transferida é só leitura, e o que o cliente ainda escreve por ela é de quem
- * o atende agora. Sem nenhuma depois dela, é ela mesma.
+ * o atende agora. Sem nenhuma depois dela, é ela mesma. Vale o elo, não o status: a transferida que reabriu antes de ele
+ * existir continua aberta, e o assunto está na outra.
  */
 export async function seguirTransferencia(tx: Tx, c: Conversa): Promise<Conversa> {
   let atual = c
-  for (let n = 0; n < 20 && atual.status === 'resolvida'; n++) {
+  for (let n = 0; n < 20; n++) {
     const [s] = await tx`select * from conversa where transferida_de = ${atual.id} order by criado_em desc, id desc limit 1 for update`
     if (!s) break
     atual = s as unknown as Conversa
@@ -72,14 +73,14 @@ export async function chegouPeloApp(tx: Tx, p: { conversa_id: string; mensagem_i
     conversas.push(a!)
     for (const id of p.mensagem_ids) {
       await liberarMudanca(tx, id)
-      await tx`update mensagem set conversa_id = ${c.id} where id = ${id}`
+      await tx`update mensagem set conversa_id = ${c.id}, ordem = ${ordemNoApp(tx, c.id)} where id = ${id}`
     }
     mensagens = [...(await tx`select * from mensagem where id = any(${p.mensagem_ids})`)]
   }
   const reaberta = p.antes !== null && (c.status === 'resolvida' || c.arquivado_em !== null)
   // Conversa arquivada não aparece a ninguém: com mensagem nova do cliente, volta como a encerrada.
   if (p.antes) c = (reaberta ? await voltarAoAtendimento(tx, { ...c, status: 'resolvida' }) : await clienteEscreveu(tx, c)) ?? c
-  const [m] = await tx`select corpo, autor_nome, jsonb_array_length(case when jsonb_typeof(extras->'anexos') = 'array' then extras->'anexos' else '[]'::jsonb end) as anexos from mensagem where id = ${p.mensagem_ids.at(-1)!}`
+  const [m] = await tx`select corpo, autor_nome, jsonb_array_length(case when jsonb_typeof(extras->'item'->'anexos') = 'array' then extras->'item'->'anexos' else '[]'::jsonb end) as anexos from mensagem where id = ${p.mensagem_ids.at(-1)!}`
   const texto = String(m!.corpo ?? '').trim() || (m!.anexos ? 'Mandou um arquivo.' : 'Mandou uma mensagem.')
   // Sem `nao_lidas`, o pedido não mexeu na conversa, e o que vale é o que está gravado.
   const nao_lidas = (p.antes === null ? 0 : ((levou ? undefined : p.antes.nao_lidas) ?? naoLidasDe(c.extras))) + p.mensagem_ids.length

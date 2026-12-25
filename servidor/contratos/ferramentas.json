@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "db71fac6f161d85d",
+  "catalogo_hash": "c4b4049cd7e4c8c4",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -4484,6 +4484,56 @@
         "required": [
           "conversa_id",
           "quem"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "crm",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
+      "name": "conversa_marcar_lida",
+      "nome": "conversa.marcar_lida",
+      "description": "A pessoa leu a conversa até a mensagem dita, a última que a tela mostrou: para a equipe, só contam como não lidas as que chegaram depois dela. Vale também na resolvida.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversa_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "ate_mensagem_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "validar_apenas": {
+            "type": "boolean"
+          },
+          "chave_idempotencia": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "conversa_id",
+          "ate_mensagem_id"
         ],
         "additionalProperties": false
       },
@@ -9407,7 +9457,7 @@
         "openWorldHint": false
       },
       "x-heild-nivel": "ler",
-      "x-heild-setor": "geral",
+      "x-heild-setor": "gestao_atendimento",
       "x-heild-modulo": "crm",
       "x-heild-aprovacao": "nunca",
       "x-heild-idempotencia": "natural",

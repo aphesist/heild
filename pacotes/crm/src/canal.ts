@@ -202,13 +202,18 @@ type AlvoDoAviso = { setor_id: string; cliente_id: string | null }
  * `tambem`: o outro assunto do aviso (a guia que se aprovou no setor dela), que também basta alcançar.
  */
 export async function quemAvisar(tx: Tx, ids: unknown[], alvo: AlvoDoAviso, tambem?: AlvoDoAviso | null): Promise<string[]> {
+  const alcancam = await quemAlcanca(tx, ids, alvo, tambem)
+  return alcancam.length ? alcancam : gestores(tx, [alvo.setor_id])
+}
+/** Destes, os que ainda abrem a conversa. */
+export async function quemAlcanca(tx: Tx, ids: unknown[], alvo: AlvoDoAviso, tambem?: AlvoDoAviso | null): Promise<string[]> {
   const caixa = metadadosDoCatalogo('conversa.listar')!
   const alcancam: string[] = []
   for (const id of [...new Set(ids.filter(Boolean).map(String))].sort()) {
     const perfil = await carregarPerfil(tx, id)
     if (perfil && [alvo, tambem].some((a) => a && autorizarFerramenta({ ator: { tipo: 'pessoa', perfil } }, caixa, { setor_id: a.setor_id, cliente_id: a.cliente_id }).permitido)) alcancam.push(id)
   }
-  return alcancam.length ? alcancam : gestores(tx, [alvo.setor_id])
+  return alcancam
 }
 export async function avisar(tx: Tx, escritorio_id: string, para: (string | null)[], n: { categoria: string; prioridade: 'urgente' | 'alta' | 'normal' | 'baixa'; titulo: string; corpo?: string; cliente_id?: string | null; setor_id?: string | null; acao?: Record<string, unknown> }) {
   const ids = [...new Set(para.filter((x): x is string => Boolean(x)))]

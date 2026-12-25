@@ -12,7 +12,9 @@ const meta = (nivel: 'ler' | 'executar') => ({ nivel, setor: 'gestao_atendimento
 const soPessoa = (ctx: ContextoExec) => {
   if (ctx.ator.tipo !== 'pessoa') throw new ErroPermissao('fluxo', 'O fluxo de atendimento é editado por uma pessoa.')
 }
-const canalDoFluxo = async (tx: Tx, id: string) => {
+/** O fluxo é de uma pessoa: isso se confere antes de dizer que canal é este. */
+const canalDoFluxo = async (tx: Tx, ctx: ContextoExec, id: string) => {
+  soPessoa(ctx)
   const c = await lerCanal(tx, id, true)
   if (c.modo !== 'compartilhado' || !c.conector.startsWith('whatsapp')) throw new ErroRegra('SEM_FLUXO', 'Só número compartilhado de WhatsApp tem fluxo de atendimento.', 'canal_id')
   return { alvo: {}, s: c }
@@ -35,7 +37,7 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
       descricao: 'O fluxo de atendimento do número: a versão publicada, o rascunho e os problemas do rascunho.',
       meta: meta('executar'),
       entrada: z.object({ canal_id: Id }),
-      carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
+      carregar: (tx, e, ctx) => canalDoFluxo(tx, ctx, e.canal_id),
       conferir: soPessoa,
       executar: async ({ tx, s }) => {
         // Número sem fluxo ainda: o de partida nasce publicado, para a tela abrir com algo no ar.
@@ -51,7 +53,7 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Guarda o rascunho do fluxo. Aceita fluxo com problema e devolve a lista deles; só publica sem nenhum.',
       meta: meta('executar'),
       entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo.optional(), tela: FluxoTela.optional(), nome: z.string().trim().min(2).max(80).optional() }),
-      carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
+      carregar: (tx, e, ctx) => canalDoFluxo(tx, ctx, e.canal_id),
       conferir: soPessoa,
       executar: async ({ tx, ctx, e, s, evento }) => {
         const f = definicaoDe(e)
@@ -70,9 +72,9 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
     ferramentaCrm(d, {
       nome: 'fluxo.simular',
       descricao: 'Percorre o fluxo como se fosse o cliente, com o mesmo motor do envio, sem mandar nada.',
-      meta: { nivel: 'ler', setor: 'geral' },
+      meta: meta('ler'),
       entrada: z.object({ canal_id: Id, definicao: DefinicaoFluxo.optional(), tela: FluxoTela.optional(), estado: Estado.nullable().default(null), mensagem: z.string().max(1000).optional(), relogio: z.enum(['lembrar', 'expirar']).optional(), nome: z.string().max(60).nullable().default(null), dentro_do_horario: z.boolean().default(true) }),
-      carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
+      carregar: (tx, e, ctx) => canalDoFluxo(tx, ctx, e.canal_id),
       conferir: soPessoa,
       executar: async ({ tx, e, s }) => {
         let f = definicaoDe(e)
@@ -94,7 +96,7 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Publica o rascunho do fluxo. Vale para as conversas novas; quem está no meio termina na versão em que começou.',
       meta: meta('executar'),
       entrada: z.object({ canal_id: Id, versao: z.number().int().min(1) }),
-      carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
+      carregar: (tx, e, ctx) => canalDoFluxo(tx, ctx, e.canal_id),
       conferir: soPessoa,
       executar: async ({ tx, ctx, e, s, evento }) => {
         const [r] = await tx`select id, definicao, hash from fluxo_versao where fluxo_id = ${s.fluxo_id} and versao = ${e.versao} and estado = 'rascunho' for update`
@@ -114,7 +116,7 @@ export function ferramentasDeFluxo(d: DepsCrm): FerramentaCrm[] {
       descricao: 'Quantos entraram no fluxo, onde saíram, a opção mais escolhida, quantos pediram pessoa ou expiraram e o tempo até rotear.',
       meta: meta('ler'),
       entrada: z.object({ canal_id: Id, dias: z.number().int().min(1).max(180).default(30) }),
-      carregar: (tx, e) => canalDoFluxo(tx, e.canal_id),
+      carregar: (tx, e, ctx) => canalDoFluxo(tx, ctx, e.canal_id),
       executar: async ({ tx, e, s }) => {
         const de = tx`fluxo_id = ${s.fluxo_id} and criado_em > now() - make_interval(days => ${e.dias})`
         const [t] = await tx`select count(*)::int as entraram, count(*) filter (where resultado = 'pediu_pessoa')::int as pediram_pessoa, count(*) filter (where resultado = 'expirou')::int as expiraram, count(*) filter (where resultado is null)::int as no_fluxo, round(percentile_cont(0.5) within group (order by extract(epoch from encerrado_em - criado_em)) filter (where resultado = 'roteado'))::int as mediana_ate_rotear_s from execucao_fluxo where ${de}`

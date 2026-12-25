@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { comEscritorio, enfileirar, type Tx } from '@heild/processos'
-import { marcarConferencia, setoresPorPalavras } from '@heild/integrantes'
+import { marcarConferencia, NOME_DO_SETOR, setoresPorPalavras } from '@heild/integrantes'
 import type { Conector, EventoCanal, ItemEntrada } from './adaptadores/contrato.ts'
-import { avancarFluxo, avisarForaDoHorario, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
-import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
+import { avancarFluxo, avisarDaConversa, avisarForaDoHorario, iniciarFluxo, rotear, setorPeloContexto } from './atendimento.ts'
+import { adaptadorDe, avisar, conforme, contextoDoCanal, ehEmail, gestores, lerCanal, lerEscritorio, mudarSituacao, OUTRO_CELULAR, outroNumero, quemAlcanca, quemAvisar, recusarSessao, restringir, triagemDo, type Canal } from './canal.ts'
 import { avisarChegada, clienteEscreveu, seguirTransferencia, voltarAoAtendimento } from './chegada.ts'
 import { falaPorVarios } from './registro.ts'
 import { clienteArquivado, criarConversa, descadastrar, gravarMensagem, liberarMudanca, interromperFluxo, lerConversa, reconhecerPeloCnpj, resolverContato, responsavelDaCarteira, type Contato, type Conversa } from './conversa.ts'
@@ -333,25 +333,42 @@ async function conversaDaMensagem(tx: Tx, canal: Canal, contato: Contato, m: Men
     return viva ? { conversa: c, duvida: false, anterior: null, citada: true } : { ...nada, anterior: String(c.id) }
   }
   if (m.responde_a) {
-    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or (case when m.direcao = 'entrada' then c.cliente_id is not null else m.extras->>'cliente_id' is distinct from c.cliente_id end) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' for update of c`
+    const [c] = await tx`select c.*, coalesce(m.extras ? 'conversa_em_duvida', false) or (case when m.direcao = 'entrada' then c.cliente_id is not null else m.extras->>'cliente_id' is distinct from c.cliente_id end) as citada_em_duvida from mensagem m join conversa c on c.id = m.conversa_id where m.canal_id = ${canal.id} and m.id_externo = ${m.responde_a} and c.identidade_id = ${contato.identidade_id} and c.status <> 'resolvida' and not exists (select 1 from conversa n where n.transferida_de = c.id and n.canal_id = c.canal_id) for update of c`
     // Citar a que ninguém sabe de quem é não tira a dúvida, nem a escrita quando a conversa era de outro cliente. A dele
     // mesmo, também não: o cliente que ela guarda é o que a conversa tinha quando chegou, e podia ser palpite.
     if (c) return { conversa: c as unknown as Conversa, duvida: false, anterior: null, citada: !c.citada_em_duvida }
   }
   const l = (await tx`select * from conversa where canal_id = ${canal.id} and identidade_id = ${contato.identidade_id} and arquivado_em is null order by ultima_mensagem_em desc, id desc limit 10 for update`) as unknown as (Conversa & { resolvida_em: Date | null })[]
-  const abertas = l.filter((c) => c.status !== 'resolvida')
+  // A transferida que reabriu antes de haver o elo não recebe mais: o assunto está na que continua dela.
+  const passaram = new Set(l.map((c) => c.transferida_de))
+  const abertas = l.filter((c) => c.status !== 'resolvida' && !passaram.has(c.id))
   if (abertas.length === 1) return { conversa: abertas[0]!, duvida: false, anterior: null }
   if (abertas.length > 1) {
     const palavras = setoresPorPalavras(m.texto) as string[]
     const doAssunto = abertas.filter((c) => palavras.includes(c.setor_id))
     return doAssunto.length === 1 ? { conversa: doAssunto[0]!, duvida: false, anterior: null } : { conversa: abertas[0]!, duvida: true, anterior: null }
   }
-  const ultima = l.find((c) => c.motivo_resolucao !== 'transferida')
+  const ultima = l.find((c) => c.motivo_resolucao !== 'transferida' && !passaram.has(c.id))
   if (!ultima) return nada
   // Número de setor: sete dias (4.4). Compartilhado: um dia (A.4); depois disso, o assunto é outro.
   const prazo = canal.modo === 'setor' ? REABRIR_DIAS * 24 : 24
   const em = new Date(ultima.resolvida_em ?? ultima.ultima_mensagem_em)
   return em > new Date(Date.now() - prazo * 3_600_000) && ultima.motivo_resolucao !== 'spam' ? { conversa: ultima, duvida: false, anterior: null } : { ...nada, anterior: ultima.id }
+}
+
+/**
+ * O assunto passou a outro número e o cliente insiste no antigo: a mensagem abre conversa nova na origem (3.1, regra 4), que na
+ * fila não toca o sino. Quem atende a continuação precisa saber, para trazê-la.
+ */
+async function avisarNumeroAntigo(tx: Tx, c: Conversa) {
+  const [n] = await tx`
+    select n.responsavel_id, n.setor_id, n.cliente_id from conversa a join conversa n on n.escritorio_id = a.escritorio_id and n.transferida_de = a.id
+    where a.canal_id = ${c.canal_id} and a.identidade_id = ${c.identidade_id} and n.canal_id <> a.canal_id and n.status <> 'resolvida' and n.arquivado_em is null order by n.criado_em desc limit 1`
+  if (!n) return
+  const para = await quemAvisar(tx, [n.responsavel_id], c)
+  // Quem gere o setor desta pode não abrir a outra: aí o aviso não diz de que setor ela é.
+  const todosVeem = (await quemAlcanca(tx, para, n as unknown as Conversa)).length === para.length
+  await avisarDaConversa(tx, c, para, 'O cliente escreveu no número antigo', `O assunto dele já está ${todosVeem ? `com o setor ${NOME_DO_SETOR[String(n.setor_id)] ?? n.setor_id}, em outro número` : 'em outra conversa, em outro número'}. Se for a continuação, transfira esta conversa também.`)
 }
 
 const esperaTriagem = (canal: Canal, c: Conversa) => canal.modo === 'compartilhado' && !c.responsavel_id && c.setor_id === canal.setor_entrada_id && !c.etiquetas.includes('triada')
@@ -378,6 +395,7 @@ async function mensagemDoCliente(d: DepsCrm, tx: Tx, canal: Canal, m: Mensagem):
     // Desconhecido em número de setor vai ao Gestão e Atendimento na hora (5.2).
     const setor_id = canal.modo === 'setor' && (contato.conhecido || email) ? canal.setores_atendidos[0]! : canal.setor_entrada_id
     c = await criarConversa(tx, { canal, setor_id, ...contato, anterior_id: escolha.anterior, assunto: m.email?.assunto, fio: escolha.fio_alheio ? null : m.email?.fio, responsavel_id: canal.modo === 'setor' ? await responsavelDaCarteira(tx, contato.cliente_id, setor_id) : null, origem: canal.modo === 'setor' ? 'regra' : null, etiquetas: canal.modo === 'setor' ? ['triada', ...(contato.lead_id ? ['lead'] : [])] : [] })
+    if (!email && !c.responsavel_id) await avisarNumeroAntigo(tx, c)
     if (escolha.fio_alheio) await tx`update conversa set extras = coalesce(extras, '{}'::jsonb) || ${tx.json({ fio_sem_prova: m.email!.fio } as never)} where id = ${c.id}`
   }
   // O relógio do provedor tem segundos: a mensagem que cruzou com a nossa fica depois dela.
