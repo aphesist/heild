@@ -24,6 +24,8 @@ export interface DecisaoDoCartao {
   decidido_por: string | null
   decidido_em: Date | string | null
   expira_em: Date | string | null
+  /** Até quando quem aprovou ainda poderá aprovar isto, pelo que já se sabia na decisão. Nulo, nada vence. */
+  decisao_vale_ate?: Date | string | null
 }
 
 /** O que será executado: o que a pessoa corrigiu, ou o pedido como veio. */
@@ -36,6 +38,8 @@ const mensagem = (c: DecisaoDoCartao) =>
       finalidade: 'heild.cartao.decisao.v1', escritorio_id: c.escritorio_id, id: c.id, execucao_id: c.execucao_id, tipo: c.tipo, ferramenta: c.ferramenta,
       argumentos_hash: c.argumentos_hash, pedido: hashDe(c.argumentos ?? null), executa: hashDe(argumentosEfetivos(c) ?? null),
       status: c.status, decidido_por: c.decidido_por, decidido_em: iso(c.decidido_em), expira_em: iso(c.expira_em),
+      // Só quando há: o selo de antes deste campo continua conferindo, e tirar o prazo de um cartão desfaz o dele.
+      ...(c.decisao_vale_ate ? { decisao_vale_ate: iso(c.decisao_vale_ate) } : {}),
     }),
   )
 
@@ -50,14 +54,23 @@ export const seloConfere = (c: DecisaoDoCartao, selo: string | null | undefined,
  */
 export const colunasDaDecisao = (tx: Tx) => {
   const ms = (coluna: string) => tx`to_char(date_trunc('milliseconds', ${tx(coluna)}) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
-  return tx`c.escritorio_id, c.id, c.execucao_id, c.tipo, c.ferramenta, c.argumentos, c.argumentos_hash, c.argumentos_editados, c.status, c.decidido_por, ${ms('c.decidido_em')} as decidido_em, ${ms('c.expira_em')} as expira_em, c.selo_decisao as selo`
+  return tx`c.escritorio_id, c.id, c.execucao_id, c.tipo, c.ferramenta, c.argumentos, c.argumentos_hash, c.argumentos_editados, c.status, c.decidido_por, ${ms('c.decidido_em')} as decidido_em, ${ms('c.expira_em')} as expira_em, ${ms('c.decisao_vale_ate')} as decisao_vale_ate, c.selo_decisao as selo`
 }
 
 /**
- * Sela a decisão que esta transação acabou de gravar. É a última escrita da decisão: depois do selo, nada
- * do que ele cobre muda. Sem a chave (desenvolvimento), não faz nada.
+ * A decisão caiu depois de tomada? Quem aprovou perdeu o acesso (a marca, que o banco põe na origem), ou passou
+ * o dia em que o perderia (`decisao_vale_ate`). Só colunas do cartão: o cofre não lê vínculo, setor nem carteira.
  */
-export async function selarCartao(tx: Tx, cartao_id: string, privada: KeyObject | null | undefined): Promise<void> {
+export const colunasDaQueda = (tx: Tx) => tx`c.decisao_revogada_em, c.decisao_revogada_motivo, coalesce(c.decisao_vale_ate <= clock_timestamp(), false) as decisao_venceu`
+export const decisaoCaiu = (c: { decisao_revogada_em?: unknown; decisao_revogada_motivo?: unknown; decisao_venceu?: unknown }): string | null =>
+  c.decisao_revogada_em ? String(c.decisao_revogada_motivo) : c.decisao_venceu ? 'O acesso de quem aprovou tinha data para acabar, e ela passou.' : null
+
+/**
+ * Sela a decisão que esta transação acabou de gravar. É a última escrita da decisão: depois do selo, nada
+ * do que ele cobre muda. Sem a chave (desenvolvimento), só o prazo da decisão fica gravado.
+ */
+export async function selarCartao(tx: Tx, cartao_id: string, privada: KeyObject | null | undefined, vale_ate: Date | null = null): Promise<void> {
+  if (vale_ate) await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set decisao_vale_ate = ${vale_ate} where id = ${cartao_id}`)
   if (!privada) return
   const [c] = await tx`select ${colunasDaDecisao(tx)} from cartao_aprovacao c where c.id = ${cartao_id}`
   if (!c?.decidido_por) throw new Error('Só se sela um cartão decidido.')

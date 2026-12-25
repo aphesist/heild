@@ -184,6 +184,8 @@ export const conectorNFe = (o: { depositar?: DepositarOriginal } = {}): Definica
           if (e.evento === 'nao_realizada' && !e.justificativa) throw new ErroConector('ENTRADA_INVALIDA', 'Operação não realizada pede uma justificativa.')
           return registrarEvento(x, e.chave, e.evento, e.justificativa)
         },
+        // A SEFAZ recusa o mesmo evento com 573, que conta como registrado. A pergunta antes de repetir é fresca.
+        repetir_e_seguro: true,
         excludentes: (e) => ['confirmada', 'desconhecida', 'nao_realizada'].map((x) => `${e.chave}:${x}`),
         consultar: (_chave, e, x) => conclusivaRegistrada(x, e.chave, e.evento),
         marca: (r) => r.marca ?? null,

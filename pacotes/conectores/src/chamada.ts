@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { cartaoAutoriza } from '@heild/cofre'
-import { hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
+import { ErroAindaSaindo, ErroForaDaVez, ErroRegra, hashDe, nomeDoAtor, type ContextoExec, type Tx } from '@heild/processos'
 import { avisarDoQueConsta, avisarSemEnvio, pessoaDa, quemCuida } from './avisos.ts'
 import { acharCapacidade, comEscritorio, confirmarCredencial, contexto, ctxSistema, ESPERAS_SEGUNDOS, escolherCredencial, exigirEnsaiado, facilidades, lerCliente, mais, traduzirErro, type Dependencias, type Escolhida, type Linha } from './base.ts'
 import { acharConexao } from './conexoes.ts'
@@ -40,8 +40,22 @@ export async function chamar<S = unknown>(d: Dependencias, p: PedidoChamada, ctx
  * Ciência e ato irreversível só com o cartão aprovado por uma pessoa, desta ferramenta e com esta
  * mesma entrada, conferido no banco (C7). O cofre confere de novo antes de usar o certificado.
  */
-const cartaoServe = async (d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) =>
-  !cap.cartao || cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chaves_do_selo: d.chaves_do_selo })
+const cartaoServe = async (d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) => {
+  if (!cap.cartao) return true
+  if (!(await cartaoAutoriza(tx, { cartao_id: p.cartao_id, ferramenta: cap.cartao.ferramenta, cliente_id: p.cliente_id ?? null, entrada: p.entrada, chaves_do_selo: d.chaves_do_selo }))) return false
+  // O que vem do motor já passou pela conferência dele, e passa de novo na porta de saída.
+  return p.ao_sair ? true : !(await recusaDoMotor(d, tx, p.cartao_id!, false))
+}
+
+/** Por que o motor não deixaria este ato sair agora, ou nulo. */
+const recusaDoMotor = (d: Dependencias, tx: Tx, cartao_id: string, revalidar: boolean) =>
+  d.conferir_ato(tx, { cartao_id, revalidar }).then(
+    () => null,
+    (e: unknown) => {
+      if (e instanceof ErroRegra) return e
+      throw e
+    },
+  )
 
 async function exigirCartao(d: Dependencias, tx: Tx, cap: Capacidade, p: PedidoChamada) {
   if (await cartaoServe(d, tx, cap, p)) return
@@ -59,6 +73,23 @@ async function exigirReserva(tx: Tx, p: PedidoChamada, chave: string) {
   if (p.reserva.chave !== chave) throw new ErroConector('ENTRADA_INVALIDA', 'A chave do passo não é a deste envio.')
   const [f] = await tx`select 1 from efeito_externo where chave = ${chave} and execucao_id = ${p.reserva.execucao_id} and estado = 'reservado' for update`
   if (!f) throw new ErroConector('ENTRADA_INVALIDA', 'Este envio não está mais reservado para esta execução: alguém desistiu dele ou pediu outro. Nada saiu.')
+}
+
+/**
+ * A última conferência, logo antes de mandar. O pedido do motor passa pela porta dele; o da fila
+ * (`rotina.reprocessar`), pela mesma conferência do cartão e do que o procedimento confere no banco.
+ */
+async function abrirPorta(d: Dependencias, cap: Envio, p: PedidoChamada) {
+  if (p.ao_sair) {
+    // O motor sabe o que a recusa dele quer dizer; aqui basta que nada saiu, e que a culpa não é do órgão.
+    await p.ao_sair().catch((e: unknown) => {
+      if (e instanceof ErroRegra || e instanceof ErroForaDaVez || e instanceof ErroAindaSaindo) throw new ErroConector('ENTRADA_INVALIDA', e instanceof ErroRegra ? e.message : 'Este envio não é mais desta tentativa. Nada saiu.')
+      throw e
+    })
+  } else if (cap.cartao && p.cartao_id) {
+    const recusa = await comEscritorio(d.sql, p.escritorio_id, (tx) => recusaDoMotor(d, tx, p.cartao_id!, true))
+    if (recusa) throw new ErroConector('DA_CIENCIA', recusa.message)
+  }
 }
 
 const motivoDe = (p: PedidoChamada) => p.acima_do_teto?.motivo ?? p.forcar?.motivo ?? null
@@ -232,7 +263,7 @@ async function fecharComErro(d: Dependencias, tx: Tx, x: Preparo, erro: ErroCone
   if (erro.codigo === 'INDISPONIVEL' || erro.codigo === 'ESQUEMA_EXTERNO') await anotarFalha(d, tx, x.def, x.conexao, erro)
 }
 
-type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date; envio?: { cartao_id: string | null } } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null; so_pergunta: boolean; automatica: boolean; aprovada: boolean; pedido: Pedido; desde: Date | null; pessoa_id: string | null; ultima: Resposta | null; antes: Linha }
+type Posse = { recusa: ErroConector } | { pronto: { dados: unknown; execucao_id: string; em: Date; envio?: { cartao_id: string | null }; aprovacao_a_conferir?: string } } | { x: Preparo; conferir: boolean; duvida: boolean; negada: boolean; vista: string | null; informado: string | null; decisao: Linha | null; so_pergunta: boolean; automatica: boolean; aprovada: boolean; pedido: Pedido; desde: Date | null; pessoa_id: string | null; ultima: Resposta | null; antes: Linha }
 
 /** O que está sendo enviado, ou perguntado: na pergunta, é o que a linha do envio guarda. */
 type Pedido = { entrada: Record<string, unknown>; cliente_id: string | null; cartao_id: string | null }
@@ -299,6 +330,16 @@ export const donoDoEnvio = (saidas: unknown, marca: string | null | undefined): 
   if (!marca || (!nossa && Array.isArray(saidas) && (saidas as Saida[]).some((s) => s.marca === null))) return {}
   return { envio: { cartao_id: nossa?.cartao_id ?? null } }
 }
+/**
+ * As aprovações a conferir quando o órgão tem o ato: a de quem enviou, ou nenhuma, se veio de fora. Sem saber de qual
+ * envio é, a de cada um que saiu: a linha guarda só o último pedido, e o que chegou pode ser o de antes dele.
+ */
+export const aprovacoesDoEnvio = (saidas: unknown, marca: string | null | undefined, pedido: string | null): { cartoes: (string | null)[]; incerto: boolean } => {
+  const { envio } = donoDoEnvio(saidas, marca)
+  if (envio) return { cartoes: [envio.cartao_id], incerto: false }
+  const sairam = Array.isArray(saidas) ? [...new Set((saidas as Saida[]).map((s) => s.cartao_id))] : []
+  return sairam.length ? { cartoes: sairam, incerto: true } : { cartoes: [pedido], incerto: false }
+}
 
 /**
  * Dois envios que se contradizem (confirmar e desconhecer a mesma nota) nunca saem os dois: o primeiro
@@ -349,7 +390,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     const [l] = await tx`select * from conexao_execucao where conexao_id = ${conexao.id} and capacidade = ${cap.nome} and chave = ${chave} for update`
     const linha = l!
     await exigirReserva(tx, p, chave)
-    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora), ...(linha.resposta?.envio ? { envio: linha.resposta.envio as { cartao_id: string | null } } : {}) } }
+    if (linha.situacao === 'ok') return { pronto: { dados: linha.resposta, execucao_id: linha.id, em: new Date(linha.terminado_em ?? agora), ...(linha.resposta?.envio ? { envio: linha.resposta.envio as { cartao_id: string | null } } : {}), ...(linha.aprovacao_a_conferir ? { aprovacao_a_conferir: linha.aprovacao_a_conferir as string } : {}) } }
     // Uma pessoa conferiu no portal que entrou. Sem a quem perguntar, conclui com o protocolo dela; havendo,
     // o órgão é perguntado, e só ele conclui. De um jeito ou de outro, não sai de novo.
     const informado = linha.resolucao?.saiu ? String(linha.resolucao.protocolo ?? 'sem número') : null
@@ -385,7 +426,9 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
     // porque só ele a encerra; o banco é conferido de novo logo antes de sair.
     if (!informado && !duvida) await exigirSemImpedimento(tx, cap, entrada, (p.cliente_id ?? null) as string | null, vista, agora)
     const aprovada = duvida || informado ? await cartaoServe(d, tx, cap, p) : true
-    const so_pergunta = Boolean(cap.consultar) && (soPediuPergunta || !aprovada)
+    // O envio pode ter chegado, e só se repete sozinho onde repetir não faz dois atos. Nos outros, só a pergunta sai.
+    const esperaPessoa = duvida && !negada && !informado && !cap.repetir_e_seguro && !cap.repetivel
+    const so_pergunta = Boolean(cap.consultar) && (soPediuPergunta || !aprovada || esperaPessoa)
     const pedido: Pedido = so_pergunta ? { entrada: linha.entrada, cliente_id: linha.cliente_id, cartao_id: linha.cartao_id } : { entrada, cliente_id: p.cliente_id ?? null, cartao_id: p.cartao_id ?? linha.cartao_id }
     const x = await ateOTeto(() => preparar(d, tx, def, cap, conexao, { ...p, ...pedido }, { id: linha.id, tentativa: Number(linha.tentativas) + 1 }, so_pergunta))
     if ('recusa' in x) {
@@ -415,7 +458,7 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
   if ('recusa' in posse) throw posse.recusa
   if ('pronto' in posse) {
     if (posse.pronto.dados === EM_DUVIDA) throw new ErroConector('EM_DUVIDA', `O envio anterior pode ter chegado a ${def.nome} e não há como conferir daqui. Confira lá e decida.`)
-    return { dados: posse.pronto.dados, cache: false, obtido_em: posse.pronto.em, vencido: null, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id, ...(posse.pronto.envio ? { envio: posse.pronto.envio } : {}) }
+    return { dados: posse.pronto.dados, cache: false, obtido_em: posse.pronto.em, vencido: null, repetido: true, custo_centavos: 0, execucao_id: posse.pronto.execucao_id, ...(posse.pronto.envio ? { envio: posse.pronto.envio } : {}), ...(posse.pronto.aprovacao_a_conferir ? { aprovacao_a_conferir: posse.pronto.aprovacao_a_conferir } : {}) }
   }
   const { x, pedido } = posse
   // Só conta como enviado quando o pedido que tem efeito começa a sair: se a assinatura ou o cofre
@@ -498,17 +541,18 @@ async function enviar(d: Dependencias, def: DefinicaoConector, cap: Envio, entra
         })
       // O órgão não mostra, a pessoa disse que não saiu e nada impede: o que havia de incerto acabou.
       afastada ||= posse.negada
+      await abrirPorta(d, cap, p)
       executando = true
       bruto = await cap.executar(entrada as never, Object.assign({}, cc, { chave, anotarEnvio: anotar }))
     }
     const dados = conferirSaida(x, bruto)
-    const envio = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
+    const registrado = await comEscritorio(d.sql, p.escritorio_id, async (tx) => {
       const r = await concluirEnvio(d, tx, { def, cap, conexao: x.conexao, entrada: pedido.entrada, cartao_id: pedido.cartao_id, cliente_id: x.cliente?.id ?? null, execucao_id: x.execucao_id, pessoa_id: posse.pessoa_id, dados, duracao_ms: Date.now() - inicio, por_cima_de: posse.vista && cap.recusaVencivel?.(posse.vista) ? posse.vista : null })
       await anotarSucesso(d, tx, def, x.conexao)
       return r
     })
     await confirmar(d, x)
-    return { dados, cache: false, obtido_em: d.agora(), vencido: null, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id, ...envio }
+    return { dados, cache: false, obtido_em: d.agora(), vencido: null, repetido: jaTinha, custo_centavos: x.custo, execucao_id: x.execucao_id, ...registrado }
   } catch (e) {
     const erro = traduzirErro(e)
     d.registrar({ conector: def.id, capacidade: cap.nome, codigo: erro.codigo, externo: erro.codigo_externo })
@@ -567,8 +611,18 @@ async function concluirEnvio(d: Dependencias, tx: Tx, o: { def: DefinicaoConecto
   const { envio } = donoDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never))
   if (chegou) await tx`update conexao_execucao set cartao_id = ${chegou.cartao_id}, entrada = ${tx.json(chegou.entrada as never)} where id = ${o.execucao_id}`
   await tx`update conexao_execucao set situacao = 'ok', pode_ter_saido = false, duvida_encerrada = null, recusas_vistas = '{}', ultima_resposta = null, resposta = ${tx.json((envio ? { ...(o.dados as object), envio } : o.dados) as never)}, erro_codigo = null, erro_texto = null, codigo_externo = null, em_execucao_ate = null, proxima_em = null, duracao_ms = coalesce(${o.duracao_ms}, duracao_ms), terminado_em = ${d.agora()} where id = ${o.execucao_id}`
-  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) }))
-  return envio ? { envio } : {}
+  const f = facilidades(d, tx, { escritorio_id, def: o.def, cliente_id: o.cliente_id, pedir: (q) => pedirNaFila(d, tx, { escritorio_id, conexao_id: o.conexao.id, conector: o.def.id, capacidade: q.capacidade, entrada: q.entrada, cliente_id: q.cliente_id === undefined ? o.cliente_id : q.cliente_id, depois: q.depois }) })
+  // Quem perguntou pode não ser o motor (o pedido feito de novo, a pergunta de todo dia): o aviso sai daqui também.
+  const numero = (o.dados as { protocolo?: unknown } | null)?.protocolo
+  let a_conferir: string | null = null
+  if (o.cap.cartao) {
+    a_conferir = await f.conferirAprovacao({ de: aprovacoesDoEnvio(l?.saidas, o.cap.marca?.(o.dados as never), o.cartao_id), nome: o.cap.descricao, numero: typeof numero === 'string' ? numero : null })
+    // Na linha do envio, antes do efeito: quem grava o ato lê daqui se a aprovação dele se garante.
+    await tx`update conexao_execucao set aprovacao_a_conferir = ${a_conferir} where id = ${o.execucao_id}`
+    await f.contarQueEstaNoOrgao({ ferramenta: o.cap.cartao.ferramenta, chave: o.cap.chave(o.entrada as never), numero: typeof numero === 'string' ? numero : null })
+  }
+  await o.cap.aoConcluir?.({ entrada: o.entrada as never, dados: o.dados as never, cliente_id: o.cliente_id, cartao_id: o.cartao_id, envio: envio ?? null, por_cima_de: o.por_cima_de ?? null, pessoa_id: o.pessoa_id ?? null }, f)
+  return { ...(envio ? { envio } : {}), ...(a_conferir ? { aprovacao_a_conferir: a_conferir } : {}) }
 }
 
 /** O que fazer com um pedido da fila que falhou: esperar, tentar de novo com espera crescente, ou parar. */

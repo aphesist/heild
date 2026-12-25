@@ -1,5 +1,5 @@
 {
-  "catalogo_hash": "db71fac6f161d85d",
+  "catalogo_hash": "bd541ac50a630cbb",
   "ferramentas": [
     {
       "name": "agente_gerar_codigo",
@@ -7151,13 +7151,16 @@
     {
       "name": "execucao_retomar",
       "nome": "execucao.retomar",
-      "description": "Retoma do último passo gravado uma execução que falhou ou parou por orçamento.",
+      "description": "Retoma do último passo gravado uma execução que falhou ou parou por orçamento. Mande `confirmo_que_nao_saiu` só quando uma pessoa conferiu no órgão que o envio em dúvida não chegou.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "execucao_id": {
             "type": "string"
+          },
+          "confirmo_que_nao_saiu": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12096,6 +12099,37 @@
       "x-heild-origem": "catalogo"
     },
     {
+      "name": "obrigacao_autorias_a_confirmar",
+      "nome": "obrigacao.autorias_a_confirmar",
+      "description": "Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo. Em `sem_prova`, as atribuídas ao único candidato, sem prova do órgão: vale conferir lá qual arquivo está.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cliente_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "ler",
+      "x-heild-setor": "geral",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "natural",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
+    },
+    {
       "name": "obrigacao_cancelar",
       "nome": "obrigacao.cancelar",
       "description": "Cancela uma obrigação com motivo (Gestor do setor ou Administrador). Fica no histórico.",
@@ -12139,6 +12173,51 @@
         "MOTIVO_OBRIGATORIO"
       ],
       "x-heild-origem": "catalogo"
+    },
+    {
+      "name": "obrigacao_confirmar_autoria",
+      "nome": "obrigacao.confirmar_autoria",
+      "description": "Diz de quem foi uma entrega com a autoria a confirmar: `execucao_id` de um dos candidatos, ou `por_fora`. Só pessoa, e a entrega fica registrada como atestada por ela.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "entrega_id": {
+            "type": "string"
+          },
+          "execucao_id": {
+            "type": "string"
+          },
+          "por_fora": {
+            "type": "boolean",
+            "const": true
+          },
+          "observacao": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "entrega_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "x-heild-nivel": "executar",
+      "x-heild-setor": "alvo",
+      "x-heild-modulo": "painel",
+      "x-heild-aprovacao": "nunca",
+      "x-heild-idempotencia": "pelo_motor",
+      "x-heild-versao": 1,
+      "x-heild-exposta-mcp": false,
+      "x-heild-erros": [],
+      "x-heild-origem": "motor",
+      "x-heild-recorte": "geral"
     },
     {
       "name": "obrigacao_criar",

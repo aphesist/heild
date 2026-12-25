@@ -22,6 +22,8 @@ export interface Validador<D extends z.ZodType = z.ZodType> {
   versao: number
   descricao: string
   dados: D
+  /** A mensagem já diz à pessoa o que fazer: na revalidação do cartão, o código e a frase dele valem como estão. */
+  orienta?: true
   conferir: (dados: z.infer<D>, f: { tx: Tx | null; parametro: string | undefined }) => ResultadoValidador | Promise<ResultadoValidador>
 }
 

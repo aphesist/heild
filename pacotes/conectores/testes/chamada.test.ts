@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { comEscritorio, desistirDaExecucaoParada, ErroRegra, PortaEventos, type ContextoExec } from '@heild/processos'
-import { consulta, definirConector, envio, FILAS_CONECTORES, type ErroConector, type PedidoChamada } from '../src/index.ts'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { comEscritorio, desistirDaExecucaoParada, ErroEnvioEmDuvida, ErroForaDaVez, ErroRegra, NAO_SAIU, PortaEventos, type ContextoExec } from '@heild/processos'
+import { consulta, definirConector, envio, FILAS_CONECTORES, type Envio, type ErroConector, type PedidoChamada } from '../src/index.ts'
 import { cartao, comA1, comPago, fonte, montar, mundo, orgao, pago, pessoa, respostaJson, semear, type Ambiente, type Mundo, type Semente } from './ambiente.ts'
 
 let m: Mundo
@@ -266,6 +266,30 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect([perguntas(), f.recebidos.get('m1')]).toEqual([2, 1])
   })
 
+  it('sem declarar que repetir é seguro, o "não aparece" não vira envio: só pergunta, por qualquer caminho, até uma pessoa dizer que não saiu', async () => {
+    const f = caixa()
+    const cap = a.c.d.conectores.get('pago')!.capacidades.enviar as Envio
+    expect(a.c.paraOMotor('pago').repetir_e_seguro).toEqual(['enviar'])
+    onTestFinished(() => void (cap.repetir_e_seguro = true))
+    delete cap.repetir_e_seguro
+    expect(a.c.paraOMotor('pago').repetir_e_seguro).toEqual([])
+    const mandar = () => codigo(enviar('sd-1'))
+    const posts = () => m.pedidos().filter((p) => p.metodo === 'POST').length
+    f.cair('depois')
+    expect([await mandar(), posts()]).toEqual(['INDISPONIVEL', 1])
+    // Chegou, e o órgão ainda não mostra.
+    f.recebidos.delete('sd-1')
+    f.cair(null)
+    a.relogio.passar(3600)
+    expect([await mandar(), posts(), (await linha('sd-1')).situacao]).toEqual(['EM_DUVIDA', 1, 'em_duvida'])
+    const { id } = await linha('sd-1')
+    await a.sql`update conexao_execucao set situacao = 'na_fila', proxima_em = now() - interval '1 minute' where id = ${id}`
+    a.relogio.passar(3600)
+    expect([await a.c.pedido({ escritorio_id: s.esc, execucao_id: id }), posts()]).toEqual(['em_duvida', 1])
+    await a.c.reprocessar(admin, { id: `envio:${id}`, confirmo_que_nao_saiu: true })
+    expect([await a.c.pedido({ escritorio_id: s.esc, execucao_id: id }), posts()]).toEqual(['ok', 2])
+  })
+
   it('irreversível só com o cartão certo: aprovado, deste escritório, desta ferramenta e com estes dados', async () => {
     const f = caixa()
     const ferramenta = 'teste.transmitir'
@@ -387,13 +411,13 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     expect((await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]).toEqual({ estado: 'reservado' })
   })
 
-  it('a consulta do motor só pergunta: nulo quando nada saiu ou o órgão não mostra, e nunca quando não sabe', async () => {
+  it('a consulta do motor só pergunta: diz que nada saiu só quando sabe, nulo quando o órgão não mostra, e erro quando não sabe', async () => {
     const c = a.c.paraOMotor('pago')
     const perguntar = (metodo: string, chave: string) => c.consultar!(metodo, chave, { escritorio_id: s.esc })
     const f = caixa()
     const o = { chave: 'm9', escritorio_id: s.esc, execucao_id: await reservar('m9') }
     // Nada saiu: não há o que perguntar, tenha ou não como.
-    expect([await perguntar('enviar', 'm9'), await perguntar('enviar_cego', 'm9'), await perguntar('consultar', 'm9')]).toEqual([null, null, null])
+    expect([await perguntar('enviar', 'm9'), await perguntar('enviar_cego', 'm9'), await perguntar('consultar', 'm9')]).toEqual([NAO_SAIU, NAO_SAIU, NAO_SAIU])
     f.cair('depois')
     await expect(c.executar('enviar', { id: 'm9' }, o)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
     f.cair(null)
@@ -413,7 +437,64 @@ describe('envio: a mesma chave nunca sai duas vezes', () => {
     f.cair('depois')
     await expect(c.executar('enviar_cego', { id: 'm10' }, { ...o, chave: 'm10', execucao_id: await reservar('m10') })).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
     f.cair(null)
-    await expect(perguntar('enviar_cego', 'm10')).rejects.toMatchObject({ codigo: 'EM_DUVIDA' })
+    const cego = await perguntar('enviar_cego', 'm10').then(() => null, (e: unknown) => e)
+    // Para o motor, isto não é recusa do órgão: a chave continua presa.
+    expect(cego).toBeInstanceOf(ErroEnvioEmDuvida)
+    expect(cego).toMatchObject({ codigo: 'EM_DUVIDA' })
+  })
+
+  it('a porta do motor recusa: nada sai, o erro não conta contra o órgão e não vira dúvida', async () => {
+    const f = caixa()
+    const c = a.c.paraOMotor('pago')
+    const saude = async () => (await a.sql`select situacao, falhas_seguidas from conexao where id = ${conexao}`)[0]
+    const antes = await saude()
+    for (const [id, recusa] of [['p1', new ErroRegra('CARTAO_DESATUALIZADO', 'Mudou.')], ['p2', new ErroForaDaVez()]] as const) {
+      const o = { chave: id, escritorio_id: s.esc, execucao_id: await reservar(id), ao_sair: () => Promise.reject(recusa) }
+      const erro = await c.executar('enviar', { id }, o).then(() => null, (e: unknown) => e)
+      expect(erro).toBeInstanceOf(ErroRegra)
+      expect(erro).not.toBeInstanceOf(ErroEnvioEmDuvida)
+      expect(await linha(id)).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+    }
+    expect(f.recebidos.size).toBe(0)
+    expect(await saude()).toEqual(antes)
+  })
+
+  it('o que sai pela fila (`rotina.reprocessar`) passa pela mesma conferência do motor: antes de tomar a vez e logo antes de mandar', async () => {
+    const vistos: boolean[] = []
+    let recusar: boolean | null = null
+    a.ato.conferir = async (_tx, c) => {
+      vistos.push(c.revalidar)
+      if (c.revalidar === recusar) throw new ErroRegra('CARTAO_DESATUALIZADO', 'Há competência aberta no exercício.')
+    }
+    try {
+      for (const quando of [false, true, null]) {
+        const x = await paradoNaFilaMorta(`z-${String(quando)}`)
+        expect(await x.reprocessar()).toBe('passou')
+        recusar = quando
+        vistos.length = 0
+        await a.c.pedido(x.pedido)
+        recusar = null
+        expect(x.f.recebidos.size, String(quando)).toBe(quando === null ? 1 : 0)
+        expect(vistos, String(quando)).toEqual(quando === false ? [false] : [false, true])
+        if (quando !== null) expect((await linha(`z-${String(quando)}`)).pode_ter_saido, String(quando)).toBe(false)
+      }
+    } finally {
+      delete a.ato.conferir
+    }
+  })
+
+  it('avisa o motor quando o envio começa a sair: antes de mandar, e nunca quando acha o anterior', async () => {
+    const c = a.c.paraOMotor('pago')
+    const f = caixa()
+    const vistos: (number | undefined)[] = []
+    const o = { chave: 'm8', escritorio_id: s.esc, execucao_id: await reservar('m8'), ao_sair: async () => void vistos.push(f.recebidos.get('m8')) }
+    f.cair('depois')
+    await expect(c.executar('enviar', { id: 'm8' }, o)).rejects.toMatchObject({ codigo: 'INDISPONIVEL' })
+    expect(vistos).toEqual([undefined])
+    f.cair(null)
+    // Em dúvida, ele pergunta e acha; já concluído, devolve o que tem. Nos dois, nada sai.
+    for (let i = 0; i < 2; i++) expect(await c.executar('enviar', { id: 'm8' }, o)).toMatchObject({ repetido: true })
+    expect(vistos).toHaveLength(1)
   })
 })
 

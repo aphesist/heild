@@ -195,6 +195,26 @@ describe('proposta', () => {
     await banco()`update cliente set extras = ${c!.extras} where id = ${c!.id} and escritorio_id = 'esc-andrade'`
   })
 
+  it('propor, e propor de novo quando o registro mudou, nunca pede à operação que grave ao se preparar', async () => {
+    const op = operacoes.get('tarefas.atualizar')!
+    const antes = op.preparar
+    const vistos: boolean[] = []
+    op.preparar = async (p) => void vistos.push(p.validarApenas)
+    try {
+      const t = await tarefa('dp')
+      const p = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Só conferir' } })
+      expect(p.corpo.cartao_id, p.texto).toBeTruthy()
+      expect(vistos.length).toBeGreaterThan(0)
+      await banco()`update tarefa set atualizado_em = now() where id = ${t.id} and escritorio_id = 'esc-andrade'`
+      const r = await decidir('u3', p.corpo.cartao_id)
+      expect(r.corpo.codigo, JSON.stringify(r.corpo)).toBe('VERSAO_DESATUALIZADA')
+      expect(vistos.every(Boolean), JSON.stringify(vistos)).toBe(true)
+      await decidir('u3', r.corpo.detalhes.cartao_novo, 'recusado')
+    } finally {
+      op.preparar = antes
+    }
+  })
+
   it('devolver o pedido como estava, com as chaves em outra ordem, é aprovar, e não aprovar com alterações', async () => {
     const t = await tarefa('dp')
     const p = await chamar(app, ana.acesso, 'propor_tarefa_atualizar', { tarefa_id: t.id, campos: { titulo: 'Mesma coisa', descricao: 'Igual' } })

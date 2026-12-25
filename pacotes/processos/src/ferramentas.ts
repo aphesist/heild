@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import type { Sql } from './banco.ts'
 import { comEscritorio } from './banco.ts'
-import { ErroEntrada, ErroHeild, ErroPermissao, type ContextoExec } from './contexto.ts'
+import { ErroEntrada, ErroHeild, ErroPermissao, ErroRegra, type ContextoExec } from './contexto.ts'
 import { autorizarFerramenta, metadadosDoCatalogo, type Alvo, type Ferramenta } from './dominio.ts'
+import { autoriasAConfirmar, CONFIRMA_AUTORIA, confirmarAutoria, entregasSemProva } from './entregas.ts'
 import type { PortaEventos } from './eventos.ts'
 import type { Motor } from './motor/motor.ts'
 import type { Procedimento } from './motor/definicao.ts'
@@ -176,15 +177,40 @@ export function ferramentasDoMotor(motor: Motor, sql: Sql, eventos: PortaEventos
     definirFerramenta({
       nome: 'execucao.retomar',
       versao: 1,
-      descricao_modelo: 'Retoma do último passo gravado uma execução que falhou ou parou por orçamento.',
-      entrada: z.object({ execucao_id: z.string() }).strict(),
+      descricao_modelo: 'Retoma do último passo gravado uma execução que falhou ou parou por orçamento. Mande `confirmo_que_nao_saiu` só quando uma pessoa conferiu no órgão que o envio em dúvida não chegou.',
+      entrada: z.object({ execucao_id: z.string(), confirmo_que_nao_saiu: z.boolean().optional() }).strict(),
       meta: meta('execucao.retomar', 'executar'),
       exposta_mcp: true,
       recorte: 'geral',
       executar: async (e, ctx) => {
-        const r = await motor.retomar(ctx, e.execucao_id)
+        const r = await motor.retomar(ctx, e.execucao_id, e)
         return { resultado: 'em_execucao', execucao_id: e.execucao_id, estado: r.estado }
       },
+    }),
+    definirFerramenta({
+      nome: 'obrigacao.autorias_a_confirmar',
+      versao: 1,
+      descricao_modelo: 'Entregas que o órgão tem e a Heild não sabe de qual pedido são: os candidatos de cada uma, com quem pediu, quem aprovou e o arquivo. Em `sem_prova`, as atribuídas ao único candidato, sem prova do órgão: vale conferir lá qual arquivo está.',
+      entrada: z.object({ cliente_id: z.string().optional() }).strict(),
+      meta: meta('obrigacao.autorias_a_confirmar', 'ler', { modulo: 'painel' }),
+      exposta_mcp: false,
+      recorte: 'geral',
+      executar: async (e, ctx) => ({ resultado: 'ok', dados: await comEscritorio(sql, ctx.escritorio_id, async (tx) => ({ entregas: await autoriasAConfirmar(tx, ctx, e), sem_prova: await entregasSemProva(tx, ctx, e) })) }),
+    }),
+    definirFerramenta({
+      nome: CONFIRMA_AUTORIA.nome,
+      versao: 1,
+      descricao_modelo: 'Diz de quem foi uma entrega com a autoria a confirmar: `execucao_id` de um dos candidatos, ou `por_fora`. Só pessoa, e a entrega fica registrada como atestada por ela.',
+      entrada: z.object({ entrega_id: z.string(), execucao_id: z.string().optional(), por_fora: z.literal(true).optional(), observacao: z.string().max(500).optional() }).strict(),
+      meta: CONFIRMA_AUTORIA,
+      exposta_mcp: false,
+      recorte: 'geral',
+      alvo: async (e, ctx) => {
+        const [p] = await comEscritorio(sql, ctx.escritorio_id, (tx) => tx`select setor, cliente_id from entrega_a_confirmar where id = ${e.entrega_id}`)
+        if (!p) throw new ErroRegra('ENTREGA_INEXISTENTE', 'Entrega não encontrada.', 'entrega_id')
+        return { setor_id: p.setor as string, cliente_id: p.cliente_id as string }
+      },
+      executar: async (e, ctx) => ({ resultado: 'ok', dados: await comEscritorio(sql, ctx.escritorio_id, (tx) => confirmarAutoria(tx, eventos, ctx, e)) }),
     }),
     definirFerramenta({
       nome: 'aprovacao.decidir',

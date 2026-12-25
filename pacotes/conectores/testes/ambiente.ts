@@ -4,9 +4,10 @@ import { CHAMADORES, Cofre, GuardaMemoria, KmsLocal, type CredencialPublica } fr
 import { comEscritorio, conectar, criarProcessos, FornecedorDemonstracao, type ContextoExec, type Sql } from '@heild/processos'
 import { esperar, integrante, pessoa, semear, type Semente } from '../../processos/testes/ambiente.ts'
 import { AC_TESTE_PEM, gerarA1, servidorHttps, type PedidoRecebido, type RespostaSimulada } from '../../cofre/testes/a1.ts'
-import { captura, consulta, definirConector, envio, ErroConector, extensaoConectores, politicasDoCofre, type AlvoCaptura, type DefinicaoConector } from '../src/index.ts'
+import { captura, consulta, definirConector, envio, ErroConector, extensaoConectores, politicasDoCofre, type AlvoCaptura, type DefinicaoConector, type OpcoesExtensaoConectores } from '../src/index.ts'
 
 export const URL_BANCO = process.env.DATABASE_URL!
+import { conferirAtoDosTestes } from '../../cofre/testes/ambiente.ts'
 export { cartao } from '../../cofre/testes/ambiente.ts'
 export { esperar, gerarA1, integrante, pessoa, semear, type Semente }
 
@@ -73,6 +74,8 @@ export const pago = definirConector({
     enviar: envio({
       nome: 'enviar', nivel: 'A', descricao: 'Mensagem', servico: 'mensagens', credencial: ['token_api'], pedidos: [doPago('e/{id}', 'POST'), doPago('e/{id}')], tempo_ms: 1_000, entrada: z.object({ id: z.string() }).strict(), saida: z.object({ recibo: z.string() }), chave: (e) => e.id,
       executar: async (e, x) => json(await x.http({ metodo: 'POST', url: `https://api.pago.teste/e/${x.chave}`, corpo: e.id, credencial: true })),
+      // A chave vai na URL: o fornecedor não aceita a mesma duas vezes.
+      repetir_e_seguro: true,
       consultar: async (chave, _e, x) => {
         const r = await x.http({ metodo: 'GET', url: `https://api.pago.teste/e/${chave}`, credencial: true })
         return r.status === 404 ? null : json(r)
@@ -174,17 +177,19 @@ export const respostaJson = (corpo: unknown, o: Partial<RespostaSimulada> = {}):
 
 /** O worker inteiro sobre o banco de teste, com relógio que o teste adianta. */
 export async function montar(m: Mundo, o: { workers?: boolean; conectores?: DefinicaoConector[]; confirmados?: string[] | 'todos' } = {}) {
+  /** Troca a conferência do motor por uma do teste. */
+  const ato: { conferir?: OpcoesExtensaoConectores['conferir_ato'] } = {}
   const relogio = { adiantado: 0, agora: () => new Date(Date.now() + relogio.adiantado), passar: (segundos: number) => void (relogio.adiantado += segundos * 1000) }
   const conectores = o.conectores ?? [orgao, pago, fonte]
   const sql = conectar(URL_BANCO, 12)
   let cofre: Cofre | null = null
-  const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
+  const ext = extensaoConectores({ conectores, confirmados: o.confirmados ?? 'todos', sem_agenda: true, agora: relogio.agora, rede: m.rede, conferir_ato: (tx, c) => (ato.conferir ?? conferirAtoDosTestes(() => p.motor))(tx, c), cofre: { usar: (p) => cofre!.usar(p, CHAMADORES.worker) as never, confirmar: (p) => cofre!.confirmar(p, CHAMADORES.worker) } })
   const p = await criarProcessos({ url: URL_BANCO, sql, fornecedor: new FornecedorDemonstracao(), extensoes: [ext], conectores: ext.paraOMotor })
   cofre = new Cofre({ sql, eventos: p.eventos, kms: new KmsLocal(), guarda: new GuardaMemoria(), politicas: politicasDoCofre(conectores), confirmados: o.confirmados === undefined || o.confirmados === 'todos' ? 'todos' : new Set(o.confirmados), autoridades: [AC_TESTE_PEM], chaves_do_selo: 'dispensado', agora: relogio.agora, rede: m.rede })
   // Os outros arquivos não têm worker e deixam eventos na fila: aqui ela começa vazia.
   if (o.workers) await sql`delete from pgboss.job`
   if (o.workers) await p.iniciarWorkers({ intervalo: 0.5 })
-  return { ...p, c: ext.conectores, cofre, relogio, parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
+  return { ...p, c: ext.conectores, cofre, relogio, ato, parar: async () => (await p.parar({ fecharSql: false }), await sql.end()) }
 }
 export type Ambiente = Awaited<ReturnType<typeof montar>>
 

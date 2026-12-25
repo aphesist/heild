@@ -382,7 +382,7 @@ async function pedirDeNovo(tx: Tx, p: Pedido, deFora?: { ferramenta: string; car
   const bs = new BancoServidor(p.sessao.claims.escritorio_id)
   try {
     // Com ponto de retorno: o erro do banco não leva junto o cancelamento do cartão antigo.
-    await tx.savepoint((sp) => (deFora ? conferir : rodar)(sp as Tx, bs, p))
+    await tx.savepoint((sp) => (deFora ? conferir : rodar)(sp as Tx, bs, { ...p, validarApenas: true }))
   } catch (e) {
     if (desfeitaPeloBanco(e) || passouDoTeto(e)) throw e
     if (!(e instanceof ErroAprovacao)) return erroComCommit(traduzir(e))

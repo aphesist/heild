@@ -215,6 +215,12 @@ export interface Envio<E extends z.ZodObject = z.ZodObject, S extends z.ZodType 
   consultar?: (chave: string, entrada: z.output<E>, x: ContextoConector & { primeira: boolean; marcas: string[] }) => Promise<z.input<S> | null>
   /** Repetir não faz mal nem deixa dúvida: o fornecedor responde que já tinha (a ciência da NF-e). */
   repetivel?: boolean
+  /**
+   * Mandar o mesmo envio outra vez não faz dois atos (a SEFAZ recusa o mesmo evento com 573). Só com isto a Heild
+   * repete sozinha um envio que pode ter saído e que `consultar` não mostra. Sem isto, ela só pergunta: o "não
+   * aparece" não prova nada, e uma pessoa decide.
+   */
+  repetir_e_seguro?: true
   /** As chaves que se contradizem, esta inclusive (confirmar e desconhecer a mesma nota): só uma delas sai. */
   excludentes?: (entrada: z.output<E>) => string[]
   /**
@@ -312,6 +318,10 @@ export interface FacilidadesProcessamento {
   evento: (e: { nome: string; texto: string; ferramenta?: string; cliente_id?: string | null; setor?: string | null; resultado_ref?: string | null; argumentos_resumo?: unknown; visivel?: boolean }) => Promise<string>
   /** Pede uma capacidade de envio ou consulta para depois do commit (nunca chama fora com a transação aberta). */
   pedir: (p: { capacidade: string; entrada: Record<string, unknown>; cliente_id?: string | null; depois?: Date }) => Promise<void>
+  /** O ato está no órgão: se o selo da decisão com que ele saiu não confere mais, a administração é avisada, uma vez por cartão. Devolve o motivo, para ficar no que se registrar; nulo, confere. */
+  conferirAprovacao: (p: { de: { cartoes: (string | null)[]; incerto: boolean }; cliente_id?: string | null; nome: string; numero?: string | null }) => Promise<string | null>
+  /** O pedido que parou neste ato deixa de dizer que ele pode sair de novo: o órgão já o tem. */
+  contarQueEstaNoOrgao: (p: { ferramenta: string; chave: string; numero?: string | null }) => Promise<void>
 }
 
 export type ResultadoProcessamento = { situacao: 'novo' | 'duplicado' | 'ignorado'; ref?: string | null }
@@ -405,6 +415,8 @@ export interface PedidoChamada {
   cartao_id?: string | null
   /** Envio que o motor reservou: na posse, o conector confere que a reserva ainda é desta execução. */
   reserva?: { chave: string; execucao_id: string }
+  /** A porta de saída do motor: chamada logo antes de mandar, depois de perguntado se o anterior chegou. Se ela recusa, nada sai. */
+  ao_sair?: () => Promise<void>
 }
 
 export interface RespostaChamada<S = unknown> {
@@ -418,6 +430,8 @@ export interface RespostaChamada<S = unknown> {
   repetido: boolean
   /** O cartão do pedido cujo envio o órgão tem; `cartao_id` nulo, veio de fora. Ausente: a resposta não diz qual é. */
   envio?: { cartao_id: string | null }
+  /** O ato está registrado, e o selo da aprovação dele (ou de uma das que podem ser) não confere: o motivo. */
+  aprovacao_a_conferir?: string
   custo_centavos: number
   execucao_id: string
 }

@@ -87,7 +87,7 @@ export async function propor(sql: Sql, sessao: Sessao, s: SessaoExterna, p: Pedi
 }
 
 /**
- * Roda a ação inteira só para conferir. Se a regra pede a aprovação de outra pessoa, a pessoa pode
+ * Roda a ação inteira só para conferir, sem o que o `preparar` da operação gravaria. Se a regra pede a aprovação de outra pessoa, a pessoa pode
  * pedir (então pode propor): segue conferindo o resto. A liberação vale só aqui, com o resultado
  * descartado; ao decidir, a regra é aplicada de novo.
  */
@@ -95,7 +95,7 @@ export async function conferir(tx: Tx, bs: BancoServidor, p: Pedido) {
   const aprovadas: string[] = []
   for (;;) {
     try {
-      return await rodar(tx, bs, { ...p, aprovadas })
+      return await rodar(tx, bs, { ...p, aprovadas, validarApenas: true })
     } catch (e) {
       if (!(e instanceof ErroAprovacao) || aprovadas.includes(e.ferramenta)) throw e
       aprovadas.push(e.ferramenta)

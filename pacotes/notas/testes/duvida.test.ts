@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { ContextoExec, Envelope } from '@heild/processos'
+import { DADO_COMO_NAO_SAIDO, NAO_SAIU, type ContextoExec, type Envelope } from '@heild/processos'
 import { cartao } from '../../cofre/testes/ambiente.ts'
-import { comA1, esperar, montar, notas, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
+import { comA1, esperar, montar, notas, pessoa, rodar, semearNotas, type Ambiente, type Semente } from './ambiente.ts'
 import { FORNECEDOR, procEventoNFe, procNFe, resEvento } from './documentos.ts'
 import { simulador, type Simulador } from './simulador.ts'
 
@@ -20,6 +20,8 @@ afterAll(async () => {
 })
 beforeEach(async () => {
   m.limpar()
+  m.estado.derrubar_evento = false
+  m.estado.antes = () => null
   a.relogio.adiantado = 0
   s = await semearNotas(a)
 })
@@ -119,6 +121,8 @@ describe('a dúvida pergunta à SEFAZ sem cartão que valha', () => {
     await reprocessar({ confirmo_que_nao_saiu: true, motivo: 'conferi no portal' })
     expect(await perguntada(antes)).toMatchObject({ situacao: 'falhou', pode_ter_saido: false, duvida_encerrada: { por: expect.any(String) } })
     expect(envios()).toHaveLength(1)
+    // Para o motor, a chave está solta, mas ninguém provou nada.
+    expect(await porta(`${n.chave}:confirmada`)).toEqual(DADO_COMO_NAO_SAIDO)
     const x = await execucao('confirmada')
     await x.em('aguardando_cartao')
   })
@@ -209,10 +213,10 @@ describe('a dúvida pergunta à SEFAZ sem cartão que valha', () => {
     expect(envios()).toHaveLength(2)
   })
 
-  it('a porta do motor só pergunta: nulo sem envio e sem resposta de lá, erro quando não consegue perguntar', async () => {
+  it('a porta do motor só pergunta: sem envio diz que nada saiu, nulo sem resposta de lá, erro quando não consegue perguntar', async () => {
     const n = await comNota()
     const chave = `${n.chave}:confirmada`
-    expect(await porta(chave)).toBeNull()
+    expect(await porta(chave)).toEqual(NAO_SAIU)
     expect(perguntas()).toBe(0)
     const { cartao_id } = await emDuvida(n, { chegou: false })
     await naoValeMais(cartao_id)
@@ -232,6 +236,71 @@ describe('a dúvida pergunta à SEFAZ sem cartão que valha', () => {
     expect(await porta(chave)).toMatchObject({ repetido: true, envio: { cartao_id } })
     expect([perguntas(), envios().length]).toEqual([antes, 1])
   })
+})
+
+describe('a manifestação pelo motor, com a aprovação que deixou de valer e o envio em dúvida', () => {
+  /** Pedida e aprovada pelo caminho de verdade; o envio sai, a resposta se perde, e quem aprovou perde a conta. */
+  const presa = async (o: { chegou: boolean }) => {
+    const n = await comNota()
+    await a.sql`insert into usuario (escritorio_id, id, pessoa_id, nome, papel, email_login, situacao) values (${s.esc}, 'u-aprova', 'p-aprova', 'Quem aprova', 'administrador', 'aprova@teste.invalid', 'ativo')`
+    const quem = await pessoa(a.sql, s.esc, 'u-aprova', 'tela')
+    const { execucao_id: id } = (await a.registro.chamar(quem, 'notas.manifestar', { cliente_id: s.cliente, nota_id: n.id, evento: 'confirmada' })) as unknown as { execucao_id: string }
+    const ver = async () => (await a.sql`select estado, erro, cartao_id from execucao where id = ${id}`)[0]!
+    const em = async (...estados: string[]) => {
+      await esperar(async () => {
+        await a.sql`update pgboss.job set start_after = now() where state = 'retry' and data ->> 'escritorio_id' = ${s.esc}`
+        return estados.includes((await ver()).estado as string)
+      }, 40_000)
+      return ver()
+    }
+    const { cartao_id } = await em('aguardando_cartao')
+    m.estado.derrubar_evento = o.chegou
+    let mostra = false
+    m.estado.antes = (p) => {
+      if (eEnvio(p)) {
+        void a.sql`update usuario set situacao = 'bloqueado' where escritorio_id = ${s.esc} and id = 'u-aprova'`.then(() => undefined)
+        return o.chegou ? null : { derrubar: true }
+      }
+      // A pergunta de antes do primeiro envio é respondida: a SEFAZ só cai depois dele.
+      return eConsulta(p) && envios().length && !mostra ? { derrubar: true } : null
+    }
+    expect(await a.registro.chamar(quem, 'aprovacao.decidir', { cartao_id, decisao: 'aprovar' })).toMatchObject({ resultado: 'ok' })
+    return {
+      ver, em,
+      efeito: async () => (await a.sql`select estado from efeito_externo where escritorio_id = ${s.esc}`)[0]!.estado as string,
+      orgaoVolta: () => void ((mostra = true), (m.estado.derrubar_evento = false)),
+      retomar: async () => {
+        expect(await chamar('execucao.retomar', { execucao_id: id })).toMatchObject({ resultado: 'em_execucao' })
+        return em('falhou', 'concluida')
+      },
+    }
+  }
+
+  it('o órgão não responde: fica preso, sem reenviar; quando volta e tem o evento, retomar conclui', async () => {
+    const x = await presa({ chegou: true })
+    expect((await x.em('falhou', 'parcial')).estado).toBe('falhou')
+    expect([await x.efeito(), envios().length]).toEqual(['reservado', 1])
+    x.orgaoVolta()
+    expect((await x.retomar()).estado).toBe('concluida')
+    expect([await x.efeito(), envios().length, await manifestacao()]).toEqual(['confirmado', 1, 'confirmada'])
+  }, 90_000)
+
+  it('o órgão não tem: diz onde responder, a pessoa responde lá, e a chave se solta para um pedido novo', async () => {
+    const x = await presa({ chegou: false })
+    x.orgaoVolta()
+    expect(await x.em('falhou')).toMatchObject({ erro: { codigo: 'APROVADOR_SEM_PERMISSAO', mensagem: expect.stringMatching(/pode ter chegado ao órgão, mas o órgão não o mostra agora.*Não peça outro\..*Configurações, Conectores/) } })
+    expect([await x.efeito(), envios().length]).toEqual(['reservado', 1])
+    // A resposta por aqui não serve: quem sabe do envio é a estrutura.
+    expect(await chamar('execucao.retomar', { execucao_id: (await a.sql`select execucao_id from efeito_externo where escritorio_id = ${s.esc}`)[0]!.execucao_id, confirmo_que_nao_saiu: true })).toMatchObject({ resultado: 'erro', codigo: 'NAO_SE_APLICA', mensagem: expect.stringContaining('Configurações, Conectores') })
+    a.relogio.passar(700)
+    const antes = perguntas()
+    await reprocessar({ confirmo_que_nao_saiu: true, motivo: 'conferi no portal' })
+    expect(await perguntada(antes)).toMatchObject({ situacao: 'falhou', pode_ter_saido: false })
+    expect(await x.retomar()).toMatchObject({ estado: 'falhou', erro: { codigo: 'APROVADOR_SEM_PERMISSAO', mensagem: expect.stringContaining('Peça de novo') } })
+    expect([await x.efeito(), envios().length]).toEqual(['falhou', 1])
+    const novo = await execucao('confirmada')
+    await novo.em('aguardando_cartao')
+  }, 90_000)
 })
 
 describe('nenhuma dúvida acaba calada', () => {

@@ -4,7 +4,7 @@ export { FILAS_CONECTORES, ESPERAS_SEGUNDOS, mesDe, traduzirErro } from './base.
 export type { AlvoCaptura, ResultadoCaptura, ResultadoLote } from './captura.ts'
 export { garantirConexao, nasceSozinha, politicasDoCofre } from './conexoes.ts'
 export { quemCuida } from './avisos.ts'
-export { donoDoEnvio, ENTRE_PERGUNTAS_SEGUNDOS, saidaDaMarca, type Saida } from './chamada.ts'
+export { aprovacoesDoEnvio, donoDoEnvio, ENTRE_PERGUNTAS_SEGUNDOS, saidaDaMarca, type Saida } from './chamada.ts'
 export { FRASE_IMPEDIMENTO } from './inicio.ts'
 export { VAZIOS_PARA_ENCERRAR, type ResultadoLacuna } from './lacuna.ts'
 export { Conectores, type OpcoesEstrutura } from './estrutura.ts'

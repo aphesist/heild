@@ -12,6 +12,7 @@ const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currenc
 const conferidor = definirValidador({
   nome: 'manifestacao_confere',
   versao: 1,
+  orienta: true,
   descricao: 'O cartão manifesta exatamente o que esta execução preparou: a nota, o evento e a justificativa.',
   dados: z.object({ argumentos: Argumentos, carregar: z.object({ nota_id: z.string(), chave: z.string(), cliente_id: z.string(), evento: Evento, justificativa: z.string().nullable() }) }),
   conferir: ({ argumentos: a, carregar: c }) => {
@@ -32,6 +33,7 @@ const conferidor = definirValidador({
 const aindaCabe = definirValidador({
   nome: 'manifestacao_ainda_cabe',
   versao: 1,
+  orienta: true,
   descricao: 'A nota ainda aceita esta manifestação: autorizada, no prazo e sem outra registrada ou em dúvida.',
   dados: z.object({ argumentos: Argumentos, carregar: z.object({ sem_prova: z.array(z.object({ id: z.string(), encerrado_em: z.string() })).default([]) }) }),
   conferir: async ({ argumentos: a, carregar: c }, { tx }) => {

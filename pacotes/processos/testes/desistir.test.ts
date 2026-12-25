@@ -63,6 +63,18 @@ describe('desistir da execução parada', () => {
     }
   })
 
+  it('a chave que veio de outro pedido guarda a origem do envio dele; o efeito que já falhou não se desiste', async () => {
+    const anterior = { execucao_id: 'ex-a', cartao_id: 'c-a', argumentos_hash: 'h-a' }
+    const x = await parada()
+    await admin`update efeito_externo set resultado = ${admin.json({ anterior })} where chave = ${x.chave}`
+    await desistir(x.id)
+    expect((await admin`select resultado from efeito_externo where chave = ${x.chave}`)[0]!.resultado).toMatchObject({ codigo: 'DESISTIU', envios: [anterior, { execucao_id: x.id }], desistidos: [{ execucao_id: x.id }] })
+    const y = await parada({ efeito: 'falhou' })
+    await admin`update efeito_externo set resultado = ${admin.json({ codigo: 'X', anterior })} where chave = ${y.chave}`
+    await expect(desistir(y.id)).rejects.toMatchObject({ codigo: 'NADA_RESERVADO' })
+    expect((await admin`select resultado from efeito_externo where chave = ${y.chave}`)[0]!.resultado).toEqual({ codigo: 'X', anterior })
+  })
+
   it('se pode ter saído, está saindo ou não se sabe, recusa e manda retomar', async () => {
     for (const o of [
       { envio: { situacao: 'falhou', pode_ter_saido: true } },
@@ -122,6 +134,19 @@ describe('desistir da execução parada', () => {
       expect(linhas, decidiu).toHaveLength(avisa ? 1 : 0)
       if (avisa) expect(linhas[0]).toEqual({ destinatario_tipo: 'usuario', destinatario_ids: ['u-ana'], cliente_id: s.cliente, setor_id: 'contabil', corpo: expect.stringMatching(/desistiu antes de sair: a justificativa saiu errada.*Transmitir a ECD de 2025/) })
     }
+  })
+
+  it('num setor criado pelo escritório, o aviso e o evento guardam o identificador dele, e não o código', async () => {
+    await admin`insert into setor (escritorio_id, id, codigo, nome_padrao, nome_exibido, tem_equipe) values (${s.esc}, 'st-pericia', 'pericia', 'Perícia', 'Perícia', true)`
+    await admin`insert into vinculo_setor (escritorio_id, usuario_id, setor_id, modo, vigente_de) values (${s.esc}, 'u-gestora', 'st-pericia', 'gestao', current_date - 1)`
+    const x = await parada()
+    const [c] = await admin`insert into cartao_aprovacao (escritorio_id, ferramenta, argumentos, argumentos_hash, resumo_humano, pedido_por_tipo, pedido_por_id, pode_aprovar, status, execucao_id, tipo) values (${s.esc}, ${FERRAMENTA}, '{}', 'x', 'Entregar o laudo', 'usuario', 'u-ana', '{u-ana,u-gestora}', 'pendente', ${x.id}, 'aprovacao') returning id`
+    await admin.begin((tx) => naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = 'aprovado', decidido_por = 'u-ana', decidido_em = now() where id = ${c!.id}`))
+    await admin`update efeito_externo set cartao_id = ${c!.id} where chave = ${x.chave}`
+    await admin`update execucao set setor = 'pericia' where id = ${x.id}`
+    const { evento_id } = await desistir(x.id, await pessoa(admin, s.esc, 'u-gestora', 'tela'))
+    expect((await admin`select setor_id from evento where id = ${evento_id}`)[0]!.setor_id).toBe('st-pericia')
+    expect((await admin`select destinatario_ids, setor_id from notificacao where escritorio_id = ${s.esc} and id like ${`desistencia:${x.id}:%`}`).map((l) => ({ ...l }))).toEqual([{ destinatario_ids: ['u-ana'], setor_id: 'st-pericia' }])
   })
 
   it('o worker que ainda está vivo gravou a marca no mesmo instante: quem desiste espera por ele, e vê', async () => {

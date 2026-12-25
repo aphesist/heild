@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { hashDe } from '../banco.ts'
 import { definirValidador, type ResultadoValidador } from './registro.ts'
 
 /** Validadores do Contábil usados pelos procedimentos de referência. Custo zero de modelo. */
@@ -16,6 +17,18 @@ export const Conta = z.object({
   creditos_centavos: z.number().int().nonnegative(),
   saldo_final_centavos: z.number().int(),
 })
+export type Conta = z.infer<typeof Conta>
+
+const Ecd = z.object({ cnpj: z.string(), exercicio: z.string(), contas: z.array(Conta).min(1).max(5000), total_debitos_centavos: z.number().int(), total_creditos_centavos: z.number().int() })
+const Conteudo = z.object({ cnpj_arquivo: z.string(), exercicio_arquivo: z.string(), contas: z.array(Conta), total_debitos_centavos: z.number().int(), total_creditos_centavos: z.number().int() })
+
+/** O que a leitura do arquivo deixou no documento, ou nulo se ela não está completa. */
+export function lerEcd(metadados: { ecd?: unknown } | null | undefined): z.infer<typeof Conteudo> | null {
+  const r = Ecd.safeParse(metadados?.ecd)
+  if (!r.success) return null
+  const { cnpj, exercicio, ...resto } = r.data
+  return { cnpj_arquivo: cnpj, exercicio_arquivo: exercicio, ...resto }
+}
 
 definirValidador({
   nome: 'cnpj_confere_cliente',
@@ -90,7 +103,8 @@ definirValidador({
   dados: z.object({ entrada: z.object({ cliente_id: z.string(), exercicio: z.string() }) }),
   conferir: async ({ entrada }, { tx, parametro }) => {
     if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
-    const [e] = await tx`select recibo from entrega_obrigacao where cliente_id = ${entrada.cliente_id} and obrigacao = ${parametro ?? 'ECD'} and periodo = ${entrada.exercicio}`
+    const [e] = await tx`select recibo from entrega_obrigacao where cliente_id = ${entrada.cliente_id} and obrigacao = ${parametro ?? 'ECD'} and periodo = ${entrada.exercicio}
+      union all select recibo from entrega_a_confirmar where cliente_id = ${entrada.cliente_id} and obrigacao = ${parametro ?? 'ECD'} and periodo = ${entrada.exercicio} limit 1`
     return e ? { ok: false, codigo: 'JA_ENTREGUE', mensagem: `Já entregue (recibo ${e.recibo}).` } : ok
   },
 })
@@ -161,6 +175,22 @@ definirValidador({
     if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
     const [c] = await tx`select situacao from competencia_contabil where cliente_id = ${cliente_id} and competencia = ${competencia}`
     return c?.situacao === 'fechada' ? { ok: false, codigo: 'COMPETENCIA_FECHADA', mensagem: `A competência ${competencia} do cliente está fechada; uma pessoa precisa decidir.` } : ok
+  },
+})
+
+definirValidador({
+  nome: 'registro_nao_mudou',
+  versao: 1,
+  descricao: 'O arquivo e o cliente continuam no banco como foram conferidos: mesmo dono, mesmo hash, mesmo CNPJ, e as contas e os totais que o cartão mostra.',
+  dados: z.object({ entrada: z.object({ cliente_id: z.string() }), carregar: Conteudo.extend({ documento_id: z.string(), hash: z.string(), cnpj_cliente: z.string() }) }),
+  conferir: async ({ entrada, carregar }, { tx }) => {
+    if (!tx) return { ok: false, codigo: 'SEM_BANCO', mensagem: 'Validador precisa do banco.' }
+    const [d] = await tx`select cliente_id, tipo, hash_sha256, metadados from documento where id = ${carregar.documento_id} and arquivado_em is null`
+    if (!d || d.cliente_id !== entrada.cliente_id || d.tipo !== 'ecd' || d.hash_sha256 !== carregar.hash) return { ok: false, codigo: 'ARQUIVO_MUDOU', mensagem: 'O arquivo mudou depois da conferência.' }
+    // O resumo sai do que o passo guardou; o que vai ao órgão é o arquivo. Lido de novo, tem de dizer o mesmo.
+    if (hashDe(lerEcd(d.metadados)) !== hashDe(Conteudo.parse(carregar))) return { ok: false, codigo: 'ARQUIVO_MUDOU', mensagem: 'As contas ou os totais que o cartão mostra não são os do arquivo que seria enviado.' }
+    const [c] = await tx`select documento from cliente where id = ${entrada.cliente_id}`
+    return c?.documento === carregar.cnpj_cliente ? ok : { ok: false, codigo: 'CLIENTE_MUDOU', mensagem: 'O CNPJ do cliente mudou depois da conferência.' }
   },
 })
 

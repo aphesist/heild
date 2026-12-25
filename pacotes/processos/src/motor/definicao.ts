@@ -102,7 +102,7 @@ export type Passo<E = any> =
        * quem ou o quê o ato recai (id, CNPJ, CPF, chave) não se declara. Mudar esta lista pede versão nova.
        */
       editaveis?: string[]
-      /** Validadores que rodam de novo sobre argumentos editados no cartão. */
+      /** Validadores que rodam de novo sobre os argumentos do cartão em toda decisão, com ou sem edição, e logo antes do ato. */
       revalidar?: string[]
       expira_horas?: number
       /** Pula o cartão quando o caminho do procedimento não passa por ele (o efeito ligado deve pular junto). */
@@ -118,10 +118,12 @@ export type Passo<E = any> =
       aprovacao: string
       /** Chave natural do efeito: a mesma chave nunca sai duas vezes, nem de outra execução. */
       chave: (s: Estado<E>) => string
+      /** O que identifica, nos argumentos aprovados, o conteúdo que o órgão mostra (o hash do arquivo): diz de qual pedido é o envio achado. */
+      marca?: (argumentos: any) => string
       /** Esquema da resposta do órgão: fora dele é `ESQUEMA_EXTERNO` (OWASP API10; 08, 2.5). */
       resultado: z.ZodObject
       /**
-       * Até quando insistir com o órgão fora do ar (erro `INDISPONIVEL`: nada saiu). O passo volta em 5, 15 e
+       * Até quando insistir com o órgão fora do ar (erro `INDISPONIVEL`). O passo volta em 5, 15 e
        * 60 minutos, e depois de hora em hora. Passado o prazo, o ato não sai mais (`PRAZO_ENCERRADO`), nem na
        * primeira tentativa. Sem o prazo, repete poucas vezes e falha, como qualquer outro erro.
        */
@@ -137,6 +139,8 @@ export type Passo<E = any> =
       executar: (s: Estado<E>, f: Facilidades) => Promise<{ dados: unknown; texto_evento: string }>
       /** Exigido quando a ferramenta pede aprovação: o passo de aprovação que a liberou. */
       aprovacao?: string
+      /** O passo externo de que este efeito é só o recibo: feito aquele, grava-se mesmo que quem pediu tenha perdido o acesso. */
+      registra?: string
       /** Pula o efeito (sem evento) quando o caminho do procedimento não passa por ele. */
       pular_se?: (s: Estado<E>) => boolean
     }

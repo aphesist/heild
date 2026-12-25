@@ -13,6 +13,7 @@ export interface NovoEvento {
   resultado: 'ok' | 'negado' | 'erro' | 'aguardando_aprovacao' | 'aprovado' | 'recusado'
   texto: string
   cliente_id?: string | null
+  /** O código do setor, como na execução, ou o identificador. O evento guarda o identificador, que é com o que se lê. */
   setor?: string | null
   argumentos_resumo?: unknown
   resultado_ref?: string | null
@@ -38,6 +39,8 @@ export class PortaEventos {
   async gravar(tx: Tx, ctx: ContextoExec, e: NovoEvento): Promise<string> {
     const origem = ctx.origem === 'mcp' ? 'api_externa' : ctx.origem
     const dono = ctx.ator.tipo === 'integrante' ? (ctx.ator.dono?.usuario_id ?? null) : null
+    // Só com setor: o cofre grava evento e não lê esta tabela.
+    const [setor] = e.setor ? await tx`select id from setor where id = ${e.setor} or codigo = ${e.setor} order by id = ${e.setor} desc limit 1` : []
     // Cadeia de hash do escritório (B1, STACK 8): trava o elo, calcula com a função do pacote de
     // domínio (a mesma que `auditoria.verificar_cadeia` usa) e grava evento e elo na transação do efeito.
     await tx`insert into cadeia_evento (escritorio_id, seq, hash) values (${ctx.escritorio_id}, 0, ${Buffer.from(geneseDaCadeia(ctx.escritorio_id))}) on conflict (escritorio_id) do nothing`
@@ -56,7 +59,7 @@ export class PortaEventos {
       ator_nome: nomeDoAtor(ctx.ator),
       usuario_dono_id: dono,
       cliente_id: e.cliente_id ?? null,
-      setor_id: e.setor ?? null,
+      setor_id: (setor?.id as string | undefined) ?? e.setor ?? null,
       ferramenta: e.ferramenta,
       ferramenta_versao: 1,
       nivel: e.nivel,

@@ -1,5 +1,5 @@
 import type { KeyObject } from 'node:crypto'
-import { comPapel, conectar, hashDe, naDecisaoDoCartao, PAPEL_ESCRITA, PAPEL_WORKER, PortaEventos, selarCartao, type ContextoExec, type Sql } from '@heild/processos'
+import { comPapel, conectar, hashDe, naDecisaoDoCartao, PAPEL_ESCRITA, PAPEL_WORKER, PortaEventos, selarCartao, type ContextoExec, type Motor, type Sql, type Tx } from '@heild/processos'
 import { pessoa, semear as semearEscritorio, type Semente } from '../../processos/testes/ambiente.ts'
 import { CHAMADORES, Cofre, Credenciais, GuardaMemoria, KmsLocal, type Autenticacao, type OpcoesCofre, type PoliticaCapacidade, type PedidoUso, type PoliticaConector, type TipoCredencial, type UsoCofre } from '../src/index.ts'
 import { AC_TESTE_PEM } from './a1.ts'
@@ -69,7 +69,7 @@ export async function semear(sql: Sql, o: Parameters<typeof semearEscritorio>[1]
 }
 
 /** Um cartão como o motor deixa: de uma execução, com o hash dos argumentos, quem podia decidir e quem decidiu. */
-export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string; decidido_por?: string | null; hash?: string; pode_aprovar?: string[]; expira_em?: Date; tipo?: string; execucao?: string | null; editados?: Record<string, unknown>; selar?: KeyObject }): Promise<string> {
+export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; argumentos: Record<string, unknown>; status?: string; decidido_por?: string | null; hash?: string; pode_aprovar?: string[]; expira_em?: Date; tipo?: string; execucao?: string | null; editados?: Record<string, unknown>; selar?: KeyObject; vale_ate?: Date }): Promise<string> {
   const status = o.status ?? (o.editados ? 'editado_e_aprovado' : 'aprovado')
   const [ex] = o.execucao === null ? [] : await sql`
     insert into execucao (escritorio_id, procedimento_id, versao, setor, entrada, hash_entrada, estado, ator_tipo, origem, prioridade, pagador_tipo, orcamento_centavos, orcamento_tokens, chave_idempotencia)
@@ -82,10 +82,16 @@ export async function cartao(sql: Sql, esc: string, o: { ferramenta: string; arg
     // Nasce pendente e só muda pela decisão, como o banco exige de qualquer um.
     if (status !== 'pendente') {
       await naDecisaoDoCartao(tx, () => tx`update cartao_aprovacao set status = ${status}, decidido_por = ${o.decidido_por === undefined ? 'u-admin' : o.decidido_por}, decidido_em = ${new Date()}, argumentos_editados = ${o.editados ? tx.json(o.editados as never) : null} where escritorio_id = ${esc} and id = ${id}`)
-      await selarCartao(tx, id, o.selar)
+      await selarCartao(tx, id, o.selar, o.vale_ate)
     }
     return id
   }) as Promise<string>
+}
+
+/** O cartão dos testes é de uma execução de mentira (`teste`), que o motor não conhece; os de verdade, ele confere. */
+export const conferirAtoDosTestes = (motor: () => Motor) => async (tx: Tx, c: { cartao_id: string; revalidar: boolean }) => {
+  const [e] = await tx`select e.procedimento_id from cartao_aprovacao c join execucao e on e.escritorio_id = c.escritorio_id and e.id = c.execucao_id where c.id = ${c.cartao_id}`
+  if (e?.procedimento_id !== 'teste') await motor().conferirAto(tx, c)
 }
 
 /** Quem tomou o banco como dono e desligou os gatilhos: escreve no cartão o que quiser. */

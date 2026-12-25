@@ -98,12 +98,28 @@ where e.estado in ('na_fila', 'enviando', 'em_duvida') and c.decidido_em >= :tro
 **Se a ordem falhar** (a privada nova na API antes da pública nova no worker e no cofre, ou a anterior tirada cedo demais), o que for decidido ou estiver esperando nesse intervalo é recusado antes de sair, e **nada volta sozinho**, nem depois de a chave chegar: a mesma recusa é também o sinal de cartão adulterado.
 
 1. Pôr a pública que falta no worker e no cofre, e reiniciar os dois.
-2. Achar o que parou. No motor: `select id, cliente_id, erro from execucao where estado = 'falhou' and erro ->> 'codigo' in ('CARTAO_SEM_SELO', 'DA_CIENCIA')`. O primeiro código é do worker sem a chave; o segundo, do cofre ou dos conectores, e vale também para cartão que não serve por outro motivo. No CRM: `select mensagem_id, conversa_id from entrega_mensagem where estado = 'falhou' and erro_codigo = 'CARTAO_SEM_SELO'`. A mensagem não se retoma: alguém a escreve de novo. A que ainda está na fila sai sozinha com a chave de volta, porque só é conferida na hora de sair.
+2. Achar o que parou. No motor: `select id, cliente_id, erro from execucao where estado = 'falhou' and erro ->> 'codigo' in ('CARTAO_SEM_SELO', 'DA_CIENCIA')`. O primeiro código é do worker sem a chave; o segundo, do cofre ou dos conectores, e vale também para cartão que não serve por outro motivo. `JA_NO_ORGAO` não entra na busca, e não é defeito da troca: o envio tinha chegado, a Heild o achou depois, e retomar só termina o pedido. No CRM: `select mensagem_id, conversa_id from entrega_mensagem where estado = 'falhou' and erro_codigo = 'CARTAO_SEM_SELO'`. A mensagem não se retoma: alguém a escreve de novo. A que ainda está na fila sai sozinha com a chave de volta, porque só é conferida na hora de sair.
 3. Em cada execução, `execucao.retomar`, por uma pessoa. A decisão já tomada passa por todas as conferências de novo e sai, sem outro cartão. Se ainda assim parar com `CARTAO_SEM_SELO`, a decisão não foi assinada por nenhuma das chaves da lista: não insistir, e investigar como adulteração.
 
 O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a dúvida acaba quando ela mostra o evento ou quando alguém diz que ele não entrou.
 
-**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um: repete a recusa com o mesmo cartão, sem perguntar nada ao órgão. As mesmas consultas dizem o que é.
+**Se a privada anterior vazou**, a pública dela sai do worker e do cofre na hora, sem esperar as consultas acima, e não volta. O que ela assinou e ainda não saiu precisa de cartão novo, e `execucao.retomar` não dá um, nem envia nada com o antigo. Só pergunta ao órgão pela chave do envio: se ele tinha chegado, a execução o registra e conclui; se não, a recusa se repete. As mesmas consultas dizem o que é.
+
+**O que já está no órgão precisa ser conferido.** Quem tinha a chave podia assinar uma aprovação que ninguém deu. O ato que se registra depois de a chave sair não aparece como um aprovado comum: o evento e a conclusão dizem que o selo da aprovação não confere com nenhuma chave em uso, e cada Administrador recebe um aviso de prioridade alta por ato. É assim por qualquer caminho: retomada, pedido novo, pergunta de todo dia ou captura. Se o órgão não diz de qual envio é o registro, o aviso sai para cada aprovação que pode ser a dele e não confere, e diz isso. O mesmo motivo fica no campo `aprovacao_a_conferir` do cartão, da nota e da entrega. Os que se registraram antes de a chave sair não têm aviso nem marca (`avisado` falso): confira os decididos desde que ela pode ter vazado. `:troca` e `:troca_anterior` são as mesmas de cima:
+
+```sql
+-- Atos que estão no órgão com a aprovação assinada pela chave que saiu, e os que a Heild avisou que precisam ser conferidos.
+select c.escritorio_id, c.id as cartao_id, c.ferramenta, c.execucao_id, c.decidido_por, c.decidido_em, a.avisado from cartao_aprovacao c
+cross join lateral (select exists (select 1 from notificacao n where n.escritorio_id = c.escritorio_id and n.id = 'aprovacao-a-conferir:' || c.id) as avisado) a
+where (a.avisado or c.decidido_em >= :troca_anterior and c.decidido_em < :troca)
+  and (exists (select 1 from efeito_externo f where f.escritorio_id = c.escritorio_id and f.estado = 'confirmado'
+      and case when f.resultado ->> 'sem_autor' = 'true' then f.resultado ->> 'de_fora' = 'false' and f.resultado -> 'candidatos' @> jsonb_build_array(jsonb_build_object('cartao_id', c.id)) else f.cartao_id = c.id end)
+    or exists (select 1 from conexao_execucao x where x.escritorio_id = c.escritorio_id and x.tipo = 'envio' and x.situacao = 'ok'
+      and case when x.resposta ? 'envio' then x.resposta -> 'envio' ->> 'cartao_id' = c.id when jsonb_array_length(x.saidas) = 0 then x.cartao_id = c.id else x.saidas @> jsonb_build_array(jsonb_build_object('cartao_id', c.id)) end))
+order by a.avisado desc, c.decidido_em;
+```
+
+   Em cada um, confirmar com `decidido_por` que a aprovação foi dessa pessoa. Se não foi, ver com o órgão como desfazer ou retificar.
 
 **Manifestação (tem prazo legal: começar por ela, pela data-limite mais próxima).**
 
@@ -111,7 +127,7 @@ O que pode ter saído não fica preso: a SEFAZ é perguntada sem o cartão, e a 
    - **Veio cartão novo:** a anterior não segurava envio. Aprovar, e pronto.
    - **`RETOMAR_ANTERIOR`:** a anterior ficou presa sem ter saído. Pedir com `desistir_da_parada: true` e aprovar o cartão novo.
    - **`MANIFESTACAO_EM_DUVIDA`:** a anterior pode ter saído. Este pedido já fez a Heild perguntar à SEFAZ, sem usar o cartão: seguir no passo 2.
-2. Esperar a resposta, que aparece na nota em instantes. Se ela ficou manifestada, o envio tinha chegado: acabou.
+2. Esperar a resposta, que aparece na nota em instantes. Se ela ficou manifestada, o envio tinha chegado: falta só conferir a aprovação, como acima.
 3. Se não ficou, conferir a nota no portal da NF-e. Se a manifestação está lá, informar o protocolo: `rotina.reprocessar` com o `id` que `conector.ver` lista em `parados` e `saiu: { protocolo }`.
 4. Se não está no portal: `rotina.reprocessar` com o mesmo `id`, `confirmo_que_nao_saiu: true` e o motivo. A SEFAZ é perguntada mais uma vez e, sem o evento lá, a dúvida acaba. Ela não aceita a mesma pergunta em seguida: a Heild espera cerca de dez minutos entre uma e outra. Se `conector.ver` mostrar uma recusa do órgão, ela vai junto em `recusa_vista`.
 5. Pedir `notas.manifestar` com `desistir_da_parada: true` e aprovar o cartão novo. A parada antiga fica cancelada.
@@ -429,7 +445,7 @@ Os testes estão em `notas/testes/duvida.test.ts`, "releitura do c89d6b5"; cada 
 
 A corrida entre quem desiste e um worker ainda vivo está fechada nos dois lados. Os dois prendem as mesmas linhas, na mesma ordem: a do envio (`conexao_execucao`) e depois a da reserva (`efeito_externo`). O conector grava a marca com elas presas; quem desiste lê a marca com elas presas, e encerra o envio que estava na fila morta. Um dos dois chega primeiro, e o outro vê: ou nada mais sai, nem por `rotina.reprocessar`, ou a desistência é recusada.
 
-**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral falta uma saída:** ele confere o cartão antes de consultar o órgão. Com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução para sem consultar, desistir é recusado (`PODE_TER_SAIDO`) e o pedido novo espera a reserva da antiga. Nenhum validador dos procedimentos de hoje provoca isso (o da ECD compara dados que não mudam); tirar a chave pública anterior da lista com um envio assim parado provoca. A solução é a da BE-MCP: com o envio reservado, consultar pela chave antes de parar.
+**Retomar quando a regra mudou no meio.** Na manifestação, o que pode ter saído não esbarra no prazo: retomar pergunta à SEFAZ e conclui; se ela não tiver o evento, o mesmo é repetido, e o prazo quem julga é ela. O que não saiu para em `PRAZO_VENCIDO`, e dele se desiste. **No motor em geral**, com o envio reservado e a resposta perdida, se um validador de `revalidar` ou o selo deixar de valer, a execução consulta o órgão pela chave antes de parar, e conclui se o envio tinha chegado (BE-MCP, #95). Se não aparece, para sem enviar.
 
 ## Contrato dos conectores: o que mudou a pedido das fontes abertas
 
