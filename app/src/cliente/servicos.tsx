@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fichas } from '@/ambiente/clientes'
 import { useConversaDe } from '@/ambiente/fluxos'
 import { useLoja, usePersistente } from '@/ambiente/loja'
+import { NumeroInteiro } from '@/components/compostos/blocos'
 import { Button } from '@/components/ui/button'
 import { CampoEscolha, CampoNumero } from '@/components/ui/formulario'
 import { dpDe, fiscalDe } from '@/dados/painel'
@@ -539,7 +540,7 @@ function PainelSocio({ ctx }: { ctx: Ctx }) {
         ).map(([r, v, d]) => (
           <div key={r} className="bg-surface shadow-cartao flex flex-col rounded-lg p-3">
             <span className="text-muted-foreground text-xs">{r}</span>
-            <span className="text-lg font-light tabular-nums">{v}</span>
+            <NumeroInteiro valor={v} className="text-lg" />
             <span className="text-muted-foreground text-xs">{d}</span>
           </div>
         ))}
@@ -965,7 +966,7 @@ function PainelPorPedido({ ctx }: { ctx: Ctx }) {
                 {caixas.map(([r, v, f], i) => (
                   <div key={`${i}-${r}`} className="bg-surface shadow-cartao flex flex-col rounded-lg p-3">
                     <span className="text-muted-foreground text-xs">{r}</span>
-                    <span className="text-lg font-light tabular-nums">{v}</span>
+                    <NumeroInteiro valor={v} className="text-lg" />
                     <span className="text-muted-foreground text-xs">{f}</span>
                   </div>
                 ))}

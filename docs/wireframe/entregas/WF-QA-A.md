@@ -815,6 +815,15 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
   - a `regra-siglas` não lê texto passado por propriedade, nem dado que não seja o código da atividade ou o título (nome do serviço, observação, fala). Uma sonda nas 117 rotas achou cerca de 70 lugares assim. A régua não acusa quebra neles nas larguras e nos cenários medidos, mas podem quebrar em outros. Proposta: resolver num lugar só, com um texto do kit que já segure a sigla, em vez de 70 trocas à mão.
 - **BE-SYNC:** o "hoje" único e a ligação das telas aos dados vêm depois desta junção.
 
+### Em pausa: de onde retomar
+
+Parado em 25/12 a pedido do dono. O último código com a releitura aprovada é o `317d4b40`; depois dele há só um conserto, conferido em parte.
+
+- **Feito depois do `317d4b40`:** em 360, "R$ 1.284.300,00" partia no Painel do sócio e na folha "Como está minha empresa?" (`cliente/servicos.tsx`). Passaram a usar o `NumeroInteiro`. Conferido no navegador em 360; falta o build com as regras e a régua. A régua (`ui-lab-qa`) aceita agora a largura 360.
+- **Achado pela régua em 360, por consertar** (117 rotas, `demo`, `cen:i15`, `cen:i15.tl.ve`; 351 casos, 15 achados em 7 lugares): valor partido em `#/financeiro/visao`; valor e botão "Conferir" passando 12 px da borda em `#/bpo/aprovacoes`; "NFS-e" partido no cartão de `#/financeiro/cobranca` e "e-mail" em `#/config/integrantes`, já no `demo`; "e-mail" em `#/bpo/fila`; "FIS-009" no histórico da ficha da tarefa; "America/Sao_Paulo" em `#/config/escritorio`, só com o texto longo do cenário. Em cinco deles o caminho é passar o texto por `semQuebrarCodigo`.
+- **Medido no `317d4b40`:** régua do Timesheet, 560 casos, 0 achados; `prova-numeros` inteira certa.
+- **Falta medir no código final:** `cen:i50.ts:escuro`, widgets, Lab, `prova-lotes`, `qa-edicao`, `qa-desfazer`, a suíte e os roteiros `s05b`, `s09c`, `s09d` e `qa-financeiro-bpo`.
+
 ### Próxima frente, nesta ordem
 
 Lista da coordenação, na aprovação da releitura do `ea87a3a8`. Nada disto entra no PR 73.

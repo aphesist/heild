@@ -53,7 +53,7 @@ const opcao = (nome, padrao) => {
 const frente = opcao('frente', 'ambas')
 const filtro = opcao('filtro', '') ? new RegExp(opcao('filtro', '')) : null
 const base = process.env.URL_APP || 'http://localhost:6300/'
-const todasLarguras = { 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1080: { h: 810 }, 1440: { h: 900 }, 1920: { h: 1080 } }
+const todasLarguras = { 360: { h: 800, toque: true }, 390: { h: 844, toque: true }, 768: { h: 1024, toque: true }, 1024: { h: 768 }, 1080: { h: 810 }, 1440: { h: 900 }, 1920: { h: 1080 } }
 const larguras = opcao('larguras', '390,768,1024,1080,1440,1920').split(',').map(Number).filter((l) => todasLarguras[l])
 const variantesTelas = opcao('variantes', 'demo,horizonte,membro,escuro,cen:i0,cen:i1,cen:i2,cen:i15').split(',')
 const escreverDoc = process.argv.includes('--doc')
