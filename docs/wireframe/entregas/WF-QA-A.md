@@ -817,7 +817,8 @@ Lista da coordenação, na aprovação da releitura do `ea87a3a8`. Nada disto en
 5. **Arrasto pelo teclado:** o cartão levantado ainda anda com transição de 250 ms, mesmo com movimento reduzido.
 6. **"Gerar agora" e a captura das Notas** na tabela da seção 18.
 7. **As lacunas das três regras de build**, com os números já registrados acima.
-8. **Cenários de pacote contratado** ("Só BPO", "só contabilidade") como variantes da régua.
+8. **Convites do Pix Automático:** cada gravação parte dos `extras` lidos antes do laço. Se alguém mudar os `extras` do mesmo contrato enquanto o lote anda, essa mudança é sobrescrita. Gravar a partir da linha atual.
+9. **Cenários de pacote contratado** ("Só BPO", "só contabilidade") como variantes da régua.
 
 ## Como testar
 
