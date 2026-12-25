@@ -800,6 +800,19 @@ No modo local, sem `.env.local`, no build do `e071ea37`:
   - a `regra-siglas` não lê texto passado por propriedade, nem dado que não seja o código da atividade ou o título (nome do serviço, observação, fala). Uma sonda nas 117 rotas achou cerca de 70 lugares assim. A régua não acusa quebra neles nas larguras e nos cenários medidos, mas podem quebrar em outros. Proposta: resolver num lugar só, com um texto do kit que já segure a sigla, em vez de 70 trocas à mão.
 - **BE-SYNC:** o "hoje" único e a ligação das telas aos dados vêm depois desta junção.
 
+### Próxima frente, nesta ordem
+
+Lista da coordenação, na aprovação da releitura do `ea87a3a8`. Nada disto entra no PR 73.
+
+1. **Dado de exemplo no cliente recém-cadastrado:** a faixa do topo do Painel (certificado e procuração) e os dois pré-requisitos fixos de Obrigações.
+2. **Proposta ainda não aceita não é cobrada.** Hoje quem está em "proposta" aparece em "Sem contrato" e em "Trazer o financeiro", pode ganhar contrato e ser faturado; e um prospect com contrato ativo entra no faturamento, no Pix e no reajuste (só por troca manual de estado; a semente não tem nenhum). Usar `jaECliente` em `semContrato`, em `vigentes` e no `segue` de `cartoes.ts`, com os cinco estados na prova.
+3. **O 142 escrito no texto das mensagens do chat** (`dados/exemplo.ts`, `dados/simulacao.ts`): com um encerrado, a mensagem diz 142 e o cartão, 141.
+4. **Três avisos de sucesso que ainda mentem em caminho raro:** cartas de reajuste num segundo cartão da mesma competência; "Cobrar em lote" das Obrigações, que conta tarefa concluída entre o pedido e o "sim"; e "Trazer o financeiro", que diz "Paridade conferida" com todos os contratos recusados.
+5. **Arrasto pelo teclado:** o cartão levantado ainda anda com transição de 250 ms, mesmo com movimento reduzido.
+6. **"Gerar agora" e a captura das Notas** na tabela da seção 18.
+7. **As lacunas das três regras de build**, com os números já registrados acima.
+8. **Cenários de pacote contratado** ("Só BPO", "só contabilidade") como variantes da régua.
+
 ## Como testar
 
 ```bash
