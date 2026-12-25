@@ -181,6 +181,8 @@ O certificado que o banco emite (Pix da Efí e Inter) já tem onde ficar, desde 
 - `servidor/src/limites.ts`: `HEILD_LIMITE_WEBHOOK`.
 - Na junção com o CRM (#67), `servidor/src/executor/assinatura.ts` ficou com uma lista só de operações do sistema (as duas do CRM e as duas da régua) e uma regra só (seção 22). A categoria `cobranca_honorarios` entrou nas tabelas por categoria: `pacotes/crm/src/registro.ts`, `pacotes/crm/src/ferramentas/mensagens.ts` e `pacotes/integrantes/src/envio.ts`.
 - `servidor/src/executor/aprovacao.ts`: no cartão pedido pelo sistema, os `argumentos` só aceitam os campos que o sistema põe ali: um `cliente_id` posto à mão é recusado (seção 23, E). E a operação pode dizer com que entrada nasce o cartão que substitui o caducado (o nome de quem recebe).
+- `servidor/src/executor/aprovacao.ts`: a operação do sistema pode responder que não sai mais (`nao_sai`). O cartão cai, o que ela gravou fica, e quem aprovou lê o motivo, em 422 (seção 24, 5).
+- `servidor/src/banco/semear.ts`: a semente da demonstração preenche `valor_pago` da cobrança e da parcela, pela conta da migração (seção 24, 6).
 - `app/src/ambiente/cartoes-servidor.ts`: o cartão mostra o cliente do alvo assinado antes do que está em `argumentos` (seção 23, E). É mudança em `app/`, feita a pedido da leitura.
 - `servidor/test/traducao-modulos.test.ts`: três usuários se revezam. Com as ferramentas novas, um só passava do teto de pedidos por minuto (429).
 - `pacotes/crm/testes/sexta-revisao.test.ts`: `cobranca_honorarios` saiu da lista das categorias que levam dado, e tem teste próprio.
@@ -295,22 +297,22 @@ Contra Postgres 16 local, com RLS, e provedores simulados. O simulador valida ca
 | Suíte | Resultado |
 |---|---|
 | `npm run test:e7b`: regras, provedores, workers reais, RLS, índices e cartão só pelo executor | 80 passam, 3 rodadas seguidas |
-| `npm test`: servidor, com 323 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 997 passam e 2 pulados (contas na nuvem, já eram). 3 rodadas seguidas |
+| `npm test`: servidor, com 338 testes do Financeiro de ponta a ponta, o teste por modelo (seção 13) e o da marca em dinheiro (seção 17) | 1.068 passam e 2 pulados (contas na nuvem, já eram). 3 rodadas seguidas |
 | `npm run test:b2` | 60 passam, 3 rodadas seguidas |
-| `npm run test:b3` | 214 passam, 3 rodadas seguidas |
+| `npm run test:b3` | 215 passam, 3 rodadas seguidas |
 | `npm run test:e4a`: cofre, conectores e notas | 112, 90 e 158 passam, 3 rodadas seguidas |
-| CRM | 529 passam, 3 rodadas seguidas |
+| CRM (`npm run test:e6`) | 629 passam, 3 rodadas seguidas |
 | `npm run test:mcp` | 170 passam, 3 rodadas seguidas |
-| Tela, modo `local` | 17 de 17 roteiros, 817 checagens, uma rodada, antes da junção com o #96, que só mexe no cofre e nas notas |
-| Tela, modo `api` | 21 de 22 roteiros, uma rodada, também antes do #96: 1.164 checagens passam e 1 cai, no `identidade-da-sessao` (intermitente, corrigido pela BE-SYNC fora daqui) |
+| Tela, modo `local` | 17 de 17 roteiros, 817 checagens, uma rodada |
+| Tela, modo `api` | 21 de 22 roteiros, uma rodada: 1.165 checagens passam e 1 cai, no `identidade-da-sessao` (intermitente, corrigido pela BE-SYNC fora daqui) |
 | Agente no servidor e fontes abertas | 23 (1 pulado) e 80 passam, 3 rodadas seguidas |
-| Teste por modelo, fora do CI | 42 sementes com 200 roteiros cada, antes das três últimas junções com o `backend`; depois delas, no código final, 10 sementes com 200 roteiros: 61005, 71003, 41002, 90001, 95001 e 97001 a 97005, estas nunca usadas antes. Todas passam |
+| Teste por modelo, fora do CI, sobre esta junção | Marca: 12 sementes com 100 roteiros cada (61005, 71003, 41002, 90001, 95001, 97001 a 97005, 99105 e 99106). Dinheiro que entra: 6 sementes com 200 (64001, 61005, 90001, 99105, 99106 e 99107). Todas passam |
 
 Cobertos: webhook duplicado, em paralelo e fora de ordem; pagamento parcial, a maior e estorno; queda antes e depois de o provedor criar a cobrança; worker morto no meio; alçada, segregação e dois Administradores; lote repetido; mês fechado; vazamento entre escritórios; encerrar a cobrança com a chamada de emissão no ar; edição pelo aprovador; troca de credencial; baixa manual antes do aviso. Com 60 mil cobranças, em 3 escritórios, as 24 consultas capturadas usam índice, e a leitura mais lenta levou cerca de 0,2 s nesta máquina.
 
 Nenhum teste compara data fixa com o relógio de verdade: o Financeiro usa relógio injetado. Conferido com o relógio do Node 200 dias adiantado.
 
-As três rodadas são sobre o `backend` 73a62b33 (#92, #94 e #96) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
+As três rodadas são sobre o `backend` 2d5b3864 (#91 e #93) trazido por merge. A suíte do Financeiro também passa inteira com a porta genérica fechada (`HEILD_PORTA_GENERICA_FECHADA=1`). Cada rodada cria um banco de nome sorteado e apaga só ele.
 
 Não testado: provedores reais, a emissão pelo cofre e pela execução dos conectores (seção 4) e o mTLS na borda.
 
@@ -884,7 +886,7 @@ Do livro do próprio modelo, onde o sistema estava certo: 41002/77, 90016/94, 90
 
 ## 24. Releitura do `6f2dd739`: item → o que foi feito
 
-As regressões têm o nome "13ª".
+As regressões têm o nome "13ª". Desfazendo cada correção, uma de cada vez (11 mutações), a regressão dela cai.
 
 | Item | O que foi feito |
 |---|---|
@@ -892,14 +894,16 @@ As regressões têm o nome "13ª".
 | **2.** A guarda alcançável | Regressão com o roteiro da releitura |
 | **3.** O modelo | Abaixo |
 | **4.** O cartão do lote | As 10 de maior valor, o total e as contagens por data; a lista do lote com a data de agora |
-| **5.** Cartão preso | A conversa ganhou canal (ou deixou de existir) depois do pedido: o cartão cai com o motivo, o passo fica `a_escrever` (ou `sem_conversa`) com o texto, e a gestão é avisada, como em quem já tinha canal |
+| **5.** Cartão preso | A conversa ganhou canal (ou deixou de existir) depois do pedido: o cartão cai com o motivo, o passo fica `a_escrever` (ou `sem_conversa`) com o texto, e a gestão é avisada, como em quem já tinha canal. Pedido por uma pessoa, o lembrete a quem tem canal continua recusado na hora |
 | **6.** `valor_pago` do que já estava pago | A migração preenche: a cobrança e a parcela pagas, pelo valor delas; a que recebeu em parte ou virou acordo, pelos recebimentos confirmados. Vem antes dos gatilhos do mês, e vale também em mês fechado. Conferido com a migração aplicada a um banco com as cobranças antigas dentro. A semente da demonstração, que entra depois da migração, faz a mesma conta (`servidor/src/banco/semear.ts`) |
-| Achado aqui, pelo livro novo do modelo | A marca em dinheiro sem baixa criava crédito, ele voltava ao cliente, e a marca caía. O caixa ficava certo, negativo, mas o aviso não dizia que saiu dinheiro que nunca entrou. Agora diz quanto ("13ª, 3") |
+| Achado aqui, pelo livro novo do modelo | A marca em dinheiro sem baixa criava crédito, ele voltava ao cliente, e a marca caía. O caixa ficava certo, negativo, mas o aviso não dizia que saiu dinheiro que nunca entrou. O mesmo na devolução anotada aqui por mais do que o provedor devolveu, quando são a mesma. Agora os dois dizem quanto ("13ª, 3") |
 
 ### O modelo
 
-- **A baixa já devolvida.** Quatro roteiros em cada 50 da marca devolvem a baixa inteira, juntam a ela um boleto maior, usam ou não o crédito que nasce, e trocam a resposta. O teste exige um mínimo de vezes com o crédito já devolvido e a troca recusada.
-- **64001/109.** A conta do prejuízo contava uma parte arquivada. Era do modelo; o sistema estava certo.
+Com o **defeito A reposto** (a troca que recriava crédito já devolvido), 6 sementes com 100 roteiros da marca cada (61005, 71003, 41002, 90001, 97001 e 99101) fazem **42 acusações**: 36 do M17 e 6 do M2. Todas caem, em 5 a 9 roteiros cada, e a contagem é por baixo: cada metade da semente para na quinta falha. Antes, o sorteio não chegava lá.
+
+- **A baixa já devolvida.** Um roteiro em cada dez da marca devolve a baixa inteira, junta a ela um boleto maior, usa ou não o crédito que nasce, e troca a resposta. Metade deles vai certo ao crédito já devolvido. O teste exige um mínimo de vezes com o crédito já devolvido e a troca recusada.
+- **64001/109.** A conta do prejuízo contava uma parte arquivada. Era do modelo; o sistema estava certo. Também do modelo, 99105/58: R$ 1,99 tomados por tarifa numa devolução parcial, com a do provedor ainda em dúvida.
 - **Livro do usado.** O que pagou outra cobrança, o que voltou e o que ficou retido se contam no roteiro. Quando uma cobrança sai do contas a receber, o que ela tinha como pago, e por quem, passa ao livro: dali em diante ele não muda (M18), e o que o dinheiro de pé não cobre é falta, e não crédito. O crédito esperado não usa mais `extras.ficou_pago`, nem a soma das faltas, nem as notificações.
 - **M17.** Se voltou ao cliente mais do que entrou, pelo livro, a gestão leu o valor. É o que acusa o crédito que nasce de novo depois de devolvido.
 

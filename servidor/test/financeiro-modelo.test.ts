@@ -108,6 +108,8 @@ const caixa = async (): Promise<Meses> => {
 
 beforeAll(async () => {
   LIMITES.equipe.porMinuto = 1_000_000
+  // O cliente entra em cada roteiro que contesta: numa máquina folgada, passa de 30 por minuto.
+  LIMITES.login.porMinuto = 1_000_000
   inicio = (await adm`select now() as t`)[0]!.t as Date
   definirRelogio(() => new Date(HOJE))
   definirRelogioDosCartoes(agora)
@@ -498,8 +500,8 @@ async function roteiro(semente: number, n: number, trilha: string[]) {
     if (tem !== esperado) trilha.push(`  = caixa ${tem}, razão ${esperado}`)
     const pago = centavos((await cobranca(c.id)).valor_pago) + centavos((await cobranca(segunda.id)).valor_pago)
     const saldo = await credito()
-    // Do livro do roteiro: o que voltou a mais do que entrou (o crédito devolvido, e depois o boleto inteiro) é prejuízo, e não crédito negativo; o que ficou de um devolvido pelo líquido é a tarifa, que é do provedor.
-    const doLivro = movimentos.reduce((t, m) => t + Math.max(0, saiu(m) - entrou(m)) - (m.devolvido && saiu(m) ? Math.max(0, entrou(m) - saiu(m)) : 0), 0)
+    // Do livro do roteiro: o que voltou a mais do que entrou (o crédito devolvido, e depois o boleto inteiro) é prejuízo, e não crédito negativo; o que ficou de um devolvido pelo líquido é a tarifa, que é do provedor. Se só voltou uma parte, e a devolução do provedor ainda espera resposta, não há tarifa.
+    const doLivro = movimentos.reduce((t, m) => t + Math.max(0, saiu(m) - entrou(m)) - (m.devolvido && saiu(m) > m.em_parte ? Math.max(0, entrou(m) - saiu(m)) : 0), 0)
     // Depois de um erro da pessoa, o sistema pode ter ligado o dinheiro ao movimento errado, e o livro não diz em que registro ele está: aí, e só aí, a mesma diferença se lê do sistema (DECLARADO em BE-E7B.md, seção 23).
     const [doSistema] = !erros.size ? [] : await adm`select
       (select coalesce(sum(x.valor), 0) from recebimento x join recebimento o on o.escritorio_id = x.escritorio_id and o.id = x.parte_de where x.escritorio_id = ${ESC} and x.cliente_id = ${cliente} and x.arquivado_em is null and x.situacao = 'estornado' and o.situacao = 'estornado' and o.valor_estornado is null)
