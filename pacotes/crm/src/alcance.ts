@@ -22,11 +22,6 @@ function exigir(ctx: CtxDaLeitura, alvo: Alvo, ausente: ErroRegra): void {
   exigirVer(ctx, alvo, ausente)
   ctx.autorizar?.(alvo)
 }
-/** O que impede a conta de usar o CRM, seja qual for o alvo (módulo, bloqueio): isso se diz. */
-export function impedimentoDaConta(ctx: ContextoExec): string | null {
-  const d = autorizarFerramenta(ctx, caixa, {})
-  return d.permitido ? null : d.motivo
-}
 
 export const naoAchou = (o_que: string, campo: string) => new ErroRegra('NAO_ENCONTRADO', o_que, campo)
 export const ehNaoAchou = (e: unknown): e is ErroRegra => e instanceof ErroRegra && e.codigo === 'NAO_ENCONTRADO'

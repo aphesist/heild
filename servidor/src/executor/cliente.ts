@@ -96,7 +96,6 @@ const ATENDEM_O_CLIENTE = ['fiscal', 'notas', 'contabil', 'dp', 'societario', 'c
  * se está visível, os dados e a ficha o servidor escreve por cima; outra coluna preenchida é recusada.
  */
 const DO_DOCUMENTO = new Set(['id', 'escritorio_id', 'cliente_id', 'tipo', 'competencia', 'nome_arquivo', 'mime', 'tamanho_bytes', 'hash_sha256', 'origem', 'enviado_por_tipo', 'enviado_por_id', 'backend_id', 'caminho', 'visivel_ao_cliente', 'versao', 'versao_de', 'tarefa_id', 'mensagem_id', 'metadados', 'extras', 'ordem', 'criado_em', 'atualizado_em', 'versao_linha'])
-const QUEM_ENVIOU = ['origem', 'enviado_por_tipo', 'enviado_por_id'] as const
 
 export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, escritas: { tabela: NomeTabela; id: string; linha: Registro | null }[]): Promise<void> {
   if (ctx.ator.tipo !== 'pessoa_cliente') return
@@ -216,8 +215,7 @@ export async function conferirCliente(tx: Tx, bs: BancoServidor, ctx: Contexto, 
       })
       c.criado_em = c.atualizado_em = c.ultima_mensagem_em = await agora()
     }
-    // Quem mandou o arquivo é quem entrou no app: ele não envia por alguém do escritório, nem troca depois quem enviou.
-    if (tabela === 'documento' && linha && antes) for (const c of QUEM_ENVIOU) (linha as Linha)[c] = antes[c]
+    // Quem mandou o arquivo é quem entrou no app: ele não envia por alguém do escritório.
     if (tabela === 'documento' && linha && !antes) {
       const doc = linha as Linha
       soEstas('documento', doc, DO_DOCUMENTO)

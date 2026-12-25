@@ -31,7 +31,7 @@ import {
 } from '@heild/processos'
 import type { AdaptadorCanal, Conector } from './adaptadores/contrato.ts'
 import type { Armazem } from './armazem.ts'
-import { ehNaoAchou, impedimentoDaConta, type CtxDaLeitura } from './alcance.ts'
+import { ehNaoAchou, type CtxDaLeitura } from './alcance.ts'
 import { conferirPedido } from './destino.ts'
 import type { Buscar, PortaSegredos } from './externo.ts'
 
@@ -251,20 +251,16 @@ export function ferramentaCrm<E extends z.ZodObject, S = null, R = null>(d: Deps
   const leitura = meta.nivel === 'ler'
   const entrada = (leitura ? o.entrada : o.entrada.extend({ validar_apenas: z.boolean().optional(), chave_idempotencia: z.string().min(8).max(200).optional() })).strict()
   const carregar = async (tx: Tx, e: z.output<E>, ctx: CtxDaLeitura) => (o.carregar ? o.carregar(tx, e, ctx) : ({ alvo: {} as Alvo, s: null as S } as Carregado<S>))
-  /** A leitura do pedido: o que não depende do registro se diz antes de lê-lo, e o que não se vê responde como o que não existe. */
-  const ler = async (tx: Tx, e: z.output<E>, ctx: ContextoExec) => {
+  /**
+   * A leitura do pedido: o que não se vê responde como o que não existe (`alcance.ts`). O que não depende do registro
+   * (módulo, papel, setor fixo) o registro de ferramentas já conferiu; falta só a conta de cliente.
+   */
+  const ler = (tx: Tx, e: z.output<E>, ctx: ContextoExec) => {
     daEquipeOuDoCliente(ctx)
-    const semAlvo = meta.setor === 'alvo' ? null : autorizarFerramenta(ctx, meta, {})
-    if (semAlvo && !semAlvo.permitido) throw new ErroPermissao(o.nome, semAlvo.motivo)
-    try {
-      return await carregar(tx, e, { ...ctx, autorizar: (alvo) => {
-        const dec = autorizarFerramenta(ctx, meta, alvo)
-        if (!dec.permitido) throw new ErroPermissao(o.nome, dec.motivo)
-      } })
-    } catch (erro) {
-      const motivo = ehNaoAchou(erro) ? impedimentoDaConta(ctx) : null
-      throw motivo ? new ErroPermissao(o.nome, motivo) : erro
-    }
+    return carregar(tx, e, { ...ctx, autorizar: (alvo) => {
+      const dec = autorizarFerramenta(ctx, meta, alvo)
+      if (!dec.permitido) throw new ErroPermissao(o.nome, dec.motivo)
+    } })
   }
 
   const daEquipeOuDoCliente = (ctx: ContextoExec) => {

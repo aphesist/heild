@@ -175,6 +175,25 @@ describe('autorização, dono, estado', () => {
     expect(vazou).toEqual([])
   })
 
+  it('o login do cliente é recusado em tudo o que é da equipe, também sobre a conversa e o contato da empresa dele', async () => {
+    const w = await mundo('c-1', 'fiscal', 'remetente a confirmar')
+    for (const [nome, pedir] of Object.entries(PEDIDOS)) expect([nome, await cliente(nome, pedir(w, 'fiscal'))]).toEqual([nome, expect.objectContaining({ resultado: 'negado', ...(['conversa.responder', 'conversa.criar'].includes(nome) ? { motivo: 'O atendimento do escritório não está disponível na conta de cliente.' } : {}) })])
+  })
+
+  it('quem vê e não pode ouve que não pode, antes do estado; o setor que a pessoa mesma escreveu, idem; e a tentativa sobre o que não se vê fica na trilha', async () => {
+    const w = await mundo('c-1', 'gestao_atendimento', 'transferida')
+    await novo('excecao_tela', { usuario_id: 'u-gestora', tela_ou_ferramenta: 'aba.gestao_atendimento', efeito: 'liberar', nivel_max: 'ler', motivo: 'Em treinamento', vigente_de: '2026-01-01' })
+    const gestora = comoPessoa('u-gestora')
+    expect(await gestora('conversa.obter', { conversa_id: w.conversa })).toMatchObject({ resultado: 'ok' })
+    expect(await gestora('mensagem.enviar_modelo', { conversa_id: w.conversa, modelo_id: w.modelo, registro_id: w.documento })).toMatchObject({ resultado: 'negado', motivo: 'Sua conta só pode ver aqui.' })
+    await sql`update excecao_tela set arquivado_em = now() where escritorio_id = ${s.esc}`
+    for (const identidade_id of [w.identidade, randomUUID()]) expect(await comoPessoa('u-fiscal')('conversa.criar', { setor: 'dp', identidade_id })).toMatchObject({ resultado: 'negado' })
+    const negados = async () => (await sql`select count(*)::int as n from evento where escritorio_id = ${s.esc} and nome = 'conversa.assumir' and resultado = 'negado'`)[0]!.n as number
+    const antes = await negados()
+    for (const conversa_id of [w.conversa, randomUUID()]) await comoPessoa('u-fiscal')('conversa.assumir', { conversa_id })
+    expect(await negados()).toBe(antes + 2)
+  })
+
   it('a comparação não é vazia: a quem vê tudo, o que existe e o que não existe respondem diferente', async () => {
     const admin = comoPessoa('u-admin')
     const iguais: string[] = []

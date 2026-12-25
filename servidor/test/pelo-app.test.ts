@@ -153,7 +153,7 @@ describe('a conversa do app, escrita pelo cliente', () => {
     for (const [n, x] of [{ corpo: 'Oi' }, item({ anexos: [{ nome: 'x.pdf', tipo: 'pdf' }] }), item({ audio: { duracao: '0:05', transcricao: '' } })].entries()) expect((await gravar(`zz-vazia-ok-${n}`, x)).status, JSON.stringify(x)).toBe(200)
   })
 
-  it('o documento que o cliente manda é dele: quem enviou, a origem, a ficha e o caminho são do servidor, e isso não muda depois', async () => {
+  it('o documento que o cliente manda é dele: quem enviou, a origem, a ficha e o caminho são do servidor, e o app não muda isso depois', async () => {
     const [p] = await adm`insert into pessoa (escritorio_id, nome, tipo) values (${ESC}, 'Lívia Prado', 'cliente') returning id`
     const cliente = await entrar(app, { escritorio_id: ESC, cliente_id: 'c1', pessoa_id: String(p!.id) })
     const doc = (id: string, x: object = {}) => ({ id, cliente_id: 'c1', tipo: 'extrato', competencia: '2026-10', nome_arquivo: `${id}.pdf`, mime: 'application/pdf', tamanho_bytes: 10, hash_sha256: 'x', caminho: '', backend_id: 'a1', origem: 'upload_cliente_app', visivel_ao_cliente: false, versao: 1, ...x })
@@ -174,8 +174,10 @@ describe('a conversa do app, escrita pelo cliente', () => {
     const versao = await gravar(doc('zz-forja-3', { versao_de: 'zz-doc-alheio' }))
     expect([versao.status, versao.corpo.codigo, versao.corpo.campo]).toEqual([403, 'NEGADO', 'documento.versao_de'])
     expect((await gravar(doc('zz-forja-4', { versao_de: 'zz-forja' }))).status).toBe(200)
-    // Depois de gravado, quem enviou também não se troca.
-    await gravar({ ...doc('zz-forja'), ...forjado })
+    // Depois de gravado, o app dele não muda o documento por nenhuma das duas portas.
+    const troca = await operacao(app, cliente, { tipo: 'operacao', operacao: 'documentos.atualizar', argumentos: ['zz-forja', { ...doc('zz-forja'), ...forjado }, { ferramenta: 'documento.registrar_entrega', texto: 'x' }] })
+    expect([troca.status, troca.corpo.codigo]).toEqual([403, 'FORA_DO_APP_CLIENTE'])
+    expect((await gravar(doc('zz-forja', forjado))).corpo.codigo).toBe('FORA_DO_APP_CLIENTE')
     expect(await ler('zz-forja')).toMatchObject(do_servidor)
   })
 
