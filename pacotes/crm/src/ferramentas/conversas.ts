@@ -92,8 +92,10 @@ export async function conferirAnexos(tx: Tx, c: DeQuemE, ids: string[]) {
 }
 /** No app o cliente abre o documento pelo login dele: o que o escritório não liberou apareceria na conversa e não abriria. */
 async function exigirLiberados(tx: Tx, c: Conversa, ids: string[]) {
-  const [x] = await tx`select nome_arquivo from documento where id = any(${ids}) and (cliente_id is distinct from ${c.cliente_id} or not visivel_ao_cliente and enviado_por_tipo is distinct from 'pessoa') limit 1`
-  if (x) throw new ErroRegra('DOCUMENTO_NAO_LIBERADO', `“${nomeComoTexto(String(x.nome_arquivo))}” não está liberado ao cliente, e ele não o abriria no app. Libere o documento antes de anexar.`, 'documento_ids')
+  // De quem ele é vem antes: a recusa abaixo diz o nome do arquivo, e o de outra empresa não se diz.
+  await conferirAnexos(tx, c, ids)
+  const [x] = await tx`select nome_arquivo from documento where id = any(${ids}) and not visivel_ao_cliente and enviado_por_tipo is distinct from 'pessoa' limit 1`
+  if (x) throw new ErroRegra('DOCUMENTO_NAO_LIBERADO', `“${nomeComoTexto(String(x.nome_arquivo))}” não está liberado ao cliente, e ele não o abriria no app. Para liberar, use “Mostrar ao cliente” no documento, em Arquivos, e anexe de novo.`, 'documento_ids')
 }
 type Anexos = Awaited<ReturnType<typeof conferirAnexos>>
 /** O que o cartão guarda dos anexos, dentro da assinatura: qual arquivo, com que nome e o que o distingue de outro igual. */

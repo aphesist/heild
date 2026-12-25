@@ -105,11 +105,17 @@ describe('responder pelo app', () => {
     const a = await noApp(c, { responsavel_id: 'u-ana' })
     const responder = (documento_ids: string[]) => chamar(m, c.esc, 'u-ana', 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids })
     const interno = await arquivo(m, sql, c)
-    expect(await responder([interno])).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO' })
+    expect(await responder([interno])).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO', mensagem: expect.stringContaining('“Mostrar ao cliente”') })
     expect(await integrante(c, 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [interno] })).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO' })
     const alheio = await guiaLiberada(m, sql, c)
     await sql`update documento set cliente_id = 'c-2' where escritorio_id = ${c.esc} and id = ${alheio}`
-    expect(await responder([alheio])).toMatchObject({ codigo: 'DOCUMENTO_NAO_LIBERADO' })
+    // De outra empresa, a recusa é a mesma dos outros canais, liberado lá ou não, e não diz o nome do arquivo.
+    for (const visivel of [true, false]) {
+      await sql`update documento set visivel_ao_cliente = ${visivel} where escritorio_id = ${c.esc} and id = ${alheio}`
+      expect(await responder([alheio])).toMatchObject({ codigo: 'DOCUMENTO_DE_OUTRO_CLIENTE', mensagem: 'Um dos anexos é de outro cliente.' })
+    }
+    await sql`update documento set cliente_id = null, visivel_ao_cliente = true where escritorio_id = ${c.esc} and id = ${alheio}`
+    expect(await responder([alheio])).toMatchObject({ codigo: 'ANEXO_SEM_CLIENTE' })
     const [x, y] = [await guiaLiberada(m, sql, c), await guiaLiberada(m, sql, c)]
     // Deixou de estar liberado com o cartão esperando: também não vai.
     const p = await integrante(c, 'conversa.responder', { conversa_id: a.id, texto: 'Segue.', documento_ids: [x] })

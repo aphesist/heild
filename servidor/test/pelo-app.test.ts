@@ -6,7 +6,7 @@ import { extensaoCrm, gesEmailTriar } from '@heild/crm'
 import { assinarCartao, assinaturaConfere } from '../src/executor/assinatura.ts'
 import { criarApp } from '../src/app.ts'
 import { config } from '../src/config.ts'
-import { sqlAdmin, sqlApi } from '../src/banco/pg.ts'
+import { noEscritorio, sqlAdmin, sqlApi } from '../src/banco/pg.ts'
 import { desligarProcessos, ligarProcessos } from '../src/b2.ts'
 import { entrar, ferramenta, operacao } from './ajuda.ts'
 
@@ -140,8 +140,20 @@ describe('a conversa do app, escrita pelo cliente', () => {
     expect((await adm`select status from conversa where escritorio_id = ${ESC} and id = ${vazia.id}`)[0]!.status).toBe('aguardando_cliente')
   })
 
-  it('o pedido de serviço e o nome confirmado não se apagam: a segurança de linha não tem política para isso', async () => {
-    for (const t of ['interesse_servico', 'pessoa_nome_confirmado']) expect(await adm`select 1 from pg_policy where polrelid = ${t}::regclass and polcmd in ('d', '*')`, t).toHaveLength(0)
-    expect(await adm`select 1 from pg_class where relname in ('interesse_servico', 'pessoa_nome_confirmado') and relrowsecurity and relforcerowsecurity`).toHaveLength(2)
+  it('o pedido de serviço e o nome confirmado não se apagam: com o papel da API, o `delete` não alcança linha nenhuma', async () => {
+    const linhas = {
+      interesse_servico: { escritorio_id: ESC, cliente_id: 'c1', servico_id: 'zz-servico', pessoa_nome: 'Lívia Prado' },
+      pessoa_nome_confirmado: { escritorio_id: ESC, pessoa_id: 'zz-pessoa', nome: 'Lívia Prado' },
+    }
+    for (const [t, linha] of Object.entries(linhas)) {
+      await adm`insert into ${adm(t)} ${adm(linha)}`
+      const quantas = async () => (await adm`select count(*)::int as n from ${adm(t)}`)[0]!.n as number
+      const antes = await quantas()
+      const [vistas, apagadas] = await noEscritorio(sqlApi(), { sub: 'u1', escritorio_id: ESC }, async (tx) => [(await tx`select 1 from ${tx(t)}`).length, (await tx`delete from ${tx(t)}`).count])
+      // O papel lê as linhas: não apaga por não poder, e não por não ver.
+      expect(vistas, t).toBeGreaterThan(0)
+      expect(apagadas, t).toBe(0)
+      expect(await quantas(), t).toBe(antes)
+    }
   })
 })
