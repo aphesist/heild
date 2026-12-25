@@ -452,24 +452,28 @@ Na subida, cartões do executor ainda pendentes deixam de valer, porque têm o h
 
 ## Testes
 
-Rodados em 24/12/2026 (UTC), contra Postgres 16 local com RLS, sobre o `backend` em `d31b11f`, uma suíte por vez. É a rodada feita depois dos dois envios e dos avisos sem dono, toda verde. A de antes dela pegou uma regressão que os blocos filtrados não mostravam: o mesmo job entregue de novo, ainda parado na porta, impedia o pedido de concluir. Com o `backend` em `544bb20` (#92 e #94), `desistir.ts` e o setor do evento corrigidos, as oito suítes rodaram inteiras de novo: são os números da tabela.
+Rodados em 24 e 25/12/2026 (UTC), contra Postgres 16 local com RLS, uma suíte por vez, todas inteiras sobre a junção com o `backend` em `012d8f90` (#91 e #96).
+
+**Uma queda sem causa achada, na tela.** Na primeira rodada sobre a junção, `s06-timesheet` parou depois de sete checagens: o botão "Classificar" do primeiro intervalo sem registro não apareceu em 30 s, e os outros 21 roteiros passaram. O mesmo roteiro passou depois 12 vezes: uma sozinho, nove em três faixas ao mesmo tempo, uma com o relógio do navegador na hora da queda e uma na segunda rodada inteira, que é a da tabela. (Mais dois ensaios, num banco reaproveitado sem semear de novo, passaram desse ponto e pararam adiante, no aceite do termo que já constava.) A API não registrou erro. Nem esta entrega nem o #91 mexem na tela ou nos dados do timesheet, mas a causa não é conhecida.
 
 | Suíte | Resultado |
 |---|---|
 | MCP aberto (`npm run test:mcp`) | 171 passaram |
-| API (`npm test`) | 666 passaram, 2 pulados (os da nuvem) |
+| API (`npm test`) | 676 passaram, 2 pulados (os da nuvem) |
 | Agente local (`npm run test:e4b`) | 23 passaram, 1 pulado |
 | Fontes públicas (`npm run test:abertos`) | 80 passaram |
-| Motor (`npm run test:b2`) | 175 passaram |
-| Integrantes (`npm run test:b3`) | 215 passaram |
-| CRM (`npm run test:e6`) | 528 passaram |
-| Cofre, conectores e notas (`npm run test:e4a`) | 184, 96 e 157 passaram |
-| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1159 checagens |
+| Motor (`npm run test:b2`) | 185 passaram |
+| Integrantes (`npm run test:b3`) | 216 passaram |
+| CRM (`npm run test:e6`) | 628 passaram |
+| Cofre, conectores e notas (`npm run test:e4a`) | 191, 96 e 167 passaram |
+| Tela no modo `api` (`npm run suite -- --modo=api`, em `app/`) | 22 de 22 roteiros, 1160 checagens |
 | Typecheck, lint, tipos do app e contratos | sem erro |
 
 **Prova por retirada do motor e da aprovação que cai:** cada defesa foi tirada sozinha, 106 no total (91 antes de juntar o CRM, 2 da junção e 13 do cartão que se lê; as de antes não foram repetidas depois), incluídos os gatilhos do banco, a passada única, as respostas atrasadas do órgão e os dois avisos que a junção com o CRM pôs lado a lado. Em todas, o teste dela caiu. Três só caíram depois de ganhar teste próprio: o aceite que chega com a chave já com outro pedido, o "já tinha" depois da palavra da pessoa, e o prazo que o conector que explica a própria dúvida não conhece.
 
 Mais 37 defesas entraram com os dois envios e os avisos sem dono, 143 ao todo, e o teste de cada uma caiu ao tirá-la. As 106 de antes não foram repetidas. Quatro das novas só caíram depois de ganhar teste próprio: a recusa que chega quando o aceite já está registrado, o envio que passou pela porta e nunca teve resposta, reler o que ficou no órgão com o cartão já caído, e o aviso guardado que só interessa ao setor certo.
+
+Mais 23 entraram depois, 166 ao todo, e o teste de cada uma também caiu: 12 das correções da leitura do `155a7b1c` (o que o motor afirma do envio, o arquivo relido ao aprovar) e 11 do ato registrado com a aprovação a conferir. As 143 de antes não foram repetidas.
 
 **Espera ou corrida?** Os testes acordam a fila a cada 100 ms para terminar logo, e isso podia esconder uma corrida. O `ecd.test.ts` inteiro rodou sem o despertar (`HEILD_TESTE_SEM_DESPERTAR=1`), em cinco cópias ao mesmo tempo, com 12 processos ocupando os 4 núcleos (carga entre 10 e 14). Com a espera de 20 s, as cinco falharam, em 14 casos, todos da tabela das combinações e todos do mesmo jeito: o pedido ainda se preparava, em passos diferentes e sem erro, porque a fila sozinha olha de tempos em tempos. Com a espera de 60 s, dez de dez passaram. É só espera, não corrida: 60 s passou a ser o padrão dos testes do motor (`HEILD_TESTE_ESPERA_MS` muda).
 
