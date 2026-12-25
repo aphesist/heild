@@ -485,6 +485,8 @@ Mais 37 defesas entraram com os dois envios e os avisos sem dono, 143 ao todo, e
 
 Mais 23 entraram depois, 166 ao todo, e o teste de cada uma também caiu: 12 das correções da leitura do `155a7b1c` (o que o motor afirma do envio, o arquivo relido ao aprovar) e 11 do ato registrado com a aprovação a conferir. As 143 de antes não foram repetidas.
 
+Mais 19 entraram com a releitura do `1f43c3f8` (as frases do envio único e do recibo sem dono, a palavra não desmentida, os avisos em nome de quem aprovou, a marca em cada lugar e o pedido parado que já está no órgão), 185 ao todo, e o teste de cada uma também caiu. As 166 de antes não foram repetidas.
+
 **Espera ou corrida?** Os testes acordam a fila a cada 100 ms para terminar logo, e isso podia esconder uma corrida. O `ecd.test.ts` inteiro rodou sem o despertar (`HEILD_TESTE_SEM_DESPERTAR=1`), em cinco cópias ao mesmo tempo, com 12 processos ocupando os 4 núcleos (carga entre 10 e 14). Com a espera de 20 s, as cinco falharam, em 14 casos, todos da tabela das combinações e todos do mesmo jeito: o pedido ainda se preparava, em passos diferentes e sem erro, porque a fila sozinha olha de tempos em tempos. Com a espera de 60 s, dez de dez passaram. É só espera, não corrida: 60 s passou a ser o padrão dos testes do motor (`HEILD_TESTE_ESPERA_MS` muda).
 
 **As 54 combinações da dúvida**, como o teste `frases da dúvida` as viu (as de mesma frase e mesmo desfecho estão juntas). "As três" são: a resposta se perdeu, o conector ficou em dúvida, a resposta veio ilegível. Em todas, até a última etapa o órgão não tinha recebido nada, e em nenhuma recebeu mais de uma transmissão, contada por chave e pelo hash do arquivo. Nas de prazo acabado, um pedido novo para antes do cartão.
