@@ -899,7 +899,15 @@ Quatro pontos anotados pela coordenação ao integrar o #91. O servidor montava 
 
 ### Testes desta parte
 
-@@TESTES@@
+| Suíte | Resultado |
+| --- | --- |
+| CRM | 640 de 640, em três rodadas completas seguidas |
+| API | 672 de 672 (2 pulados, que exigem a nuvem), em três rodadas completas seguidas |
+| Integrantes, motor, cofre, conectores, notas, conectores abertos, assistentes externos, agente local | 215, 60, 112, 90, 158, 80, 170 e 23 (1 pulado, que já era), todos verdes |
+| Tela, modo `api` | 22 de 22 roteiros, 1160 checagens, com o app do cliente gravando pela conta dele |
+| Tela, modo `local` | 17 de 17 roteiros, 817 checagens |
+
+São 16 testes novos: 12 em `pacotes/crm/testes/pelo-app.test.ts` e 4 em `servidor/test/pelo-app.test.ts`. Retirei 62 correções, uma por vez: 45 desta parte e 17 das anteriores que ficam nos mesmos arquivos. Nas 62, algum teste caiu.
 
 ## Decisões da coordenação já aplicadas
 
