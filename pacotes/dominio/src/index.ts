@@ -25,11 +25,13 @@ export { contaParaTela, perfilDeConta } from '@/nucleo/mapeadores'
 export { Banco, bancoAtual, comBanco, type Transacao } from '@/nucleo/banco'
 export { adaptadorMemoria, fotografiaVazia } from '@/nucleo/banco/navegador'
 export { contextoAtual } from '@/nucleo/repositorios/contexto'
+export { exigirCorrigivel, exigirItemAberto, exigirPeriodoLido, type PeriodoLido } from '@/nucleo/repositorios/s06-timesheet'
 export { novoId } from '@/nucleo/repositorios/repositorio'
 export { repos, operacoesS08b, comoAtor, definirGeradorId, definirModoAprovacao, ErroAprovacao, motivoDaPessoa, novoIdPadrao, registrarEvento, Repositorio, type Repos, type RegrasEntidade, SEM_ADMINISTRADOR } from '@/nucleo/repositorios'
 export { escritoriosDeExemplo, escritorioDeExemplo } from '@/nucleo/semente'
 export { configTimesheet, type ConfigTimesheet, type Parte } from '@/nucleo/repositorios/s06-timesheet'
 export { atividadeTs } from '@/dados/timesheet-catalogo'
+export { HOJE_TS } from '@/dados/timesheet-tempo'
 export { catalogoServicos } from '@/dados/servicos-extras'
 
 // 2. Novo do backend

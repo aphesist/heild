@@ -5,6 +5,7 @@ import { ferramentaTipada, traduzirOperacao } from '@heild/dominio'
 import { ferramentaDireta } from '@heild/timesheet'
 import { setorDaPessoa } from '../../pacotes/timesheet/src/base.ts'
 import { api, banco, entrar, ferramenta } from './ajuda.ts'
+import { doLote } from './timesheet-ajuda.ts'
 import { noEscritorio, sqlApi, type Tx } from '../src/banco/pg.ts'
 
 /**
@@ -34,6 +35,8 @@ const obter = (tabela: string, id: string) => CACHE[`${tabela} ${id}`] as never
 const lancamento = { cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, rotulo: 'Guia', setor_id: 'fiscal', inicio, fim, descricao: '', faturavel: true }
 const parte = { cliente_id: null, atividade_id: 'INT-REUNIAO', rotulo: 'Reunião interna', inicio, fim }
 
+const lido = { inicio, fim }
+
 /** Os argumentos como as telas mandam (já sem o `ctx`), por chamada. */
 const DA_TELA: Record<string, unknown[][]> = {
   'sessoes.abrirAoVivo': [[{ cliente_id: 'c3', tarefa_id: 't1', conversa_id: null, rotulo: 'Ao vivo' }]],
@@ -52,10 +55,10 @@ const DA_TELA: Record<string, unknown[][]> = {
   'sessoes.duplicarManual': [['ss-1', '2026-12-11', { cfg: {} }]],
   'sessoes.pararCronometro': [['ss-1', fim, {}]],
   'sessoes.reconstruir': [['2026-12-01', '2026-12-10', {}, '2026-12-10']],
-  'itensConfirmacao.confirmar': [['ic-1', 'sugestao'], ['ic-1', 'alternativa'], ['ic-1', [parte]]],
-  'itensConfirmacao.confirmarLote': [[Array.from({ length: 51 }, (_, i) => `ic-${i}`)]],
+  'itensConfirmacao.confirmar': [['ic-1', 'sugestao', { periodo: lido }], ['ic-1', 'alternativa', { periodo: lido }], ['ic-1', [parte], { periodo: lido }]],
+  'itensConfirmacao.confirmarLote': [[Array.from({ length: 51 }, (_, i) => `ic-${i}`), { periodos: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`ic-${i}`, lido])) }]],
   'itensConfirmacao.marcar': [['ic-1', true]],
-  'itensConfirmacao.descartar': [['ic-1']],
+  'itensConfirmacao.descartar': [['ic-1', { periodo: lido }]],
   'itensConfirmacao.atribuir': [['ic-1', 'u7', 'Rafael']],
   'itensConfirmacao.criar': [[{ tipo: 'nao_era_esta', sessao_ref_id: 'ss-1', inicio, fim, sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010', tarefa_id: null, minutos: 5 }, extras: { s04: 't1|x' } }]],
   'ausencias.criar': [[{ usuario_id: 'u7', tipo: 'ferias', inicio: '2027-01-04', fim: '2027-01-08', registrada_por: 'u1', substituto_id: null, extras: {} }, {}]],
@@ -191,7 +194,7 @@ describe('o que a tela pede ao servidor', () => {
   it('o item cuja sessão já foi resolvida se encerra no lote, em vez de ficar marcado', async () => {
     await sessao('ss-resolvida', '17', { substituida_por: 'descartada' })
     await banco()`insert into item_confirmacao ${banco()({ escritorio_id: ESC, id: 'ic-velho', usuario_id: 'u7', setor_id: 'fiscal', dia: '2026-12-17', inicio: h('17', '09:00'), fim: h('17', '10:00'), tipo: 'sessao_longa', texto: 'x', pista: 'x', sugestao: { cliente_id: 'c3', atividade_id: 'FIS-010', minutos: 60 }, sessao_ref_id: 'ss-resolvida', situacao: 'marcado', expira_em: h('30', '09:00') } as never)}`
-    const r = await ferramenta(app, rafael, 'timesheet.confirmar_lote', { item_ids: ['ic-velho'] })
+    const r = await ferramenta(app, rafael, 'timesheet.confirmar_lote', await doLote(['ic-velho']))
     ok(r)
     expect(r.corpo.dados).toMatchObject({ confirmados: [], recusados: [{ item_id: 'ic-velho', encerrado: true }] })
     expect((await banco()`select situacao, resultado from item_confirmacao where id = 'ic-velho'`)[0]).toMatchObject({ situacao: 'descartado', resultado: 'já resolvido na sessão' })

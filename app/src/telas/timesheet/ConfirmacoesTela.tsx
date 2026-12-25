@@ -1,5 +1,6 @@
 import { CheckIcon, ClockIcon, UserIcon } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLoja } from '@/ambiente/loja'
 import { useAcao } from '@/components/kit'
 import { AreaRolagem } from '@/components/ui/area-rolagem'
 import { Badge } from '@/components/ui/badge'
@@ -8,6 +9,7 @@ import { diaDe, duracaoMin, fmtH, HOJE_TS, hm, rotuloDia, somarDias } from '@/da
 import { banco } from '@/nucleo/banco'
 import type { ItemConfirmacao } from '@/nucleo/modelo/entidades'
 import { repos } from '@/nucleo/repositorios'
+import { periodoDe } from '@/nucleo/repositorios/s06-timesheet'
 import { cn } from '@/lib/utils'
 import { AtribuirArtefato, Corrigir } from './acoes'
 import { Caixa, CabecalhoTs, TimesheetVazio } from './comum'
@@ -25,6 +27,8 @@ const primeiroNome = (n: string) => n.split(' ').slice(0, 2).join(' ').replace(/
 export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: PapelTs; clienteNome?: string; clienteId?: string | null }) {
   const ts = useTimesheet()
   const executar = useAcao()
+  const loja = useLoja()
+  const abertosNaTela = useRef(new Set<string>())
   const [corrigir, setCorrigir] = useState<ItemConfirmacao | null>(null)
   const [atribuir, setAtribuir] = useState<ItemConfirmacao | null>(null)
   const u = ts.usuario.id
@@ -45,7 +49,7 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const confirmarMarcados = () => {
     const n = marcados.length
     const sucesso = banco.adaptador.nome === 'api' ? `Enviando ${n} ${n === 1 ? 'item' : 'itens'} para confirmar` : `${n} ${n === 1 ? 'confirmado' : 'confirmados'}`
-    executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id)), { sucesso })
+    executar(() => repos.itensConfirmacao.confirmarLote(marcados.map((m) => m.id), { periodos: Object.fromEntries(marcados.map((m) => [m.id, periodoDe(m)])) }), { sucesso })
   }
   const gestor = papel !== 'colaborador'
   const setores = papel === 'admin' ? null : (ts.permissoes.gere as string[])
@@ -54,12 +58,20 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
   const pessoas = ts.pessoasDoSetor(setores ?? ts.permissoes.gere)
   const pendPorPessoa = pessoas.map((p) => ({ nome: p.nome, n: pendentesDe(ts.itens, p.id).filter((i) => doMeuSetor(i.setor_id)).length })).sort((a, b) => b.n - a.n)
   // A equipe confirma em dia? (30 dias): pelos itens resolvidos.
-  const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao))
+  const resolvidos = ts.itens.filter((i) => i.usuario_id && doMeuSetor(i.setor_id) && i.dia >= somarDias(HOJE_TS, -30) && ['confirmado', 'descartado', 'expirado'].includes(i.situacao) && i.resultado !== 'recalculado')
   const quando = (i: ItemConfirmacao) => String(i.extras?.resolvido_em ?? i.atualizado_em)
   const noDia = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= i.dia).length
   const em2 = resolvidos.filter((i) => i.situacao !== 'expirado' && diaDe(quando(i)) <= somarDias(i.dia, 2)).length
   const expirados = resolvidos.filter((i) => i.situacao === 'expirado')
   const pct = (n: number) => (resolvidos.length ? `${Math.round((n / resolvidos.length) * 100)}%` : '—')
+
+  // Item que vence com a aba aberta não some calado. O que já chegou vencido não estava na lista.
+  const listados = dias.flatMap((d) => doDia(d).mostrar).filter((i) => i.situacao === 'pendente' || i.situacao === 'marcado')
+  useEffect(() => {
+    const n = ts.itens.filter((i) => i.situacao === 'expirado' && i.resultado !== 'recalculado' && abertosNaTela.current.has(i.id)).length
+    abertosNaTela.current = new Set(listados.map((i) => i.id))
+    if (n) loja.toast(n === 1 ? '1 item venceu e saiu da lista: passaram os 7 dias' : `${n} itens venceram e saíram da lista: passaram os 7 dias`)
+  })
 
   if (ts.vazio) return <TimesheetVazio />
 
@@ -102,19 +114,19 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
                           {!fechado && (
                             <div className="flex flex-wrap gap-1.5 pl-7 xl:pl-0 xl:max-w-[60%] xl:justify-end">
                               {temSugestao && (
-                                <Button size="sm" variant="secondary" className="h-auto rounded-full py-1 text-left whitespace-normal" onClick={() => executar(() => repos.itensConfirmacao.confirmar(i.id, 'sugestao'), { sucesso: 'Confirmado' })}>
+                                <Button size="sm" variant="secondary" className="h-auto rounded-full py-1 text-left whitespace-normal" onClick={() => executar(() => repos.itensConfirmacao.confirmar(i.id, 'sugestao', { periodo: periodoDe(i) }), { sucesso: 'Confirmado' })}>
                                   <CheckIcon /> {i.sugestao?.atividade_id ?? ''} {i.sugestao?.cliente_id ? primeiroNome(ts.nomeCliente(i.sugestao.cliente_id)) : i.tipo === 'foi_voce' ? 'fui eu' : ''} · {fmtH(i.sugestao?.minutos ?? duracaoMin(i))}
                                 </Button>
                               )}
                               {i.alternativa_cliente_id && (
-                                <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmar(i.id, 'alternativa'), { sucesso: `Confirmado como ${ts.nomeCliente(i.alternativa_cliente_id)}` })}>
+                                <Button size="sm" variant="outline" className="rounded-full" onClick={() => executar(() => repos.itensConfirmacao.confirmar(i.id, 'alternativa', { periodo: periodoDe(i) }), { sucesso: `Confirmado como ${ts.nomeCliente(i.alternativa_cliente_id)}` })}>
                                   era {primeiroNome(ts.nomeCliente(i.alternativa_cliente_id))}
                                 </Button>
                               )}
                               <Button size="sm" variant={temSugestao ? 'ghost' : 'outline'} className="rounded-full" onClick={() => setCorrigir(i)}>
                                 {temSugestao ? (i.tipo === 'conflito' ? 'dividir ou corrigir' : 'corrigir') : 'classificar'}
                               </Button>
-                              <Button size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={() => executar(() => repos.itensConfirmacao.descartar(i.id), { sucesso: 'Fora da contagem: não era trabalho' })}>
+                              <Button size="sm" variant="ghost" className="text-muted-foreground rounded-full" onClick={() => executar(() => repos.itensConfirmacao.descartar(i.id, { periodo: periodoDe(i) }), { sucesso: 'Fora da contagem: não era trabalho' })}>
                                 não era trabalho
                               </Button>
                             </div>
@@ -207,8 +219,9 @@ export function ConfirmacoesTela({ papel, clienteNome, clienteId }: { papel: Pap
           fim={corrigir.fim ?? new Date(Date.parse(corrigir.inicio) + (corrigir.sugestao?.minutos ?? 15) * 60000).toISOString()}
           sugestao={corrigir.sugestao ?? undefined}
           alternativa={corrigir.alternativa_cliente_id}
+          intervalo={(corrigir.tipo === 'buraco' || corrigir.tipo === 'sem_pista') && corrigir.fim ? { inicio: corrigir.inicio, fim: corrigir.fim } : null}
           onFechar={() => setCorrigir(null)}
-          onSalvar={(partes) => !!executar(() => repos.itensConfirmacao.confirmar(corrigir.id, partes), { sucesso: partes.length > 1 ? 'Dividido entre dois clientes' : 'Confirmado com a correção' })}
+          onSalvar={(partes) => !!executar(() => repos.itensConfirmacao.confirmar(corrigir.id, partes, { periodo: periodoDe(corrigir) }), { sucesso: partes.length > 1 ? 'Dividido entre dois clientes' : 'Confirmado com a correção' })}
         />
       )}
       {atribuir && <AtribuirArtefato item={atribuir} onFechar={() => setAtribuir(null)} />}
